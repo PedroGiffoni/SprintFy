@@ -467,10 +467,8 @@ def move_task(db, user, task, data):
     else:
         if origin in STATUSES and data.status in STATUSES:
             distance = STATUSES.index(data.status) - STATUSES.index(origin)
-            if distance != 1 and not (distance < 0 and configured and configured.enabled):
-                fail(
-                    "Avanços devem seguir a próxima etapa; retornos exigem uma transição configurada."
-                )
+            if distance > 1:
+                fail("Avanços devem seguir a próxima etapa.")
         elif origin in STATUSES and data.status not in STATUSES:
             if not manager:
                 fail("Somente gestor pode mover atividades para colunas adicionais.", 403)

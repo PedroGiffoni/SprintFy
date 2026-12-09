@@ -12,6 +12,7 @@ import {
   DragOverlay,
   pointerWithin,
   closestCorners,
+  closestCenter,
   useDroppable,
   PointerSensor,
   KeyboardSensor,
@@ -878,8 +879,9 @@ export function Board({
     setActiveTask(null);
     const task = rows.data?.find((row) => row.id === event.active.id);
     if (!task || task.board_read_only || !event.over) return;
-    const target = rows.data?.find((row) => row.id === event.over!.id);
+    const target = typeof event.over.id === "number" ? rows.data?.find((row) => row.id === event.over!.id) : undefined;
     if (target?.board_read_only) return;
+    if (!target && String(event.over.id) === task.status) return;
     if (
       target &&
       target.status === task.status &&
@@ -905,7 +907,7 @@ export function Board({
         api(`/tasks/${task.id}/move`, "POST", {
           version: task.version,
           status: target?.status ?? String(event.over!.id),
-          priority: target?.priority ?? task.priority,
+          priority: task.priority,
         }),
       );
   };
@@ -1053,14 +1055,17 @@ export function Board({
         {layout === "table" ? <ProjectTable tasks={filteredTasks} columns={columns} suppliers={suppliers} fields={availableFields} visibleFields={displayedFields} groupBy={groupBy} sumBy={sumBy} open={open} /> : layout === "timeline" ? <TimelineView tasks={filteredTasks} columns={columns} suppliers={suppliers} sprints={sprints} zoom={zoom} account={account} saveSchedule={saveSchedule} open={open} /> : layout === "calendar" ? <CalendarView tasks={filteredTasks} open={open} canSchedule={account.permissions.includes("create_tasks")} saveSchedule={saveSchedule} onExportCalendar={exportCalendar} calendarFeedActive={calendarFeed.data?.enabled ?? false} calendarFeedLoading={calendarFeed.isPending} calendarFeedUrl={calendarFeedUrl} calendarFeedSecret={calendarFeedSecret} onCreateCalendarFeed={createCalendarFeed} onRevokeCalendarFeed={revokeCalendarFeed} onCopyCalendarFeedUrl={() => run(() => navigator.clipboard.writeText(calendarFeedUrl))} onCopyCalendarFeedSecret={() => run(() => navigator.clipboard.writeText(calendarFeedSecret))} /> : <DndContext
           sensors={sensors}
           collisionDetection={(args) => {
-            const scoped = {
-              ...args,
-              droppableContainers: args.droppableContainers.filter(
-                (container) => container.id !== args.active.id,
-              ),
-            };
-            const direct = pointerWithin(scoped);
-            return direct.length ? direct : closestCorners(scoped);
+            const columnKeys = new Set(columns.map((column) => column.key));
+            const columnContainers = args.droppableContainers.filter((container) => columnKeys.has(String(container.id)));
+            const hit = pointerWithin({ ...args, droppableContainers: columnContainers });
+            const activeTask = rows.data?.find((row) => row.id === args.active.id);
+            if (!hit.length) return closestCorners({ ...args, droppableContainers: columnContainers });
+            // Dentro de outra coluna, qualquer ponto vale: solta na coluna, mesmo sobre outro card.
+            if (!activeTask || String(hit[0].id) !== activeTask.status) return [hit[0]];
+            // Na mesma coluna, reordena pelos cards.
+            const cards = args.droppableContainers.filter((container) => container.id !== args.active.id && !columnKeys.has(String(container.id)) && rows.data?.find((row) => row.id === container.id)?.status === activeTask.status);
+            const near = closestCenter({ ...args, droppableContainers: cards });
+            return near.length ? near : [hit[0]];
           }}
           onDragEnd={onDragEnd}
           onDragStart={onDragStart}
@@ -1123,7 +1128,7 @@ export function Board({
             ))}
             {canManage && <button className="kanban-add-column" aria-label="Adicionar coluna ao Kanban" title="Adicionar coluna" onClick={addColumn}><Plus size={22} aria-hidden="true" /></button>}
           </KanbanScrollArea>
-          <DragOverlay dropAnimation={{ duration: 180, easing: "cubic-bezier(0.18, 0.67, 0.6, 1.22)" }}>
+          <DragOverlay dropAnimation={{ duration: 160, easing: "cubic-bezier(0.2, 0, 0, 1)" }}>
             {activeTask ? (
               <article className="kanban-card kanban-card-overlay" aria-hidden="true">
                 <div className="card-top"><small>{activityLabel(activeTask.activity_number)}</small><GripVertical size={18} aria-hidden="true" /></div>

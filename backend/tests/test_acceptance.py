@@ -227,22 +227,12 @@ def test_hours_transitions_and_snapshot(clients):
     assert hours(clients, reopened, 600, 420).status_code == 200
 
 
-def test_backward_transition_requires_explicit_workflow_rule(clients):
+def test_backward_transition_is_allowed_by_default(clients):
     task = create(clients)
     task = move(clients, task, "todo").json()
     task = hours(clients, task, 600, 0).json()
     task = move(clients, task, "production", "supplier").json()
 
-    denied = move(clients, task, "todo")
-    assert denied.status_code == 422
-    assert "retornos exigem uma transição configurada" in denied.text
-    assert get(clients, task)["status"] == "production"
-
-    configured = clients["admin"].post(
-        P + "/workflows/transitions",
-        json={"source": "production", "target": "todo", "roles": ["manager"]},
-    )
-    assert configured.status_code == 201, configured.text
     returned = move(clients, task, "todo").json()
     assert returned["status"] == "todo"
     history = clients["admin"].get(
