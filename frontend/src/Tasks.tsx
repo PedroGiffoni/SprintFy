@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { HistoryTimeline } from "./HistoryTimeline";
 import { activityLabel, hourInput } from "./types";
-import { ArrowLeft, ArrowRight, Eye, EyeOff, GripVertical, Plus, Trash2, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, BarChart3, CalendarDays, ChevronRight, Columns3, Eye, EyeOff, GripVertical, Plus, Share2, Table2, Trash2, X } from "lucide-react";
 import { useState, useEffect, useId, useRef } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
@@ -46,7 +46,7 @@ import { Label, Empty, type Run } from "./App";
 import { FieldBuilder, FieldValueForm } from "./Fields";
 import { Collaboration } from "./Collaboration";
 import { useWorkCatalog, type WorkCatalogData } from "./WorkCatalog";
-import { CalendarView, ProjectTable, QuickFilters, TimelineView, ViewTools, boardQuickFilters, filterBoardTasks, isQuickFilterQueryAllowed, type BoardQuickFilter, type ProjectColumn, type SavedProjectView, type ViewLayout } from "./ProjectViews";
+import { CalendarView, PlanChartsView, ProjectTable, QuickFilters, TimelineView, ViewTools, boardQuickFilters, filterBoardTasks, isQuickFilterQueryAllowed, type BoardQuickFilter, type ProjectColumn, type SavedProjectView, type ViewLayout } from "./ProjectViews";
 async function deleteTask(task: Task) {
   await api(`/tasks/${task.id}?expected_version=${task.version}`, "DELETE");
 }
@@ -582,10 +582,12 @@ function TaskLabels({ labels }: { labels?: TaskLabel[] }) {
 function DraggableTask({
   task,
   suppliers,
+  sprintName,
   open,
 }: {
   task: Task;
   suppliers: Supplier[];
+  sprintName?: string | null;
   open: (task: Task) => void;
 }) {
   const { attributes, listeners, setNodeRef, transform, isDragging } = useSortable({
@@ -599,7 +601,10 @@ function DraggableTask({
       style={{ transform: CSS.Translate.toString(transform) }}
     >
       <div className="card-top">
-        <small>{activityLabel(task.activity_number)}</small>
+        <div className="card-top-badges">
+          {sprintName && <span className="kanban-sprint-tag" title={`Sprint: ${sprintName}`}>{sprintName}</span>}
+          <small>{activityLabel(task.activity_number)}</small>
+        </div>
         {!task.board_read_only && (
           <button {...listeners} {...attributes} aria-label={"Arrastar " + task.title}>
             <GripVertical size={18} aria-hidden="true" />
@@ -651,6 +656,8 @@ function Column({
   onMove,
   onDragStart,
   onDrop,
+  canCreate,
+  onAddTask,
   editing,
   onEdit,
 }: {
@@ -671,6 +678,8 @@ function Column({
   onMove: (delta: number) => void;
   onDragStart: () => void;
   onDrop: () => void;
+  canCreate?: boolean;
+  onAddTask?: () => void;
   editing: boolean;
   onEdit: () => void;
 }) {
@@ -718,6 +727,11 @@ function Column({
           {summary && <small className="kanban-column-sum">{summary}</small>}
         </div>}
       </header>
+      {canCreate && onAddTask && (
+        <button type="button" className="kanban-column-add-task" onClick={onAddTask}>
+          <Plus size={14} aria-hidden="true" /> Adicionar tarefa
+        </button>
+      )}
       {children}
     </section>
   );
@@ -787,6 +801,9 @@ export function Board({
   sprints = [],
   account,
   run,
+  boardName,
+  onManageSprints,
+  onShareBoard,
   onDeleteBoard,
   open,
 }: {
@@ -795,10 +812,22 @@ export function Board({
   sprints?: Sprint[];
   account: Account;
   run: Run;
+  boardName?: string;
+  onManageSprints?: () => void;
+  onShareBoard?: () => void;
   onDeleteBoard?: () => void;
   open: (task: Task) => void;
 }) {
   const [creating, setCreating] = useState(false);
+  const [creatingColumn, setCreatingColumn] = useState<string | null>(null);
+  const eligibleSprints = sprints.filter((sprint) => sprint.state !== "closed");
+  const defaultSprintId = eligibleSprints.find((sprint) => sprint.state === "active")?.id ?? eligibleSprints[0]?.id ?? null;
+  const [targetSprintId, setTargetSprintId] = useState<number | null>(defaultSprintId);
+  useEffect(() => {
+    if (targetSprintId == null || !eligibleSprints.some((sprint) => sprint.id === targetSprintId)) {
+      setTargetSprintId(defaultSprintId);
+    }
+  }, [defaultSprintId, eligibleSprints, targetSprintId]);
   const [advancedQuery, setAdvancedQuery] = useState("");
   const [appliedAdvancedQuery, setAppliedAdvancedQuery] = useState("");
   useEffect(() => {
@@ -902,14 +931,19 @@ export function Board({
           ordered.map((row) => ({ id: row.id, version: row.version })),
         ),
       );
-    } else
+    } else {
+      const nextStatus = target?.status ?? String(event.over!.id);
       run(() =>
         api(`/tasks/${task.id}/move`, "POST", {
           version: task.version,
-          status: target?.status ?? String(event.over!.id),
+          status: nextStatus,
           priority: task.priority,
+          ...(nextStatus === "backlog_sprint" && !task.sprint_id && targetSprintId
+            ? { sprint_id: targetSprintId }
+            : {}),
         }),
       );
+    }
   };
   const onDragStart = (event: DragStartEvent) => {
     setActiveTask(rows.data?.find((row) => row.id === event.active.id) ?? null);
@@ -1026,19 +1060,94 @@ export function Board({
   ];
   const displayedFields = visibleFields.length ? visibleFields : availableFields.slice(0, 8).map((field) => field.key);
   const saveSchedule = (task: Task, planned_start: string, due: string) => run(() => api(`/tasks/${task.id}/schedule`, "PUT", { version: task.version, planned_start: planned_start || null, due: due || null }));
+  const canCreateCard = account.permissions.includes("create_tasks") || (account.role === "supplier" && suppliers[0]?.active);
+  const sprintNameById = new Map(sprints.map((sprint) => [sprint.id, sprint.name]));
   return (
     <>
-      <div className="section-title">
-        <h2 id="kanban-heading">{{ board: "Quadro Kanban", table: "Tabela de cards", timeline: "Cronograma", calendar: "Calendário" }[layout]}</h2>
-        {layout === "board" && <span>Arraste pela alça ou abra o card para mover pelo menu.</span>}
-        {(account.permissions.includes("create_tasks") || (account.role === "supplier" && suppliers[0]?.active)) &&
-          <button className="primary" aria-expanded={creating} onClick={() => setCreating((value) => !value)}>
-            {creating ? "Fechar formulário" : "+ Nova atividade"}
-          </button>}
-        {account.role === "admin" && <Link to="/quadros">Quadros e acessos</Link>}
-        {onDeleteBoard && <button className="danger" onClick={onDeleteBoard}>Excluir quadro</button>}
+      <div className="plan-board-header">
+        <div className="plan-breadcrumb">
+          <Link to="/planos" className="plan-breadcrumb-root">Meus planos</Link>
+          <ChevronRight size={15} aria-hidden="true" />
+          <h2 id="kanban-heading">{boardName ?? "Quadro Kanban"}</h2>
+        </div>
+        <div className="plan-header-actions">
+          {eligibleSprints.length > 0 && (
+            <label className="plan-sprint-picker">
+              <span>Sprint padrão</span>
+              <select
+                value={targetSprintId ?? ""}
+                onChange={(event) => setTargetSprintId(event.target.value ? Number(event.target.value) : null)}
+                aria-label="Sprint padrão para Backlog Sprint"
+              >
+                {eligibleSprints.map((sprint) => (
+                  <option key={sprint.id} value={sprint.id}>
+                    {sprint.name} ({sprint.state === "active" ? "ativa" : "planejada"})
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {onManageSprints && (
+            <button type="button" onClick={onManageSprints}>
+              Gerenciar Sprints
+            </button>
+          )}
+          {onShareBoard && (
+            <button type="button" className="primary" onClick={onShareBoard}>
+              <Share2 size={15} aria-hidden="true" /> Compartilhar
+            </button>
+          )}
+          {canCreateCard && (
+            <button
+              type="button"
+              className="primary"
+              aria-expanded={creating}
+              onClick={() => {
+                setCreatingColumn(null);
+                setCreating((value) => !value);
+              }}
+            >
+              {creating ? "Fechar formulário" : "+ Nova atividade"}
+            </button>
+          )}
+          {onDeleteBoard && <button type="button" className="danger" onClick={onDeleteBoard}>Excluir plano</button>}
+        </div>
       </div>
-      {creating && <section className="panel"><h3>Nova atividade</h3><CreateTaskForm suppliers={suppliers} selfAssigned={account.role === "supplier"} run={run} close={() => setCreating(false)} /></section>}
+      <div className="plan-view-pills" role="tablist" aria-label="Visualizações do plano">
+        {(
+          [
+            ["table", "Grade", Table2],
+            ["board", "Quadro", Columns3],
+            ["calendar", "Calendário", CalendarDays],
+            ["charts", "Gráficos", BarChart3],
+          ] as const
+        ).map(([key, label, Icon]) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={layout === key}
+            className={"plan-view-pill" + (layout === key ? " active" : "")}
+            onClick={() => setLayout(key)}
+          >
+            <Icon size={15} aria-hidden="true" /> {label}
+          </button>
+        ))}
+      </div>
+      {creating && (
+        <section className="panel">
+          <h3>{creatingColumn ? `Nova tarefa em ${columns.find((col) => col.key === creatingColumn)?.title ?? creatingColumn}` : "Nova atividade"}</h3>
+          <CreateTaskForm
+            suppliers={suppliers}
+            selfAssigned={account.role === "supplier"}
+            run={run}
+            close={() => {
+              setCreating(false);
+              setCreatingColumn(null);
+            }}
+          />
+        </section>
+      )}
       <ViewTools views={viewQuery.data ?? []} activeId={activeViewId} currentUserId={account.id} layout={layout} query={filterQuery} advancedQuery={advancedQuery} groupBy={groupBy} sortBy={sortBy} zoom={zoom} fields={availableFields} visibleFields={displayedFields} sliceBy={sliceBy} sliceValue={sliceValue} sliceOptions={sliceOptions} sumBy={sumBy} descending={descending} financial={account.role !== "supplier" && account.permissions.includes("view_financial")} shared={sharedView} sharedRoles={sharedRoles} sharedGroupIds={sharedGroupIds} groups={shareGroups.data ?? []} canShare={account.permissions.includes("manage_planning")}
           onSelect={selectView} onLayout={setLayout} onQuery={setFilterQuery} onAdvancedQuery={setAdvancedQuery} onGroup={setGroupBy} onSort={setSortBy} onZoom={setZoom}
           onSliceBy={setSliceBy} onSliceValue={setSliceValue} onSum={setSumBy} onDirection={() => setDescending((current) => !current)} onShared={(value) => { setSharedView(value); setSharedRoles(value ? ["admin", "manager", "internal"] : []); if (!value) setSharedGroupIds([]); }} onSharedRoles={setSharedRoles} onSharedGroupIds={setSharedGroupIds}
@@ -1052,7 +1161,7 @@ export function Board({
         <Empty>{rows.error.message}</Empty>
       ) : (
         <>
-        {layout === "table" ? <ProjectTable tasks={filteredTasks} columns={columns} suppliers={suppliers} fields={availableFields} visibleFields={displayedFields} groupBy={groupBy} sumBy={sumBy} open={open} /> : layout === "timeline" ? <TimelineView tasks={filteredTasks} columns={columns} suppliers={suppliers} sprints={sprints} zoom={zoom} account={account} saveSchedule={saveSchedule} open={open} /> : layout === "calendar" ? <CalendarView tasks={filteredTasks} open={open} canSchedule={account.permissions.includes("create_tasks")} saveSchedule={saveSchedule} onExportCalendar={exportCalendar} calendarFeedActive={calendarFeed.data?.enabled ?? false} calendarFeedLoading={calendarFeed.isPending} calendarFeedUrl={calendarFeedUrl} calendarFeedSecret={calendarFeedSecret} onCreateCalendarFeed={createCalendarFeed} onRevokeCalendarFeed={revokeCalendarFeed} onCopyCalendarFeedUrl={() => run(() => navigator.clipboard.writeText(calendarFeedUrl))} onCopyCalendarFeedSecret={() => run(() => navigator.clipboard.writeText(calendarFeedSecret))} /> : <DndContext
+        {layout === "charts" ? <PlanChartsView tasks={filteredTasks} columns={columns} suppliers={suppliers} /> : layout === "table" ? <ProjectTable tasks={filteredTasks} columns={columns} suppliers={suppliers} fields={availableFields} visibleFields={displayedFields} groupBy={groupBy} sumBy={sumBy} open={open} /> : layout === "timeline" ? <TimelineView tasks={filteredTasks} columns={columns} suppliers={suppliers} sprints={sprints} zoom={zoom} account={account} saveSchedule={saveSchedule} open={open} /> : layout === "calendar" ? <CalendarView tasks={filteredTasks} open={open} canSchedule={account.permissions.includes("create_tasks")} saveSchedule={saveSchedule} onExportCalendar={exportCalendar} calendarFeedActive={calendarFeed.data?.enabled ?? false} calendarFeedLoading={calendarFeed.isPending} calendarFeedUrl={calendarFeedUrl} calendarFeedSecret={calendarFeedSecret} onCreateCalendarFeed={createCalendarFeed} onRevokeCalendarFeed={revokeCalendarFeed} onCopyCalendarFeedUrl={() => run(() => navigator.clipboard.writeText(calendarFeedUrl))} onCopyCalendarFeedSecret={() => run(() => navigator.clipboard.writeText(calendarFeedSecret))} /> : <DndContext
           sensors={sensors}
           collisionDetection={(args) => {
             const columnKeys = new Set(columns.map((column) => column.key));
@@ -1100,6 +1209,11 @@ export function Board({
                   const next = [...columns]; const from = next.findIndex((item) => item.key === draggedColumn); const to = next.findIndex((item) => item.key === column.key);
                   next.splice(to, 0, next.splice(from, 1)[0]); setDraggedColumn(null); updateColumnOrder(next);
                 }}
+                canCreate={canCreateCard}
+                onAddTask={() => {
+                  setCreatingColumn(column.key);
+                  setCreating(true);
+                }}
                 count={
                   filteredTasks.filter((task) => task.status === column.key).length
                 }
@@ -1119,6 +1233,7 @@ export function Board({
                           key={task.id}
                           task={task}
                           suppliers={suppliers}
+                          sprintName={task.sprint_id ? (sprintNameById.get(task.sprint_id) ?? `Sprint #${task.sprint_id}`) : null}
                           open={open}
                         />
                       ))}
@@ -1131,7 +1246,17 @@ export function Board({
           <DragOverlay dropAnimation={{ duration: 160, easing: "cubic-bezier(0.2, 0, 0, 1)" }}>
             {activeTask ? (
               <article className="kanban-card kanban-card-overlay" aria-hidden="true">
-                <div className="card-top"><small>{activityLabel(activeTask.activity_number)}</small><GripVertical size={18} aria-hidden="true" /></div>
+                <div className="card-top">
+                  <div className="card-top-badges">
+                    {activeTask.sprint_id && (
+                      <span className="kanban-sprint-tag">
+                        {sprintNameById.get(activeTask.sprint_id) ?? `Sprint #${activeTask.sprint_id}`}
+                      </span>
+                    )}
+                    <small>{activityLabel(activeTask.activity_number)}</small>
+                  </div>
+                  <GripVertical size={18} aria-hidden="true" />
+                </div>
                 <div className="card-title">{activeTask.title}</div>
                 <small className="card-supplier">
                   Profissional responsável: {suppliers.find((row) => row.id === activeTask.supplier_id)?.name ?? "Não atribuído"}

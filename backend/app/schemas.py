@@ -17,6 +17,7 @@ class Login(Input):
 class BoardInput(Input):
     name: str = Field(min_length=2, max_length=120)
     description: str = Field(default="", max_length=1000)
+    order_code: str | None = Field(default=None, max_length=80)
     user_ids: list[StrictInt] = Field(default_factory=list, max_length=500)
     @model_validator(mode="after")
     def valid_members(self):
@@ -166,6 +167,7 @@ class TaskEdit(TaskInput):
 class Move(Version):
     status: str
     priority: StrictInt = 0
+    sprint_id: StrictInt | None = Field(default=None, gt=0)
     reason: str = Field(default="", max_length=1000)
     resolution: Literal["Done", "Fixed", "Duplicate", "Won't Do", "Cannot Reproduce", "Other"] = "Done"
 

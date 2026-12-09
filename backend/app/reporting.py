@@ -177,8 +177,8 @@ def indicators(db, rows):
         "completed_with_due": len(with_due),
         "by_status": [
             {"status": status, "label": status_titles.get(status, status), "count": sum(row["status"] == status for row in rows)}
-            for status in ["backlog", "todo", "production", "review", "done"]
-            + sorted({row["status"] for row in rows} - {"backlog", "todo", "production", "review", "done"})
+            for status in ["backlog", "backlog_sprint", "todo", "production", "review", "done"]
+            + sorted({row["status"] for row in rows} - {"backlog", "backlog_sprint", "todo", "production", "review", "done"})
         ],
     }
     result["deviation_minutes"] = result["used_minutes"] - result["estimated_minutes"]

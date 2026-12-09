@@ -11,6 +11,7 @@ from .services import fail
 
 STATUSES = {
     "backlog": "Backlog",
+    "backlog_sprint": "Backlog Sprint",
     "todo": "A fazer",
     "production": "Em produção",
     "review": "Homologação",

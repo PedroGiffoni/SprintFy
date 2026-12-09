@@ -408,7 +408,7 @@ def group_count(rows, key):
 
 
 def summary(cards, idle_days):
-    backlog = [card for card in cards if card["status"] == "backlog"]
+    backlog = [card for card in cards if card["status"] in {"backlog", "backlog_sprint"}]
     return {
         "cards": len(cards),
         "complete_histories": sum(card["history_complete"] for card in cards),
@@ -695,7 +695,7 @@ def report(db, user, criteria, *, idle_days=7, reference=None):
         key=lambda card: (card["due"], card["id"]),
     )[:10]
     unscheduled = sorted(
-        [card for card in cards if card["status"] == "backlog" and not card.get("due")],
+        [card for card in cards if card["status"] in {"backlog", "backlog_sprint"} and not card.get("due")],
         key=lambda card: (card["created_at"], card["id"]),
     )[:10]
     daily_activity = []
@@ -751,7 +751,7 @@ def report(db, user, criteria, *, idle_days=7, reference=None):
                 ]
             }
             for card in sorted(
-                (card for card in cards if card["status"] == "backlog"),
+                (card for card in cards if card["status"] in {"backlog", "backlog_sprint"}),
                 key=lambda card: card["created_at"],
             )[:10]
         ],

@@ -9,6 +9,7 @@ from .models import (
     Rate,
     Assignment,
     Sprint,
+    SprintTask,
     SchemaVersion,
     Audit,
     Approval,
@@ -24,7 +25,7 @@ from .models import (
 from .security import active_internal_user, allowed, supplier_for
 from .workflows import apply_transition_actions, conditions_match, transition_policy
 
-STATUSES = ["backlog", "todo", "production", "review", "done"]
+STATUSES = ["backlog", "backlog_sprint", "todo", "production", "review", "done"]
 
 
 def fail(message, status=422, code="BUSINESS_RULE"):
@@ -492,6 +493,65 @@ def move_task(db, user, task, data):
                     "Retorne à etapa de origem, avance para a próxima etapa ou configure esta transição."
                 )
             task.board_origin_status = None
+        if data.status == "backlog" and task.sprint_id is not None:
+            previous_sprint_id = task.sprint_id
+            for link in db.scalars(
+                select(SprintTask).where(
+                    SprintTask.task_id == task.id,
+                    SprintTask.sprint_id == previous_sprint_id,
+                    SprintTask.active_key == "active",
+                )
+            ):
+                link.active_key = None
+            task.sprint_id = None
+            audit(db, user, "task", task.id, "removed_from_sprint", sprint_id=previous_sprint_id)
+        elif data.status == "backlog_sprint":
+            requested_sprint_id = getattr(data, "sprint_id", None)
+            target_sprint = None
+            if requested_sprint_id is not None:
+                target_sprint = db.get(Sprint, requested_sprint_id)
+                if not target_sprint or target_sprint.archived or target_sprint.state == "closed":
+                    fail("Selecione uma sprint ativa ou planejada válida.")
+            elif task.sprint_id is None:
+                target_sprint = db.scalar(
+                    select(Sprint)
+                    .where(Sprint.archived.is_(False), Sprint.state.in_(["active", "planned"]))
+                    .order_by(Sprint.state.asc(), Sprint.id.desc())
+                    .limit(1)
+                )
+                if not target_sprint:
+                    fail("Crie uma sprint antes de mover atividades para Backlog Sprint.")
+            if target_sprint and task.sprint_id != target_sprint.id:
+                if task.sprint_id is not None:
+                    for link in db.scalars(
+                        select(SprintTask).where(
+                            SprintTask.task_id == task.id,
+                            SprintTask.sprint_id == task.sprint_id,
+                            SprintTask.active_key == "active",
+                        )
+                    ):
+                        link.active_key = None
+                task.sprint_id = target_sprint.id
+                existing_link = db.scalar(
+                    select(SprintTask).where(
+                        SprintTask.task_id == task.id,
+                        SprintTask.sprint_id == target_sprint.id,
+                        SprintTask.active_key == "active",
+                    )
+                )
+                if existing_link is None:
+                    db.add(SprintTask(task_id=task.id, sprint_id=target_sprint.id))
+                audit(
+                    db,
+                    user,
+                    "task",
+                    task.id,
+                    "included_in_sprint",
+                    sprint_id=target_sprint.id,
+                    origin=origin,
+                    destination=data.status,
+                    estimated_minutes=task.estimated_minutes,
+                )
         if estimate_required(db, task, data.status) and task.estimated_minutes <= 0:
             fail("Preencha as horas previstas para mover esta atividade para Em produção.")
         if data.status == "review" and task.used_minutes <= 0:

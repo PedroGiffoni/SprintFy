@@ -73,6 +73,7 @@ const labels: Record<string, string> = {
   status: "Etapa",
   estimate_policy: "Política de estimativa",
   backlog: "Backlog",
+  backlog_sprint: "Backlog Sprint",
   todo: "A fazer",
   production: "Em produção",
   review: "Homologação",

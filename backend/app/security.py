@@ -108,22 +108,30 @@ def list_visible_boards(db, user):
 
 def board_list_payload(db, user):
     visible = list_visible_boards(db, user)
-    if user.role == "admin":
-        members = {}
-        for row in visible:
-            members[row.id] = [
-                {"id": member.id, "username": member.username, "role": member.role, "active": member.active}
-                for member in db.scalars(
-                    select(User)
-                    .join(BoardMember, BoardMember.user_id == User.id)
-                    .where(BoardMember.board_id == row.id)
-                    .order_by(User.username)
-                )
-            ]
+    members = {}
+    for row in visible:
+        members[row.id] = [
+            {"id": member.id, "username": member.username, "role": member.role, "active": member.active}
+            for member in db.scalars(
+                select(User)
+                .join(BoardMember, BoardMember.user_id == User.id)
+                .where(BoardMember.board_id == row.id)
+                .order_by(User.username)
+            )
+        ]
     return [
-        {"id": row.id, "name": row.name, "description": row.description,
-         "active": row.active, "members": members.get(row.id, []) if user.role == "admin" else [],
-         "is_default": row.id == 1}
+        {
+            "id": row.id,
+            "name": row.name,
+            "description": row.description,
+            "order_code": row.order_code,
+            "created_at": row.created_at,
+            "active": row.active,
+            "members": members.get(row.id, []) if user.role in {"admin", "manager"} else [],
+            "member_count": len(members.get(row.id, [])),
+            "privacy": "shared" if len(members.get(row.id, [])) > 0 else "personal",
+            "is_default": row.id == 1,
+        }
         for row in visible
     ]
 

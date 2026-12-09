@@ -90,25 +90,18 @@ function Navigation({
       visible: true,
     },
     {
-      to: "/backlog",
-      label: account.role === "supplier" ? "Minhas tarefas" : "Backlog",
-      icon: ListTodo,
-      group: "Operação",
-      visible: true,
-    },
-    {
-      to: "/sprints",
-      label: "Sprints",
-      icon: CalendarRange,
-      group: "Operação",
-      visible: true,
-    },
-    {
-      to: "/kanban",
-      label: "Kanban",
+      to: "/planos",
+      label: "Meus planos",
       icon: Columns3,
       group: "Operação",
       visible: true,
+    },
+    {
+      to: "/backlog",
+      label: "Minhas tarefas",
+      icon: ListTodo,
+      group: "Operação",
+      visible: account.role === "supplier",
     },
     {
       to: "/filtros-salvos",
@@ -246,6 +239,11 @@ function Navigation({
                   key={to}
                   to={to}
                   className={({ isActive }) => {
+                    if (to === "/planos") {
+                      return location.pathname === "/planos" || location.pathname.startsWith("/planos/") || location.pathname === "/kanban"
+                        ? "active"
+                        : undefined;
+                    }
                     if (to.startsWith("/planejamento?")) {
                       const targetTab = new URLSearchParams(to.split("?")[1]).get("aba");
                       return location.pathname === "/planejamento" && activePlanningTab === targetTab ? "active" : undefined;

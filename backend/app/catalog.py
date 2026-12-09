@@ -2,11 +2,11 @@ import json
 from pathlib import Path
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from .db import get_db
-from .models import CatalogOrder, CatalogProject, Task
+from .models import Board, CatalogOrder, CatalogProject, KanbanColumn, Task
 from .schemas import CatalogOrderInput, CatalogProjectInput
 from .services import fail
 
@@ -72,6 +72,39 @@ def catalog_router(current_user, require_admin):
         require_admin(user)
         row = CatalogOrder(**data.model_dump())
         db.add(row)
+        db.flush()
+        board_name = f"{row.code} · {row.name}"[:120]
+        exists = db.scalar(
+            select(Board.id).where(
+                (Board.order_code == row.code) | (func.lower(Board.name) == board_name.lower())
+            )
+        )
+        if not exists:
+            board = Board(
+                name=board_name,
+                description=f"Quadro dedicado à O.S. {row.code}",
+                order_code=row.code,
+                author_id=user.id,
+            )
+            db.add(board)
+            db.flush()
+            defaults = list(db.scalars(
+                select(KanbanColumn)
+                .where(KanbanColumn.board_id == 1)
+                .execution_options(skip_board_scope=True)
+                .order_by(KanbanColumn.view_order)
+            ))
+            for column in defaults:
+                db.add(KanbanColumn(
+                    board_id=board.id,
+                    key=column.key,
+                    title=column.title,
+                    is_system=column.is_system,
+                    category=column.category,
+                    workflow_order=column.workflow_order,
+                    view_order=column.view_order,
+                    wip_limit=column.wip_limit,
+                ))
         commit_catalog(db)
         return order_payload(row)
 

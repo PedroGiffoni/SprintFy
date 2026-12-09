@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState, useRef, type ReactNode } from "react";
-import { Link, Navigate, Routes, Route, useLocation, useNavigate } from "react-router-dom";
+import { Link, Navigate, Routes, Route, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -28,8 +28,10 @@ import {
   type Account,
   type Task,
   type Supplier,
+  type PlanBoard,
 } from "./types";
 import { TaskList, Board, TaskDetail } from "./Tasks";
+import { PlansView } from "./Plans";
 import { Sprints, Suppliers, Professionals, Administration, BoardAdministration } from "./Management";
 import { Planning } from "./Planning";
 import { FilterSubscriptions } from "./FilterSubscriptions";
@@ -226,7 +228,9 @@ export default function App() {
   });
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const isRegistryPage = /^\/(os|projetos|profissionais(?:\/tarifas)?|catalogo-de-servicos)\/?$/i.test(pathname);
+  const isRegistryPage = /^\/(os|projetos|profissionais(?:\/tarifas)?|catalogo-de-servicos|planos)\/?$/i.test(pathname);
+  const isPlanWorkspace = /^\/(planos\/|kanban)/i.test(pathname);
+  const [managingSprints, setManagingSprints] = useState(false);
   const session = useQuery({
     queryKey: ["session"],
     queryFn: async () => {
@@ -250,7 +254,7 @@ export default function App() {
   });
   const boards = useQuery({
     queryKey: ["boards"],
-    queryFn: () => api<{ id: number; name: string }[]>("/boards"),
+    queryFn: () => api<PlanBoard[]>("/boards"),
     enabled: account !== null,
   });
   const run: Run = async (action) => {
@@ -419,7 +423,7 @@ export default function App() {
               </button>
             </div>
           )}
-          {!isRegistryPage && <>
+          {!isRegistryPage && !isPlanWorkspace && <>
           <div className="page-board-selection">
             <Label title="Quadro ativo">
               <select
@@ -437,7 +441,7 @@ export default function App() {
             </Label>
             {boards.isError && <button onClick={() => void boards.refetch()}>Recarregar quadros</button>}
           </div>
-          <details key={pathname} className="page-filters">
+            <details key={pathname} className="page-filters">
             <summary>
               Filtros de acompanhamento
               {(Object.values(filters).some(Boolean) || jqlApplied) && <span> · filtros aplicados</span>}
@@ -583,16 +587,62 @@ export default function App() {
               </Suspense>
             } />
             <Route
-              path="/backlog"
+              path="/planos"
               element={
-                <TaskList
+                <PlansView
+                  account={account}
+                  boards={boards.data ?? []}
+                  isPending={boards.isPending}
+                  isError={boards.isError}
+                  errorMessage={boards.error?.message}
+                  orders={catalog.data?.orders ?? []}
+                  run={run}
+                  onSelectBoard={(boardId) => {
+                    setAccount((current) => (current ? { ...current, active_board_id: boardId } : current));
+                    void client.invalidateQueries({ predicate: (query) => query.queryKey[0] !== "session" });
+                  }}
+                />
+              }
+            />
+            <Route
+              path="/planos/:boardId"
+              element={
+                <PlanBoardRoute
+                  account={account}
+                  boards={boards.data ?? []}
                   query={params.toString()}
                   suppliers={suppliers.data ?? []}
-                  canCreate={can("create_tasks")}
-                  canDelete={account.role === "admin"}
+                  sprints={sprints.data ?? []}
+                  canManageSprints={can("manage_sprints")}
+                  canCreateAndDeleteSprints={account.role === "admin" || account.role === "manager"}
+                  canReopenSprints={can("reopen_sprints")}
+                  managingSprints={managingSprints}
+                  setManagingSprints={setManagingSprints}
+                  onSelectBoard={(boardId) => {
+                    setAccount((current) => (current ? { ...current, active_board_id: boardId } : current));
+                  }}
+                  onShareBoard={() => navigate("/planos")}
+                  onDeleteBoard={canDeleteActiveBoard ? deleteActiveBoard : undefined}
                   run={run}
                   open={setOpened}
                 />
+              }
+            />
+            <Route
+              path="/backlog"
+              element={
+                account.role === "supplier" ? (
+                  <TaskList
+                    query={params.toString()}
+                    suppliers={suppliers.data ?? []}
+                    canCreate={can("create_tasks")}
+                    canDelete={false}
+                    run={run}
+                    open={setOpened}
+                  />
+                ) : (
+                  <Navigate to="/planos" replace />
+                )
               }
             />
             <Route
@@ -614,29 +664,28 @@ export default function App() {
             <Route
               path="/kanban"
               element={
-                <Board
+                <PlanBoardRoute
+                  account={account}
+                  boards={boards.data ?? []}
                   query={params.toString()}
                   suppliers={suppliers.data ?? []}
                   sprints={sprints.data ?? []}
-                  account={account}
-                  run={run}
+                  canManageSprints={can("manage_sprints")}
+                  canCreateAndDeleteSprints={account.role === "admin" || account.role === "manager"}
+                  canReopenSprints={can("reopen_sprints")}
+                  managingSprints={managingSprints}
+                  setManagingSprints={setManagingSprints}
+                  onSelectBoard={(boardId) => {
+                    setAccount((current) => (current ? { ...current, active_board_id: boardId } : current));
+                  }}
+                  onShareBoard={() => navigate("/planos")}
                   onDeleteBoard={canDeleteActiveBoard ? deleteActiveBoard : undefined}
+                  run={run}
                   open={setOpened}
                 />
               }
             />
-            <Route
-              path="/sprints"
-              element={
-                <Sprints
-                  rows={sprints.data ?? []}
-                  canManage={can("manage_sprints")}
-                  canCreateAndDelete={account.role === "admin" || account.role === "manager"}
-                  canReopen={can("reopen_sprints")}
-                  run={run}
-                />
-              }
-            />
+            <Route path="/sprints" element={<Navigate to="/planos" replace />} />
             <Route path="/planejamento" element={<Planning suppliers={suppliers.data ?? []} canPlan={account.role !== "supplier"} canCapacity={account.role !== "supplier"} canWorkflow={account.role !== "supplier"} canAutomation={account.role !== "supplier"} run={run} />} />
             <Route path="/filtros-salvos" element={<FilterSubscriptions run={run} />} />
             <Route
@@ -726,6 +775,87 @@ export default function App() {
           run={run}
           close={() => setOpened(null)}
         />
+      )}
+    </>
+  );
+}
+
+
+function PlanBoardRoute({
+  account,
+  boards,
+  query,
+  suppliers,
+  sprints,
+  canManageSprints,
+  canCreateAndDeleteSprints,
+  canReopenSprints,
+  managingSprints,
+  setManagingSprints,
+  onSelectBoard,
+  onShareBoard,
+  onDeleteBoard,
+  run,
+  open,
+}: {
+  account: Account;
+  boards: PlanBoard[];
+  query: string;
+  suppliers: Supplier[];
+  sprints: import("./types").Sprint[];
+  canManageSprints: boolean;
+  canCreateAndDeleteSprints: boolean;
+  canReopenSprints: boolean;
+  managingSprints: boolean;
+  setManagingSprints: (value: boolean) => void;
+  onSelectBoard: (boardId: number) => void;
+  onShareBoard: () => void;
+  onDeleteBoard?: () => void;
+  run: Run;
+  open: (task: Task) => void;
+}) {
+  const { boardId } = useParams();
+  const parsedId = boardId ? Number(boardId) : account.active_board_id;
+  useEffect(() => {
+    if (parsedId && !Number.isNaN(parsedId) && parsedId !== account.active_board_id) {
+      setActiveBoardId(parsedId);
+      onSelectBoard(parsedId);
+    }
+  }, [parsedId, account.active_board_id, onSelectBoard]);
+  const currentBoard = boards.find((board) => board.id === parsedId) ?? boards.find((board) => board.id === account.active_board_id);
+  const canManageAnyBoard = account.role === "admin" || account.role === "manager";
+  return (
+    <>
+      <Board
+        query={query}
+        suppliers={suppliers}
+        sprints={sprints}
+        account={account}
+        run={run}
+        boardName={currentBoard?.name ?? "Quadro Kanban"}
+        onManageSprints={canManageSprints || canCreateAndDeleteSprints ? () => setManagingSprints(true) : undefined}
+        onShareBoard={canManageAnyBoard ? onShareBoard : undefined}
+        onDeleteBoard={onDeleteBoard}
+        open={open}
+      />
+      {managingSprints && (
+        <div className="dialog-backdrop" role="dialog" aria-modal="true" aria-label="Gerenciar Sprints">
+          <div className="dialog plan-sprints-dialog">
+            <div className="section-title">
+              <h3>Gerenciar Sprints · {currentBoard?.name ?? "Plano"}</h3>
+              <button type="button" className="icon-button" aria-label="Fechar" onClick={() => setManagingSprints(false)}>
+                <X size={18} />
+              </button>
+            </div>
+            <Sprints
+              rows={sprints}
+              canManage={canManageSprints}
+              canCreateAndDelete={canCreateAndDeleteSprints}
+              canReopen={canReopenSprints}
+              run={run}
+            />
+          </div>
+        </div>
       )}
     </>
   );

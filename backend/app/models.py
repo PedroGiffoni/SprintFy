@@ -58,6 +58,7 @@ class Board(Base):
     name: Mapped[str] = mapped_column(String(120), unique=True)
     description: Mapped[str] = mapped_column(Text, default="", server_default="")
     active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1", index=True)
+    order_code: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
     author_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[str] = mapped_column(String, default=now)
 

@@ -110,8 +110,21 @@ export interface DevelopmentEvent {
     environment?: string;
   };
 }
+export interface PlanBoard {
+  id: number;
+  name: string;
+  description: string;
+  order_code?: string | null;
+  created_at?: string;
+  active: boolean;
+  members: { id: number; username: string; role: string; active: boolean }[];
+  member_count?: number;
+  privacy?: "shared" | "personal";
+  is_default?: boolean;
+}
 export const stages: Record<string, string> = {
   backlog: "Backlog",
+  backlog_sprint: "Backlog Sprint",
   todo: "A fazer",
   production: "Em produção",
   review: "Homologação",

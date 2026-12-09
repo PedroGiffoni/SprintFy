@@ -3,7 +3,7 @@ import type { DragEvent } from "react";
 import { ArrowLeft, ArrowRight, CalendarRange, ChevronDown, Copy, Download, Eye, KeyRound, Pencil, Plus, Save, Trash2 } from "lucide-react";
 import { activityLabel, type Account, type Sprint, type Task } from "./types";
 
-export type ViewLayout = "board" | "table" | "timeline" | "calendar";
+export type ViewLayout = "board" | "table" | "timeline" | "calendar" | "charts";
 export type SavedProjectView = {
   id: number;
   name: string;
@@ -279,7 +279,7 @@ export function ViewTools({
         <div className="project-view-controls">
           <label>Visualização
             <select value={layout} onChange={(event) => onLayout(event.target.value as ViewLayout)}>
-              <option value="board">Quadro</option><option value="table">Tabela</option><option value="timeline">Linha do tempo</option><option value="calendar">Calendário</option>
+              <option value="board">Quadro</option><option value="table">Grade</option><option value="calendar">Calendário</option><option value="charts">Gráficos</option><option value="timeline">Linha do tempo</option>
             </select>
           </label>
           <label className="project-filter-search">Filtros
@@ -579,4 +579,173 @@ export function CalendarView({ tasks, open, canSchedule = false, saveSchedule, o
     </div>
     {!tasks.some((task) => task.due?.slice(0, 7) === localDate(month).slice(0, 7)) && <p className="calendar-empty">Nenhum card com prazo neste mês.</p>}
   </section>;
+}
+
+
+export function PlanChartsView({
+  tasks,
+  columns,
+  suppliers,
+}: {
+  tasks: Task[];
+  columns: ProjectColumn[];
+  suppliers: { id: number; name: string }[];
+}) {
+  const today = new Date().toISOString().slice(0, 10);
+  const categoryOf = (task: Task): "not_started" | "in_progress" | "overdue" | "done" => {
+    if (task.status === "done") return "done";
+    if (task.due && task.due < today) return "overdue";
+    const col = columns.find((column) => column.key === task.status);
+    if (col?.category === "in_progress" || task.status === "production" || task.status === "review") return "in_progress";
+    return "not_started";
+  };
+
+  const counts = { not_started: 0, in_progress: 0, overdue: 0, done: 0 };
+  for (const task of tasks) counts[categoryOf(task)] += 1;
+  const remaining = counts.not_started + counts.in_progress + counts.overdue;
+  const total = Math.max(tasks.length, 1);
+
+  const statusSegments = [
+    { key: "not_started", label: "Não iniciado", count: counts.not_started, color: "#a5b4fc" },
+    { key: "in_progress", label: "Em andamento", count: counts.in_progress, color: "#3b82f6" },
+    { key: "overdue", label: "Atrasado", count: counts.overdue, color: "#ef4444" },
+    { key: "done", label: "Concluída", count: counts.done, color: "#10b981" },
+  ];
+
+  const radius = 56;
+  const circumference = 2 * Math.PI * radius;
+  let offset = 0;
+
+  const priorities = [
+    { label: "Urgente", match: (p: number) => p <= 1 },
+    { label: "Importante", match: (p: number) => p === 2 },
+    { label: "Média", match: (p: number) => p === 3 },
+    { label: "Baixa", match: (p: number) => p >= 4 },
+  ].map((bucket) => {
+    const items = tasks.filter((task) => bucket.match(task.priority));
+    return {
+      label: bucket.label,
+      total: items.length,
+      done: items.filter((task) => categoryOf(task) === "done").length,
+      inProgress: items.filter((task) => categoryOf(task) === "in_progress").length,
+      overdue: items.filter((task) => categoryOf(task) === "overdue").length,
+      notStarted: items.filter((task) => categoryOf(task) === "not_started").length,
+    };
+  });
+  const maxPriority = Math.max(...priorities.map((item) => item.total), 1);
+
+  const buckets = columns.map((column) => {
+    const items = tasks.filter((task) => task.status === column.key);
+    return {
+      label: column.title,
+      total: items.length,
+      done: items.filter((task) => categoryOf(task) === "done").length,
+      inProgress: items.filter((task) => categoryOf(task) === "in_progress").length,
+      overdue: items.filter((task) => categoryOf(task) === "overdue").length,
+      notStarted: items.filter((task) => categoryOf(task) === "not_started").length,
+    };
+  });
+  const maxBucket = Math.max(...buckets.map((item) => item.total), 1);
+
+  const memberMap = new Map<string, Task[]>();
+  for (const task of tasks) {
+    const name = task.supplier_name ?? suppliers.find((s) => s.id === task.supplier_id)?.name ?? "Não atribuído";
+    const list = memberMap.get(name) ?? [];
+    list.push(task);
+    memberMap.set(name, list);
+  }
+  const members = Array.from(memberMap.entries())
+    .map(([name, items]) => ({
+      label: name,
+      total: items.length,
+      done: items.filter((task) => categoryOf(task) === "done").length,
+      inProgress: items.filter((task) => categoryOf(task) === "in_progress").length,
+      overdue: items.filter((task) => categoryOf(task) === "overdue").length,
+      notStarted: items.filter((task) => categoryOf(task) === "not_started").length,
+    }))
+    .sort((a, b) => b.total - a.total)
+    .slice(0, 8);
+  const maxMember = Math.max(...members.map((item) => item.total), 1);
+
+  const renderBars = (
+    rows: { label: string; total: number; done: number; inProgress: number; overdue: number; notStarted: number }[],
+    max: number,
+  ) => (
+    <div className="plan-chart-bars">
+      {rows.map((row) => (
+        <div className="plan-chart-bar-col" key={row.label} title={`${row.label}: ${row.total}`}>
+          <span className="plan-chart-bar-value">{row.total}</span>
+          <div className="plan-chart-bar-track">
+            <div className="plan-chart-bar-stack" style={{ height: `${Math.round((row.total / max) * 100)}%` }}>
+              {row.notStarted > 0 && <span style={{ flexGrow: row.notStarted, background: "#a5b4fc" }} />}
+              {row.overdue > 0 && <span style={{ flexGrow: row.overdue, background: "#ef4444" }} />}
+              {row.inProgress > 0 && <span style={{ flexGrow: row.inProgress, background: "#3b82f6" }} />}
+              {row.done > 0 && <span style={{ flexGrow: row.done, background: "#10b981" }} />}
+            </div>
+          </div>
+          <small>{row.label}</small>
+        </div>
+      ))}
+    </div>
+  );
+
+  return (
+    <section className="plan-charts-grid" aria-label="Gráficos do plano">
+      <article className="panel plan-chart-card">
+        <h3>Status</h3>
+        <div className="plan-donut-wrap">
+          <svg viewBox="0 0 150 150" className="plan-donut-svg" aria-hidden="true">
+            <circle cx="75" cy="75" r={radius} fill="none" stroke="hsl(var(--border))" strokeWidth="18" />
+            {statusSegments.map((seg) => {
+              const len = (seg.count / total) * circumference;
+              const el = seg.count > 0 ? (
+                <circle
+                  key={seg.key}
+                  cx="75"
+                  cy="75"
+                  r={radius}
+                  fill="none"
+                  stroke={seg.color}
+                  strokeWidth="18"
+                  strokeDasharray={`${len} ${circumference}`}
+                  strokeDashoffset={-offset}
+                  transform="rotate(-90 75 75)"
+                />
+              ) : null;
+              offset += len;
+              return el;
+            })}
+          </svg>
+          <div className="plan-donut-center">
+            <strong>{remaining}</strong>
+            <span>Tarefas restantes</span>
+          </div>
+        </div>
+        <ul className="plan-chart-legend">
+          {statusSegments.map((seg) => (
+            <li key={seg.key}>
+              <i style={{ background: seg.color }} />
+              <span>{seg.label}</span>
+              <strong>{seg.count}</strong>
+            </li>
+          ))}
+        </ul>
+      </article>
+
+      <article className="panel plan-chart-card">
+        <h3>Prioridade</h3>
+        {renderBars(priorities, maxPriority)}
+      </article>
+
+      <article className="panel plan-chart-card">
+        <h3>Colunas (Bucket)</h3>
+        {renderBars(buckets, maxBucket)}
+      </article>
+
+      <article className="panel plan-chart-card plan-chart-card-wide">
+        <h3>Membros</h3>
+        {members.length ? renderBars(members, maxMember) : <p className="muted">Sem tarefas neste plano.</p>}
+      </article>
+    </section>
+  );
 }

@@ -11,6 +11,7 @@ from reportlab.graphics.charts.barcharts import VerticalBarChart
 
 LABELS = {
     "backlog": "Backlog",
+    "backlog_sprint": "Backlog Sprint",
     "todo": "A fazer",
     "production": "Em produção",
     "review": "Homologação",

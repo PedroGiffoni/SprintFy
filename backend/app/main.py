@@ -362,69 +362,96 @@ def boards(user=Depends(current_user), db=Depends(get_db)):
     return board_list_payload(db, user)
 
 
-@app.post(PREFIX + "/boards", status_code=201)
-def create_board(data: BoardInput, user=Depends(current_user), db=Depends(get_db)):
-    require_admin(user)
-    validate_board_members(db, data.user_ids)
-    duplicate = db.scalar(select(Board.id).where(func.lower(Board.name) == data.name.lower()))
-    if duplicate:
-        fail("Já existe um quadro com esse nome.", 409, "DUPLICATE_BOARD")
-    row = Board(name=data.name, description=data.description, author_id=user.id)
-    db.add(row)
-    db.flush()
-    for identity in data.user_ids:
-        db.add(BoardMember(board_id=row.id, user_id=identity, granted_by=user.id))
-    # New boards need their own workflow columns because status configuration is
-    # isolated by board. Start from the existing principal board's catalog.
+def provision_board_columns(db, board_id):
     defaults = list(db.scalars(
         select(KanbanColumn)
         .where(KanbanColumn.board_id == 1)
         .execution_options(skip_board_scope=True)
         .order_by(KanbanColumn.view_order)
     ))
+    previous_board = db.info.get("board_id")
+    db.info["board_id"] = board_id
+    try:
+        for column in defaults:
+            db.add(KanbanColumn(
+                board_id=board_id,
+                key=column.key,
+                title=column.title,
+                is_system=column.is_system,
+                category=column.category,
+                workflow_order=column.workflow_order,
+                view_order=column.view_order,
+                wip_limit=column.wip_limit,
+            ))
+        if not any(column.key == "backlog_sprint" for column in defaults):
+            db.add(KanbanColumn(
+                board_id=board_id,
+                key="backlog_sprint",
+                title="Backlog Sprint",
+                is_system=True,
+                category="todo",
+                workflow_order=50,
+                view_order=1,
+            ))
+        if not any(column.key == "custom_blocked" or column.title.strip().casefold() == "bloqueio" for column in defaults):
+            db.add(KanbanColumn(
+                board_id=board_id,
+                key="custom_blocked",
+                title="Bloqueio",
+                is_system=False,
+                category="in_progress",
+                workflow_order=max((column.workflow_order for column in defaults), default=0) + 100,
+                view_order=max((column.view_order for column in defaults), default=-1) + 1,
+            ))
+    finally:
+        db.info["board_id"] = previous_board
+
+
+@app.post(PREFIX + "/boards", status_code=201)
+def create_board(data: BoardInput, user=Depends(current_user), db=Depends(get_db)):
+    internal_manager(user)
+    member_ids = list(data.user_ids)
+    if user.role == "manager" and user.id not in member_ids:
+        member_ids.append(user.id)
+    validate_board_members(db, member_ids)
+    duplicate = db.scalar(select(Board.id).where(func.lower(Board.name) == data.name.lower()))
+    if duplicate:
+        fail("Já existe um quadro com esse nome.", 409, "DUPLICATE_BOARD")
+    row = Board(name=data.name, description=data.description, order_code=data.order_code, author_id=user.id)
+    db.add(row)
+    db.flush()
+    for identity in member_ids:
+        db.add(BoardMember(board_id=row.id, user_id=identity, granted_by=user.id))
+    provision_board_columns(db, row.id)
     db.info["board_id"] = row.id
-    for column in defaults:
-        db.add(KanbanColumn(
-            board_id=row.id,
-            key=column.key,
-            title=column.title,
-            is_system=column.is_system,
-            category=column.category,
-            workflow_order=column.workflow_order,
-            view_order=column.view_order,
-            wip_limit=column.wip_limit,
-        ))
-    if not any(column.key == "custom_blocked" or column.title.strip().casefold() == "bloqueio" for column in defaults):
-        db.add(KanbanColumn(
-            board_id=row.id,
-            key="custom_blocked",
-            title="Bloqueio",
-            is_system=False,
-            category="in_progress",
-            workflow_order=max((column.workflow_order for column in defaults), default=0) + 100,
-            view_order=max((column.view_order for column in defaults), default=-1) + 1,
-        ))
-    audit(db, user, "board", row.id, "created", name=row.name, members=data.user_ids)
+    audit(db, user, "board", row.id, "created", name=row.name, members=member_ids)
     db.commit()
     return next(board for board in board_list_payload(db, user) if board["id"] == row.id)
 
 
 @app.put(PREFIX + "/boards/{identity}")
 def update_board(identity: int, data: BoardInput, user=Depends(current_user), db=Depends(get_db)):
-    require_admin(user)
+    internal_manager(user)
     row = db.get(Board, identity)
     if not row or not row.active:
         fail("Quadro não encontrado.", 404, "NOT_FOUND")
-    validate_board_members(db, data.user_ids)
+    if user.role == "manager":
+        is_member = db.scalar(select(BoardMember.board_id).where(BoardMember.board_id == identity, BoardMember.user_id == user.id))
+        if not is_member:
+            fail("Quadro não encontrado.", 404, "NOT_FOUND")
+    member_ids = list(data.user_ids)
+    if user.role == "manager" and user.id not in member_ids:
+        member_ids.append(user.id)
+    validate_board_members(db, member_ids)
     duplicate = db.scalar(select(Board.id).where(func.lower(Board.name) == data.name.lower(), Board.id != identity))
     if duplicate:
         fail("Já existe um quadro com esse nome.", 409, "DUPLICATE_BOARD")
     before = {"name": row.name, "description": row.description}
-    row.name, row.description = data.name, data.description
+    row.name, row.description, row.order_code = data.name, data.description, data.order_code
     db.query(BoardMember).filter(BoardMember.board_id == identity).delete(synchronize_session=False)
-    for member_id in data.user_ids:
+    for member_id in member_ids:
         db.add(BoardMember(board_id=identity, user_id=member_id, granted_by=user.id))
-    audit(db, user, "board", identity, "updated", before=before, after={"name": row.name, "description": row.description, "members": data.user_ids})
+    audit(db, user, "board", identity, "updated", before=before, after={"name": row.name, "description": row.description, "members": member_ids})
     db.commit()
     return next(board for board in board_list_payload(db, user) if board["id"] == identity)
 
@@ -3237,7 +3264,7 @@ def sprint_creation_options(user=Depends(current_user), db=Depends(get_db)):
 
 def link_task_to_sprint(db, user, task, sprint):
     origin = task.status
-    task.sprint_id, task.status = sprint.id, "todo"
+    task.sprint_id, task.status = sprint.id, "backlog_sprint"
     sprint.version += 1
     db.add(SprintTask(task_id=task.id, sprint_id=sprint.id))
     audit(

@@ -1,0 +1,397 @@
+import { useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  Kanban,
+  Lock,
+  Pin,
+  Plus,
+  Search,
+  Share2,
+  Trash2,
+  Users,
+  X,
+} from "lucide-react";
+import { api, setActiveBoardId } from "./api";
+import { Empty, Label } from "./AppShell";
+import type { Account, PlanBoard } from "./types";
+
+type PlanFilter = "recent" | "shared" | "personal" | "pinned";
+
+interface UserOption {
+  id: number;
+  username: string;
+  role: string;
+  active: boolean;
+}
+
+const PLAN_COLORS = ["#005EB8", "#00856A", "#6D28D9", "#B45309", "#0F766E", "#1D4ED8"];
+
+function loadPinned(userId: number): number[] {
+  try {
+    const raw = localStorage.getItem(`sprintfy_pinned_plans_${userId}`);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((item): item is number => typeof item === "number") : [];
+  } catch {
+    return [];
+  }
+}
+
+export function PlansView({
+  account,
+  boards,
+  isPending,
+  isError,
+  errorMessage,
+  orders,
+  run,
+  onSelectBoard,
+}: {
+  account: Account;
+  boards: PlanBoard[];
+  isPending: boolean;
+  isError: boolean;
+  errorMessage?: string;
+  orders: { id: number; code: string; name: string }[];
+  run: (fn: () => Promise<unknown>) => Promise<void>;
+  onSelectBoard: (boardId: number) => void;
+}) {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const canManage = account.role === "admin" || account.role === "manager";
+  const [filter, setFilter] = useState<PlanFilter>("recent");
+  const [search, setSearch] = useState("");
+  const [pinnedIds, setPinnedIds] = useState<number[]>(() => loadPinned(account.id));
+  const [creating, setCreating] = useState(false);
+  const [editingBoard, setEditingBoard] = useState<PlanBoard | null>(null);
+  const [form, setForm] = useState({
+    name: "",
+    description: "",
+    order_code: "",
+    user_ids: [] as number[],
+  });
+
+  const users = useQuery({
+    queryKey: ["plan-users"],
+    queryFn: () => api<UserOption[]>("/users"),
+    enabled: canManage,
+  });
+
+  const togglePin = (boardId: number) => {
+    setPinnedIds((current) => {
+      const next = current.includes(boardId)
+        ? current.filter((id) => id !== boardId)
+        : [...current, boardId];
+      try {
+        localStorage.setItem(`sprintfy_pinned_plans_${account.id}`, JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const openCreate = () => {
+    setEditingBoard(null);
+    setForm({ name: "", description: "", order_code: "", user_ids: [] });
+    setCreating(true);
+  };
+
+  const openShare = (board: PlanBoard) => {
+    setEditingBoard(board);
+    setForm({
+      name: board.name,
+      description: board.description ?? "",
+      order_code: board.order_code ?? "",
+      user_ids: (board.members ?? []).map((member) => member.id),
+    });
+    setCreating(true);
+  };
+
+  const submitPlan = () =>
+    run(async () => {
+      const payload = {
+        name: form.name.trim(),
+        description: form.description.trim(),
+        order_code: form.order_code || null,
+        user_ids: form.user_ids,
+      };
+      const saved = editingBoard
+        ? await api<PlanBoard>(`/boards/${editingBoard.id}`, "PUT", payload)
+        : await api<PlanBoard>("/boards", "POST", payload);
+      await queryClient.invalidateQueries({ queryKey: ["boards"] });
+      setCreating(false);
+      if (!editingBoard && saved?.id) {
+        setActiveBoardId(saved.id);
+        onSelectBoard(saved.id);
+        navigate(`/planos/${saved.id}`);
+      }
+    });
+
+  const removePlan = (board: PlanBoard) => {
+    if (!window.confirm(`Excluir o plano “${board.name}”?`)) return;
+    void run(async () => {
+      await api(`/boards/${board.id}`, "DELETE");
+      await queryClient.invalidateQueries({ queryKey: ["boards"] });
+    });
+  };
+
+  const openPlan = (board: PlanBoard) => {
+    setActiveBoardId(board.id);
+    onSelectBoard(board.id);
+    navigate(`/planos/${board.id}`);
+  };
+
+  const filtered = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return boards.filter((board) => {
+      if (filter === "shared" && board.privacy !== "shared" && (board.member_count ?? board.members?.length ?? 0) === 0) return false;
+      if (filter === "personal" && (board.privacy === "shared" || (board.member_count ?? board.members?.length ?? 0) > 0)) return false;
+      if (filter === "pinned" && !pinnedIds.includes(board.id)) return false;
+      if (term) {
+        const hay = `${board.name} ${board.description ?? ""} ${board.order_code ?? ""}`.toLowerCase();
+        if (!hay.includes(term)) return false;
+      }
+      return true;
+    });
+  }, [boards, filter, pinnedIds, search]);
+
+  return (
+    <section className="plans-page">
+      <header className="plans-header">
+        <div>
+          <h2>Meus planos</h2>
+          <p className="muted">Cada plano representa um quadro Kanban independente, com backlog próprio, sprints e visualizações.</p>
+        </div>
+        {canManage && (
+          <button type="button" className="primary" onClick={openCreate}>
+            <Plus size={16} aria-hidden="true" /> Criar um plano
+          </button>
+        )}
+      </header>
+
+      <div className="plans-toolbar">
+        <div className="plans-filter-pills" role="tablist" aria-label="Filtrar planos">
+          {(
+            [
+              ["recent", "Recente"],
+              ["shared", "Compartilhado"],
+              ["personal", "Pessoal"],
+              ["pinned", "Fixado"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={filter === key}
+              className={"plans-pill" + (filter === key ? " active" : "")}
+              onClick={() => setFilter(key)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <label className="plans-search">
+          <Search size={15} aria-hidden="true" />
+          <input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Buscar plano ou O.S.…"
+            aria-label="Buscar plano"
+          />
+        </label>
+      </div>
+
+      {creating && (
+        <section className="panel plans-modal-panel">
+          <div className="section-title">
+            <h3>{editingBoard ? `Compartilhar e editar · ${editingBoard.name}` : "Criar um plano"}</h3>
+            <button type="button" className="icon-button" aria-label="Fechar" onClick={() => setCreating(false)}>
+              <X size={18} />
+            </button>
+          </div>
+          <div className="form-grid">
+            <Label title="Nome do plano">
+              <input
+                autoFocus
+                maxLength={120}
+                value={form.name}
+                onChange={(event) => setForm({ ...form, name: event.target.value })}
+                placeholder="Ex.: Capacita Dados ou OS-2026-01"
+              />
+            </Label>
+            <Label title="O.S. vinculada (opcional)">
+              <select
+                value={form.order_code}
+                onChange={(event) => {
+                  const code = event.target.value;
+                  const order = orders.find((item) => item.code === code);
+                  setForm((current) => ({
+                    ...current,
+                    order_code: code,
+                    name: !current.name.trim() && order ? `${order.code} · ${order.name}`.slice(0, 120) : current.name,
+                  }));
+                }}
+              >
+                <option value="">Sem O.S. vinculada</option>
+                {orders.map((order) => (
+                  <option key={order.id} value={order.code}>
+                    {order.code} · {order.name}
+                  </option>
+                ))}
+              </select>
+            </Label>
+          </div>
+          <Label title="Descrição (opcional)">
+            <input
+              maxLength={1000}
+              value={form.description}
+              onChange={(event) => setForm({ ...form, description: event.target.value })}
+              placeholder="Objetivo ou escopo do quadro"
+            />
+          </Label>
+          {canManage && (
+            <div className="plans-members-picker">
+              <strong>Compartilhar com</strong>
+              <div className="plans-members-grid">
+                {(users.data ?? [])
+                  .filter((user) => user.active)
+                  .map((user) => {
+                    const checked = form.user_ids.includes(user.id);
+                    return (
+                      <label key={user.id} className="plans-member-check">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(event) =>
+                            setForm((current) => ({
+                              ...current,
+                              user_ids: event.target.checked
+                                ? [...current.user_ids, user.id]
+                                : current.user_ids.filter((id) => id !== user.id),
+                            }))
+                          }
+                        />
+                        <span>{user.username}</span>
+                        <small className="muted">({user.role})</small>
+                      </label>
+                    );
+                  })}
+              </div>
+            </div>
+          )}
+          <div className="actions">
+            <button
+              type="button"
+              className="primary"
+              disabled={form.name.trim().length < 2}
+              onClick={submitPlan}
+            >
+              {editingBoard ? "Salvar alterações" : "Criar plano"}
+            </button>
+            <button type="button" onClick={() => setCreating(false)}>
+              Cancelar
+            </button>
+          </div>
+        </section>
+      )}
+
+      {isPending ? (
+        <Empty>Carregando planos…</Empty>
+      ) : isError ? (
+        <Empty>{errorMessage ?? "Não foi possível carregar os planos."}</Empty>
+      ) : filtered.length === 0 ? (
+        <Empty>Nenhum plano encontrado neste filtro.</Empty>
+      ) : (
+        <div className="panel plans-table-panel">
+          <div className="table-wrap">
+            <table className="plans-table">
+              <thead>
+                <tr>
+                  <th>Nome</th>
+                  <th>Acessado por você</th>
+                  <th>Privacidade</th>
+                  <th>Compartilhado com</th>
+                  {canManage && <th>Ações</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map((board, index) => {
+                  const isShared = board.privacy === "shared" || (board.member_count ?? board.members?.length ?? 0) > 0;
+                  const isPinned = pinnedIds.includes(board.id);
+                  const color = PLAN_COLORS[board.id % PLAN_COLORS.length ?? index % PLAN_COLORS.length];
+                  const memberNames = (board.members ?? []).map((member) => member.username).slice(0, 3).join(", ");
+                  const extraMembers = (board.members?.length ?? 0) > 3 ? ` +${board.members.length - 3}` : "";
+                  return (
+                    <tr key={board.id}>
+                      <td>
+                        <div className="plans-name-cell">
+                          <button
+                            type="button"
+                            className={"plans-pin-btn" + (isPinned ? " pinned" : "")}
+                            aria-label={isPinned ? `Desafixar ${board.name}` : `Fixar ${board.name}`}
+                            title={isPinned ? "Desafixar" : "Fixar"}
+                            onClick={() => togglePin(board.id)}
+                          >
+                            <Pin size={14} aria-hidden="true" />
+                          </button>
+                          <span className="plans-badge-icon" style={{ background: color }} aria-hidden="true">
+                            <Kanban size={14} />
+                          </span>
+                          <button type="button" className="plans-open-link" onClick={() => openPlan(board)}>
+                            <strong>{board.name}</strong>
+                            {board.order_code && <span className="plans-os-tag">{board.order_code}</span>}
+                          </button>
+                        </div>
+                      </td>
+                      <td className="muted">
+                        {board.id === account.active_board_id
+                          ? "Agora mesmo"
+                          : board.created_at
+                            ? new Date(board.created_at).toLocaleDateString("pt-BR")
+                            : "—"}
+                      </td>
+                      <td>
+                        <span className="plans-privacy">
+                          {isShared ? <Users size={14} aria-hidden="true" /> : <Lock size={14} aria-hidden="true" />}
+                          {isShared ? "Compartilhado" : "Somente você"}
+                        </span>
+                      </td>
+                      <td className="muted">
+                        {memberNames
+                          ? `${memberNames}${extraMembers}`
+                          : (board.member_count ?? 0) > 0
+                            ? `${board.member_count} membro(s)`
+                            : "—"}
+                      </td>
+                      {canManage && (
+                        <td>
+                          <div className="actions">
+                            <button type="button" onClick={() => openShare(board)}>
+                              <Share2 size={14} aria-hidden="true" /> Compartilhar
+                            </button>
+                            {!board.is_default && (
+                              <button
+                                type="button"
+                                className="danger"
+                                aria-label={`Excluir plano ${board.name}`}
+                                onClick={() => removePlan(board)}
+                              >
+                                <Trash2 size={14} aria-hidden="true" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
