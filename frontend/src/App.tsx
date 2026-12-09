@@ -85,16 +85,19 @@ export function Login({ onLogin }: { onLogin: (user: Account) => void }) {
             <Moon aria-hidden="true" size={20} />
           )}
         </button>
-        <div className="login-identity">
-          <img
-            src={dark ? "/marca/sebrae-white.svg" : "/marca/sebrae-cor.svg"}
-            alt="Sebrae"
-            width="128"
-            height="72"
-          />
-        </div>
-        <h1><SprintfyLogo width={200} /></h1>
-        <p>Um espaço para organizar demandas e acompanhar as entregas dos fornecedores.</p>
+        <header className="login-brand-header">
+          <div className="login-identity">
+            <img
+              src={dark ? "/marca/sebrae-white.svg" : "/marca/sebrae-cor.svg"}
+              alt="Sebrae"
+              width="96"
+              height="54"
+            />
+            <span className="login-brand-divider" aria-hidden="true" />
+            <h1><SprintfyLogo width={168} /></h1>
+          </div>
+          <p className="login-description">Um espaço para organizar demandas e acompanhar as entregas dos fornecedores.</p>
+        </header>
         <form
           onSubmit={handleSubmit(async (values) => {
             try {
