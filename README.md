@@ -10,10 +10,10 @@ No aplicativo, o rodapé alinha as marcas Sebrae e Sprintfy lado a lado. A Sprin
 
 **Demandas · Scrum · Kanban · Profissionais · Horas · Análises**
 
-## 🌐 [ABRIR A DEMONSTRAÇÃO PÚBLICA → os-manager-phi.vercel.app](https://os-manager-phi.vercel.app)
+## 🌐 [ABRIR VERSÃO ATUAL (DeveloperV5) → sprintfy-dev.vercel.app](https://sprintfy-dev.vercel.app)
 
-[![Aplicação online](https://img.shields.io/badge/ABRIR_APLICAÇÃO-005EB8?style=for-the-badge&logo=vercel&logoColor=white)](https://os-manager-phi.vercel.app)
-[![Documentação da API](https://img.shields.io/badge/EXPLORAR_API-102A43?style=for-the-badge&logo=fastapi&logoColor=white)](https://os-manager-api.onrender.com/api/docs)
+[![Aplicação online (DeveloperV5)](https://img.shields.io/badge/ABRIR_APLICAÇÃO_DEV-005EB8?style=for-the-badge&logo=vercel&logoColor=white)](https://sprintfy-dev.vercel.app)
+[![Documentação da API (DeveloperV5)](https://img.shields.io/badge/EXPLORAR_API_DEV-102A43?style=for-the-badge&logo=fastapi&logoColor=white)](https://sprintfy-dev-api.onrender.com/api/docs)
 [![Guia local](https://img.shields.io/badge/EXECUTAR_LOCALMENTE-00856A?style=for-the-badge&logo=windowsterminal&logoColor=white)](#-comece-em-poucos-passos)
 
 <br>
@@ -39,7 +39,7 @@ No aplicativo, o rodapé alinha as marcas Sebrae e Sprintfy lado a lado. A Sprin
 > [!IMPORTANT]
 > **O ambiente publicado é uma demonstração para testes.** O backend usa PostgreSQL Free no Render, com expiração informada pelo provedor em **06/12/2026**. Utilize apenas dados fictícios e exporte o que precisar antes dessa data. A primeira resposta pode demorar quando o serviço estiver suspenso.
 >
-> A branch `main` é a referência do projeto. A Vercel publica o frontend a partir dela no endereço estável acima. O backend usa a mesma branch no Render, com deploy manual. [Verificar a disponibilidade da API](https://os-manager-phi.vercel.app/api/v1/health).
+> A branch `DeveloperV5` publica este ambiente de comparação em [sprintfy-dev.vercel.app](https://sprintfy-dev.vercel.app) com backend próprio no Render ([verificar saúde da API](https://sprintfy-dev.vercel.app/api/v1/health)), separado da versão estável da branch `main` ([os-manager-phi.vercel.app](https://os-manager-phi.vercel.app)).
 
 ## ✦ Uma visão compartilhada do trabalho
 
