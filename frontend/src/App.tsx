@@ -92,11 +92,10 @@ export function Login({ onLogin }: { onLogin: (user: Account) => void }) {
             width="128"
             height="72"
           />
-          <span>Sebrae Ceará</span>
         </div>
         <span className="eyebrow">Gestão do trabalho</span>
         <h1><SprintfyLogo width={200} /></h1>
-        <p>Um espaço para organizar demandas e acompanhar suas entregas.</p>
+        <p>Um espaço para organizar demandas e acompanhar as entregas dos fornecedores.</p>
         <form
           onSubmit={handleSubmit(async (values) => {
             try {
@@ -151,7 +150,6 @@ export function Login({ onLogin }: { onLogin: (user: Account) => void }) {
             <span>Seu acesso é individual e protegido por permissões.</span>
           </div>
         </form>
-        <p className="login-footer">Sebrae Ceará · <SprintfyLogo width={88} /></p>
       </section>
       <section className="login-visual" aria-label="Sobre o sistema">
         <span className="eyebrow">Planejamento e acompanhamento</span>
