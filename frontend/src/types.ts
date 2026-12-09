@@ -122,6 +122,27 @@ export interface PlanBoard {
   privacy?: "shared" | "personal";
   is_default?: boolean;
 }
+export type PriorityLevel = {
+  value: number;
+  key: "urgent" | "important" | "medium" | "low";
+  label: "Urgente" | "Importante" | "Média" | "Baixa";
+};
+export const PRIORITIES: PriorityLevel[] = [
+  { value: 1, key: "urgent", label: "Urgente" },
+  { value: 2, key: "important", label: "Importante" },
+  { value: 3, key: "medium", label: "Média" },
+  { value: 4, key: "low", label: "Baixa" },
+];
+export function normalizePriority(priority: number): number {
+  if (priority <= 1) return 1;
+  if (priority === 2) return 2;
+  if (priority === 3) return 3;
+  return 4;
+}
+export function priorityMeta(priority: number): PriorityLevel {
+  const normalized = normalizePriority(priority);
+  return PRIORITIES.find((item) => item.value === normalized) ?? PRIORITIES[2];
+}
 export const stages: Record<string, string> = {
   backlog: "Backlog",
   backlog_sprint: "Backlog Sprint",

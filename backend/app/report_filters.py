@@ -27,11 +27,34 @@ APPROVALS = {
     "rejected": "Rejeitado",
     "resubmitted": "Reapresentado",
 }
+PRIORITIES = {
+    "1": "Urgente",
+    "2": "Importante",
+    "3": "Média",
+    "4": "Baixa",
+}
+
+
+def normalize_priority_str(value):
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        return "3"
+    if n <= 1:
+        return "1"
+    if n == 2:
+        return "2"
+    if n == 3:
+        return "3"
+    return "4"
+
+
 NATIVE = {
     "id": ("Identificador", "number"),
     "title": ("Título", "short_text"),
     "status": ("Etapa", "select"),
-    "priority": ("Prioridade", "number"),
+    "priority": ("Urgência / Prioridade", "select"),
+    "report_project": ("Produto", "short_text"),
     "due": ("Prazo", "date"),
     "created_at": ("Data de criação (UTC)", "date"),
     "supplier_id": ("Profissional responsável", "supplier"),
@@ -167,6 +190,10 @@ def catalogue(db, user, rows):
             item["options"] = [
                 {"value": column.key, "label": column.title} for column in status_options
             ]
+        elif key == "native:priority":
+            item["options"] = [
+                {"value": value, "label": label} for value, label in PRIORITIES.items()
+            ]
         elif key == "native:approval":
             item["options"] = [
                 {"value": value, "label": label} for value, label in APPROVALS.items()
@@ -212,6 +239,8 @@ def field_value(row, definition):
     key = definition["key"]
     if key.startswith("native:"):
         native = key[7:]
+        if native == "priority":
+            return normalize_priority_str(row.get("priority", 3)), True
         return (
             row.get("report_attachments", []) if native == "attachments" else row.get(native)
         ), True

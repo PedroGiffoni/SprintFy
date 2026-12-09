@@ -174,13 +174,6 @@ function Navigation({
       visible: account.role === "admin",
     },
     {
-      to: "/aprovacoes",
-      label: "Aprovações de horas",
-      icon: ClipboardCheck,
-      group: "Gestão",
-      visible: account.role === "admin",
-    },
-    {
       to: "/relatorios",
       label: "Relatórios",
       icon: ChartNoAxesCombined,

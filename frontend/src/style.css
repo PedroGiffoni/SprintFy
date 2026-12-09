@@ -2682,3 +2682,86 @@ summary {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+
+/* === Prioridade / Urgência & Tags de Produto === */
+.label-quick-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 8px; }
+.kanban-product-tag {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: hsl(var(--accent));
+  color: hsl(var(--primary));
+  border: 1px solid hsl(var(--primary) / 0.25);
+  font-size: 11px;
+  font-weight: 700;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kanban-card-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.prio-picker { position: relative; display: inline-flex; }
+.prio-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid hsl(var(--border));
+  background: hsl(var(--muted) / 0.55);
+  color: hsl(var(--foreground));
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.prio-trigger:hover:not(:disabled) { border-color: hsl(var(--primary)); }
+.prio-trigger:disabled { cursor: default; opacity: 0.85; }
+.prio-icon.urgent { color: #ef4444; }
+.prio-icon.important { color: #f97316; }
+.prio-icon.low { color: #3b82f6; }
+.prio-dot.medium {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #22c55e;
+  display: inline-block;
+}
+.prio-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 30;
+  min-width: 150px;
+  padding: 6px;
+  border-radius: 10px;
+  border: 1px solid hsl(var(--border));
+  background: hsl(var(--card));
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.22);
+  display: grid;
+  gap: 2px;
+}
+.prio-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: hsl(var(--foreground));
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.prio-menu button:hover,
+.prio-menu button.active {
+  background: hsl(var(--accent));
+}

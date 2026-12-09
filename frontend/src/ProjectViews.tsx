@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { DragEvent } from "react";
 import { ArrowLeft, ArrowRight, CalendarRange, ChevronDown, Copy, Download, Eye, KeyRound, Pencil, Plus, Save, Trash2 } from "lucide-react";
-import { activityLabel, type Account, type Sprint, type Task } from "./types";
+import { activityLabel, normalizePriority, priorityMeta, type Account, type Sprint, type Task } from "./types";
 
 export type ViewLayout = "board" | "table" | "timeline" | "calendar" | "charts";
 export type SavedProjectView = {
@@ -50,7 +50,7 @@ export const boardQuickFilters: BoardQuickFilter[] = [
 ];
 
 const filterKeys = new Set([
-  "status", "state", "supplier", "profissional", "fornecedor", "sprint", "priority", "label", "labels",
+  "status", "state", "supplier", "profissional", "fornecedor", "sprint", "priority", "product", "produto", "label", "labels",
   "approval", "title", "due", "date", "created", "has", "no", "is",
 ]);
 export function isQuickFilterQueryAllowed(query: string): boolean {
@@ -208,13 +208,17 @@ export function filterBoardTasks(
             matched = choices.some((choice) => choice === "@me" ? task.supplier_id === meSupplierId : norm(task.supplier_id) === choice || supplierName.get(String(task.supplier_id)) === choice); break;
           case "sprint": matched = choices.some((choice) => choice === "@current" ? activeSprintIds.has(String(task.sprint_id)) : norm(task.sprint_id) === choice || sprintName.get(String(task.sprint_id)) === choice); break;
           case "priority": matched = choices.some((choice) => {
+            const named: Record<string, number> = { urgente: 1, importante: 2, media: 3, "média": 3, baixa: 4 };
+            const lower = choice.trim().toLowerCase();
+            if (lower in named) return normalizePriority(task.priority) === named[lower];
             const range = choice.match(/^(\d*)\.\.(\d*)$/);
             if (range) return task.priority >= (range[1] ? Number(range[1]) : Number.NEGATIVE_INFINITY) && task.priority <= (range[2] ? Number(range[2]) : Number.POSITIVE_INFINITY);
             const comparison = choice.match(/^(>=|<=|>|<)(\d+)$/);
-            if (!comparison) return task.priority === Number(choice);
+            if (!comparison) return normalizePriority(task.priority) === normalizePriority(Number(choice));
             const [, operator, raw] = comparison; const value = Number(raw);
             return operator === ">" ? task.priority > value : operator === ">=" ? task.priority >= value : operator === "<" ? task.priority < value : task.priority <= value;
           }); break;
+          case "product": case "produto": matched = choices.some((choice) => (task.report_project ?? "").toLowerCase().includes(choice.toLowerCase())); break;
           case "label": case "labels": matched = (task.labels ?? []).some((label) => any(label.text)); break;
           case "approval": matched = any(task.approval); break;
           case "title": matched = norm(task.title).includes(norm(value)); break;
@@ -302,7 +306,7 @@ export function ViewTools({
           <button className="project-sort-direction" onClick={onDirection} aria-label={descending ? "Ordenação decrescente" : "Ordenação crescente"}>{descending ? "↓ Decrescente" : "↑ Crescente"}</button>
           <label>Recortar por
             <select value={sliceBy} onChange={(event) => { onSliceBy(event.target.value); onSliceValue(""); }}>
-              <option value="">Sem recorte</option><option value="status">Status</option><option value="supplier">Profissional</option><option value="sprint">Sprint</option><option value="priority">Prioridade</option><option value="approval">Aprovação</option><option value="label">Etiqueta</option>
+              <option value="">Sem recorte</option><option value="status">Status</option><option value="supplier">Profissional</option><option value="sprint">Sprint</option><option value="priority">Urgência</option><option value="report_project">Produto</option><option value="approval">Aprovação</option><option value="label">Etiqueta</option>
             </select>
           </label>
           {sliceBy && <label>Valor do recorte
@@ -348,7 +352,7 @@ export function ProjectTable({ tasks, columns, suppliers, fields, visibleFields,
     if (key === "sprint") return task.sprint_id ? `Sprint ${task.sprint_id}` : "Sem sprint";
     if (key === "labels") return task.labels?.map((label) => label.text).join(", ") || "—";
     if (key === "due") return task.due ?? "Sem prazo";
-    if (key === "priority") return String(task.priority);
+    if (key === "priority") return priorityMeta(task.priority).label;
     if (key === "approval") return task.approval;
     if (key === "parent") {
       if (!task.parent_id) return "Sem card pai";

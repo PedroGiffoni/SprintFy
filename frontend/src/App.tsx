@@ -32,7 +32,7 @@ import {
 } from "./types";
 import { TaskList, Board, TaskDetail } from "./Tasks";
 import { PlansView } from "./Plans";
-import { Sprints, Suppliers, Professionals, Administration, BoardAdministration } from "./Management";
+import { Suppliers, Professionals, Administration, BoardAdministration } from "./Management";
 import { Planning } from "./Planning";
 import { FilterSubscriptions } from "./FilterSubscriptions";
 const Dashboard = lazy(() => import("./Analytics").then(({ Dashboard }) => ({ default: Dashboard })));
@@ -230,7 +230,6 @@ export default function App() {
   const { pathname } = useLocation();
   const isRegistryPage = /^\/(os|projetos|profissionais(?:\/tarifas)?|catalogo-de-servicos|planos)\/?$/i.test(pathname);
   const isPlanWorkspace = /^\/(planos\/|kanban)/i.test(pathname);
-  const [managingSprints, setManagingSprints] = useState(false);
   const session = useQuery({
     queryKey: ["session"],
     queryFn: async () => {
@@ -613,11 +612,6 @@ export default function App() {
                   query={params.toString()}
                   suppliers={suppliers.data ?? []}
                   sprints={sprints.data ?? []}
-                  canManageSprints={can("manage_sprints")}
-                  canCreateAndDeleteSprints={account.role === "admin" || account.role === "manager"}
-                  canReopenSprints={can("reopen_sprints")}
-                  managingSprints={managingSprints}
-                  setManagingSprints={setManagingSprints}
                   onSelectBoard={(boardId) => {
                     setAccount((current) => (current ? { ...current, active_board_id: boardId } : current));
                   }}
@@ -670,11 +664,6 @@ export default function App() {
                   query={params.toString()}
                   suppliers={suppliers.data ?? []}
                   sprints={sprints.data ?? []}
-                  canManageSprints={can("manage_sprints")}
-                  canCreateAndDeleteSprints={account.role === "admin" || account.role === "manager"}
-                  canReopenSprints={can("reopen_sprints")}
-                  managingSprints={managingSprints}
-                  setManagingSprints={setManagingSprints}
                   onSelectBoard={(boardId) => {
                     setAccount((current) => (current ? { ...current, active_board_id: boardId } : current));
                   }}
@@ -787,11 +776,6 @@ function PlanBoardRoute({
   query,
   suppliers,
   sprints,
-  canManageSprints,
-  canCreateAndDeleteSprints,
-  canReopenSprints,
-  managingSprints,
-  setManagingSprints,
   onSelectBoard,
   onShareBoard,
   onDeleteBoard,
@@ -803,11 +787,6 @@ function PlanBoardRoute({
   query: string;
   suppliers: Supplier[];
   sprints: import("./types").Sprint[];
-  canManageSprints: boolean;
-  canCreateAndDeleteSprints: boolean;
-  canReopenSprints: boolean;
-  managingSprints: boolean;
-  setManagingSprints: (value: boolean) => void;
   onSelectBoard: (boardId: number) => void;
   onShareBoard: () => void;
   onDeleteBoard?: () => void;
@@ -825,38 +804,16 @@ function PlanBoardRoute({
   const currentBoard = boards.find((board) => board.id === parsedId) ?? boards.find((board) => board.id === account.active_board_id);
   const canManageAnyBoard = account.role === "admin" || account.role === "manager";
   return (
-    <>
-      <Board
-        query={query}
-        suppliers={suppliers}
-        sprints={sprints}
-        account={account}
-        run={run}
-        boardName={currentBoard?.name ?? "Quadro Kanban"}
-        onManageSprints={canManageSprints || canCreateAndDeleteSprints ? () => setManagingSprints(true) : undefined}
-        onShareBoard={canManageAnyBoard ? onShareBoard : undefined}
-        onDeleteBoard={onDeleteBoard}
-        open={open}
-      />
-      {managingSprints && (
-        <div className="dialog-backdrop" role="dialog" aria-modal="true" aria-label="Gerenciar Sprints">
-          <div className="dialog plan-sprints-dialog">
-            <div className="section-title">
-              <h3>Gerenciar Sprints · {currentBoard?.name ?? "Plano"}</h3>
-              <button type="button" className="icon-button" aria-label="Fechar" onClick={() => setManagingSprints(false)}>
-                <X size={18} />
-              </button>
-            </div>
-            <Sprints
-              rows={sprints}
-              canManage={canManageSprints}
-              canCreateAndDelete={canCreateAndDeleteSprints}
-              canReopen={canReopenSprints}
-              run={run}
-            />
-          </div>
-        </div>
-      )}
-    </>
+    <Board
+      query={query}
+      suppliers={suppliers}
+      sprints={sprints}
+      account={account}
+      run={run}
+      boardName={currentBoard?.name ?? "Quadro Kanban"}
+      onShareBoard={canManageAnyBoard ? onShareBoard : undefined}
+      onDeleteBoard={onDeleteBoard}
+      open={open}
+    />
   );
 }

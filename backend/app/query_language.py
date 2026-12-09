@@ -1274,7 +1274,15 @@ def _activity_date_match(model, raw, operator, *, current_date=None):
 
 
 def _typed(field, value):
-    if field in {"priority", "activity_number"}:
+    if field == "priority":
+        named = {"urgente": 1, "importante": 2, "média": 3, "media": 3, "baixa": 4}
+        if isinstance(value, str) and value.strip().casefold() in named:
+            return named[value.strip().casefold()]
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            fail("priority aceita Urgente, Importante, Média, Baixa ou número inteiro.")
+    if field == "activity_number":
         try:
             return int(value)
         except (TypeError, ValueError):

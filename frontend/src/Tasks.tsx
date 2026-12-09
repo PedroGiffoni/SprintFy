@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { HistoryTimeline } from "./HistoryTimeline";
 import { activityLabel, hourInput } from "./types";
-import { ArrowLeft, ArrowRight, BarChart3, CalendarDays, ChevronRight, Columns3, Eye, EyeOff, GripVertical, Plus, Share2, Table2, Trash2, X } from "lucide-react";
+import { AlertCircle, ArrowDown, ArrowLeft, ArrowRight, BarChart3, BellRing, CalendarDays, ChevronRight, Columns3, Eye, EyeOff, GripVertical, Plus, Share2, Table2, Trash2, X } from "lucide-react";
 import { useState, useEffect, useId, useRef } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
@@ -35,6 +35,9 @@ import {
   approvals,
   money,
   decimalToUnits,
+  PRIORITIES,
+  normalizePriority,
+  priorityMeta,
   type Account,
   type Task,
   type TaskLabel,
@@ -325,7 +328,7 @@ function TaskFormFields({ suppliers, selfAssigned, task, submit, catalog }: Task
       assignee_user_id: task?.assignee_user_id?.toString() ?? "",
       sprint_id: "",
       due: task?.due ?? "",
-      priority: task?.priority ?? 0,
+      priority: task ? normalizePriority(task.priority) : 3,
       work_type: task?.work_type ?? "task",
       parent_id: task?.parent_id?.toString() ?? "",
     },
@@ -485,20 +488,48 @@ function TaskFormFields({ suppliers, selfAssigned, task, submit, catalog }: Task
                 </button>
               </div>
             ))}
-            <button
-              type="button"
-              className="label-add"
-              disabled={labels.length >= 8}
-              onClick={() =>
-                setLabels((current) => [
-                  ...current,
-                  { text: "", color: "#2B4EDA" },
-                ])
-              }
-            >
-              + Adicionar etiqueta
-            </button>
-            <small>Até 8 etiquetas por card. Escolha o texto e a cor.</small>
+            <div className="label-quick-actions">
+              <button
+                type="button"
+                className="label-add"
+                disabled={labels.length >= 8}
+                onClick={() =>
+                  setLabels((current) => [
+                    ...current,
+                    { text: "Sprint ", color: "#16A34A" },
+                  ])
+                }
+              >
+                + Tag de Sprint
+              </button>
+              <button
+                type="button"
+                className="label-add"
+                disabled={labels.length >= 8}
+                onClick={() =>
+                  setLabels((current) => [
+                    ...current,
+                    { text: "Produto: ", color: "#005EB8" },
+                  ])
+                }
+              >
+                + Tag de Produto
+              </button>
+              <button
+                type="button"
+                className="label-add"
+                disabled={labels.length >= 8}
+                onClick={() =>
+                  setLabels((current) => [
+                    ...current,
+                    { text: "", color: "#2B4EDA" },
+                  ])
+                }
+              >
+                + Outra etiqueta
+              </button>
+            </div>
+            <small>Até 8 etiquetas por card (tags de sprint, produto ou livres). Escolha o texto e a cor.</small>
           </fieldset>
           <div className="card-form-grid">
             <Label title="Tipo de trabalho">
@@ -536,8 +567,14 @@ function TaskFormFields({ suppliers, selfAssigned, task, submit, catalog }: Task
             <Label title="Prazo">
               <input type="date" {...register("due")} />
             </Label>
-            <Label title="Prioridade (menor aparece primeiro)">
-              <input type="number" {...register("priority")} />
+            <Label title="Urgência / Prioridade">
+              <select {...register("priority")}>
+                {PRIORITIES.map((item) => (
+                  <option key={item.value} value={item.value}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
             </Label>
           </div>
         </div>
@@ -579,15 +616,76 @@ function TaskLabels({ labels }: { labels?: TaskLabel[] }) {
   );
 }
 
+function PriorityIcon({ priority }: { priority: number }) {
+  const meta = priorityMeta(priority);
+  if (meta.key === "urgent") return <BellRing size={14} className="prio-icon urgent" aria-hidden="true" />;
+  if (meta.key === "important") return <AlertCircle size={14} className="prio-icon important" aria-hidden="true" />;
+  if (meta.key === "medium") return <span className="prio-dot medium" aria-hidden="true" />;
+  return <ArrowDown size={14} className="prio-icon low" aria-hidden="true" />;
+}
+
+function PriorityQuickMenu({
+  priority,
+  disabled,
+  onSelect,
+}: {
+  priority: number;
+  disabled?: boolean;
+  onSelect: (value: number) => void;
+}) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const meta = priorityMeta(priority);
+  return (
+    <div className="prio-picker">
+      <button
+        type="button"
+        className={`prio-trigger ${meta.key}`}
+        title={`Prioridade: ${meta.label}`}
+        aria-label={`Prioridade: ${meta.label}`}
+        aria-expanded={menuOpen}
+        disabled={disabled}
+        onClick={(event) => {
+          event.stopPropagation();
+          setMenuOpen((value) => !value);
+        }}
+      >
+        <PriorityIcon priority={priority} />
+        <span>{meta.label}</span>
+      </button>
+      {menuOpen && !disabled && (
+        <div className="prio-menu" role="menu" onClick={(event) => event.stopPropagation()}>
+          {PRIORITIES.map((item) => (
+            <button
+              key={item.value}
+              type="button"
+              role="menuitem"
+              className={item.value === meta.value ? "active" : ""}
+              onClick={() => {
+                setMenuOpen(false);
+                if (item.value !== meta.value) onSelect(item.value);
+              }}
+            >
+              <PriorityIcon priority={item.value} />
+              <span>{item.label}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function DraggableTask({
   task,
   suppliers,
   sprintName,
+  onPriority,
   open,
 }: {
   task: Task;
   suppliers: Supplier[];
   sprintName?: string | null;
+  onPriority?: (task: Task, priority: number) => void;
   open: (task: Task) => void;
 }) {
   const { attributes, listeners, setNodeRef, transform, isDragging } = useSortable({
@@ -603,6 +701,7 @@ function DraggableTask({
       <div className="card-top">
         <div className="card-top-badges">
           {sprintName && <span className="kanban-sprint-tag" title={`Sprint: ${sprintName}`}>{sprintName}</span>}
+          {task.report_project && <span className="kanban-product-tag" title={`Produto: ${task.report_project}`}>{task.report_project}</span>}
           <small>{activityLabel(task.activity_number)}</small>
         </div>
         {!task.board_read_only && (
@@ -619,7 +718,12 @@ function DraggableTask({
       </small>
       <TaskLabels labels={task.labels} />
       <p>{task.description.slice(0, 95)}</p>
-      <div>
+      <div className="kanban-card-meta">
+        <PriorityQuickMenu
+          priority={task.priority}
+          disabled={task.board_read_only || !onPriority}
+          onSelect={(value) => onPriority?.(task, value)}
+        />
         {task.fields.some(
           (field) => field.native_key === "estimated_minutes",
         ) && (
@@ -802,7 +906,6 @@ export function Board({
   account,
   run,
   boardName,
-  onManageSprints,
   onShareBoard,
   onDeleteBoard,
   open,
@@ -813,7 +916,6 @@ export function Board({
   account: Account;
   run: Run;
   boardName?: string;
-  onManageSprints?: () => void;
   onShareBoard?: () => void;
   onDeleteBoard?: () => void;
   open: (task: Task) => void;
@@ -1037,7 +1139,7 @@ export function Board({
   const quickFilterQuery = quickFilterDefinitions.filter((filter) => quickFilterIds.includes(filter.id)).map((filter) => filter.query).join(" ");
   let filteredTasks = filterBoardTasks(allTasks, [filterQuery, quickFilterQuery].filter(Boolean).join(" "), columns, suppliers, sprints, meSupplierId);
   if (sliceBy && sliceValue) filteredTasks = filteredTasks.filter((task) => {
-    const value = sliceBy === "status" ? task.status : sliceBy === "supplier" ? task.supplier_id : sliceBy === "sprint" ? task.sprint_id : sliceBy === "priority" ? task.priority : sliceBy === "approval" ? task.approval : task.labels?.map((label) => label.text).includes(sliceValue) ? sliceValue : null;
+    const value = sliceBy === "status" ? task.status : sliceBy === "supplier" ? task.supplier_id : sliceBy === "sprint" ? task.sprint_id : sliceBy === "priority" ? normalizePriority(task.priority) : sliceBy === "report_project" ? task.report_project : sliceBy === "approval" ? task.approval : task.labels?.map((label) => label.text).includes(sliceValue) ? sliceValue : null;
     return String(value ?? "") === sliceValue;
   });
   const getSortValue = (task: Task) => sortBy === "title" ? task.title.toLocaleLowerCase("pt-BR") : sortBy === "priority" ? task.priority : sortBy === "due" ? task.due ?? "9999" : sortBy === "created_at" ? task.created_at ?? "" : sortBy === "supplier" ? suppliers.find((supplier) => supplier.id === task.supplier_id)?.name ?? "" : groupBy === "supplier" ? suppliers.find((supplier) => supplier.id === task.supplier_id)?.name ?? "" : groupBy === "priority" ? task.priority : groupBy === "sprint" ? task.sprint_id ?? 0 : groupBy === "approval" ? task.approval : groupBy === "status" ? task.status_title ?? task.status : groupBy === "parent" ? task.parent_id ?? 0 : groupBy === "work_type" ? task.work_type ?? "task" : groupBy === "report_os" ? task.report_os ?? "" : groupBy === "report_project" ? task.report_project ?? "" : task.priority;
@@ -1046,7 +1148,7 @@ export function Board({
     if (filteredTasks.length > 5000) throw new Error("Exporte até 5.000 cards por vez; refine os filtros do calendário.");
     await downloadPost("/calendar.ics", { task_ids: filteredTasks.map((task) => task.id) });
   });
-  const sliceOptions = sliceBy === "status" ? columns.map((column) => ({ value: column.key, label: column.title })) : sliceBy === "supplier" ? suppliers.map((supplier) => ({ value: String(supplier.id), label: supplier.name })) : sliceBy === "sprint" ? Array.from(new Set(allTasks.map((task) => task.sprint_id).filter((id): id is number => id !== null))).map((id) => ({ value: String(id), label: `Sprint ${id}` })) : sliceBy === "priority" ? Array.from(new Set(allTasks.map((task) => task.priority))).map((priority) => ({ value: String(priority), label: `Prioridade ${priority}` })) : sliceBy === "approval" ? Array.from(new Set(allTasks.map((task) => task.approval))).map((approval) => ({ value: approval, label: approval })) : sliceBy === "label" ? Array.from(new Set(allTasks.flatMap((task) => task.labels?.map((label) => label.text) ?? []))).map((label) => ({ value: label, label })) : [];
+  const sliceOptions = sliceBy === "status" ? columns.map((column) => ({ value: column.key, label: column.title })) : sliceBy === "supplier" ? suppliers.map((supplier) => ({ value: String(supplier.id), label: supplier.name })) : sliceBy === "sprint" ? Array.from(new Set(allTasks.map((task) => task.sprint_id).filter((id): id is number => id !== null))).map((id) => ({ value: String(id), label: sprints.find((s) => s.id === id)?.name ?? `Sprint ${id}` })) : sliceBy === "priority" ? PRIORITIES.map((item) => ({ value: String(item.value), label: item.label })) : sliceBy === "approval" ? Array.from(new Set(allTasks.map((task) => task.approval))).map((approval) => ({ value: approval, label: approval })) : sliceBy === "label" ? Array.from(new Set(allTasks.flatMap((task) => task.labels?.map((label) => label.text) ?? []))).map((label) => ({ value: label, label })) : sliceBy === "report_project" ? Array.from(new Set(allTasks.map((task) => task.report_project).filter((value): value is string => Boolean(value)))).map((value) => ({ value, label: value })) : [];
   const customFieldMap = new Map<string, { key: string; label: string }>();
   for (const task of allTasks) for (const field of task.fields) customFieldMap.set(field.id, { key: field.id, label: field.label });
   const availableFields: { key: string; label: string }[] = [
@@ -1086,11 +1188,6 @@ export function Board({
                 ))}
               </select>
             </label>
-          )}
-          {onManageSprints && (
-            <button type="button" onClick={onManageSprints}>
-              Gerenciar Sprints
-            </button>
           )}
           {onShareBoard && (
             <button type="button" className="primary" onClick={onShareBoard}>
@@ -1234,6 +1331,15 @@ export function Board({
                           task={task}
                           suppliers={suppliers}
                           sprintName={task.sprint_id ? (sprintNameById.get(task.sprint_id) ?? `Sprint #${task.sprint_id}`) : null}
+                          onPriority={(item, priority) =>
+                            run(() =>
+                              api(`/tasks/${item.id}/move`, "POST", {
+                                version: item.version,
+                                status: item.status,
+                                priority,
+                              }),
+                            )
+                          }
                           open={open}
                         />
                       ))}
