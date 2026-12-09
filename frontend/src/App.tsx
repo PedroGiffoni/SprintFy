@@ -93,7 +93,6 @@ export function Login({ onLogin }: { onLogin: (user: Account) => void }) {
             height="72"
           />
         </div>
-        <span className="eyebrow">Gestão do trabalho</span>
         <h1><SprintfyLogo width={200} /></h1>
         <p>Um espaço para organizar demandas e acompanhar as entregas dos fornecedores.</p>
         <form
