@@ -13,7 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { api, setActiveBoardId } from "./api";
-import { Empty, Label } from "./AppShell";
+import { Empty, Label } from "./App";
 import type { Account, PlanBoard } from "./types";
 
 type PlanFilter = "recent" | "shared" | "personal" | "pinned";
@@ -320,7 +320,7 @@ export function PlansView({
                 {filtered.map((board, index) => {
                   const isShared = board.privacy === "shared" || (board.member_count ?? board.members?.length ?? 0) > 0;
                   const isPinned = pinnedIds.includes(board.id);
-                  const color = PLAN_COLORS[board.id % PLAN_COLORS.length ?? index % PLAN_COLORS.length];
+                  const color = PLAN_COLORS[(board.id || index) % PLAN_COLORS.length];
                   const memberNames = (board.members ?? []).map((member) => member.username).slice(0, 3).join(", ");
                   const extraMembers = (board.members?.length ?? 0) > 3 ? ` +${board.members.length - 3}` : "";
                   return (
