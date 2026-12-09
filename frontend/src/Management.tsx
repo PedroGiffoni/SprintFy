@@ -924,7 +924,7 @@ export function BoardAdministration({ run, activeBoardId }: { run: Run; activeBo
   const open = creating || editing !== null;
   return <section className="panel board-administration">
     <div className="section-title">
-      <div><span className="eyebrow">CONFIGURAÇÃO DO ESPAÇO</span><h2>Quadros e acessos</h2><p className="muted">Cada quadro tem cards, sprints, colunas e configurações isolados. Somente administradores podem criar quadros ou alterar seus membros.</p></div>
+      <div><span className="eyebrow">CONFIGURAÇÃO DO ESPAÇO</span><h2>Planos e acessos</h2><p className="muted">Cada plano tem cards, sprints, colunas e configurações isolados. Somente administradores podem criar planos ou alterar seus membros.</p></div>
       {!open && <button className="primary" onClick={startCreate}>+ Criar quadro</button>}
     </div>
     {open && <form className="inline-form" onSubmit={submit}>

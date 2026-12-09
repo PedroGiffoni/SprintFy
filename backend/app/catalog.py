@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from .db import get_db
-from .models import Board, CatalogOrder, CatalogProject, KanbanColumn, Task
+from .models import Board, BoardMember, CatalogOrder, CatalogProject, KanbanColumn, Task, User
 from .schemas import CatalogOrderInput, CatalogProjectInput
 from .services import fail
 
@@ -73,7 +73,9 @@ def catalog_router(current_user, require_admin):
         row = CatalogOrder(**data.model_dump())
         db.add(row)
         db.flush()
-        board_name = f"{row.code} · {row.name}"[:120]
+        preferred_name = row.name.strip()[:120]
+        name_taken = db.scalar(select(Board.id).where(func.lower(Board.name) == preferred_name.lower()))
+        board_name = f"{row.code} · {row.name}"[:120] if name_taken else preferred_name
         exists = db.scalar(
             select(Board.id).where(
                 (Board.order_code == row.code) | (func.lower(Board.name) == board_name.lower())
@@ -82,7 +84,7 @@ def catalog_router(current_user, require_admin):
         if not exists:
             board = Board(
                 name=board_name,
-                description=f"Quadro dedicado à O.S. {row.code}",
+                description=f"Plano dedicado à {row.code} · {row.name}",
                 order_code=row.code,
                 author_id=user.id,
             )
@@ -105,6 +107,8 @@ def catalog_router(current_user, require_admin):
                     view_order=column.view_order,
                     wip_limit=column.wip_limit,
                 ))
+            for member_id in db.scalars(select(User.id).where(User.active.is_(True))):
+                db.add(BoardMember(board_id=board.id, user_id=member_id, granted_by=user.id))
         commit_catalog(db)
         return order_payload(row)
 
