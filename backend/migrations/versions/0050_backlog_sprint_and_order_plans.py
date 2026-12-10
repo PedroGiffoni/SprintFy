@@ -18,11 +18,23 @@ def upgrade():
         with op.batch_alter_table("boards") as batch:
             batch.add_column(sa.Column("order_code", sa.String(length=80), nullable=True))
 
-    # Add backlog_sprint to all existing boards
+    # Add backlog_sprint to all existing boards (two-step shift avoids PostgreSQL unique constraint collisions)
     op.execute(sa.text("""
         UPDATE kanban_columns
-        SET view_order = view_order + 1
+        SET view_order = view_order + 1000
         WHERE view_order >= 1
+          AND board_id IN (
+              SELECT b.id FROM boards b
+              WHERE NOT EXISTS (
+                  SELECT 1 FROM kanban_columns c
+                  WHERE c.board_id = b.id AND c.key = 'backlog_sprint'
+              )
+          )
+    """))
+    op.execute(sa.text("""
+        UPDATE kanban_columns
+        SET view_order = view_order - 999
+        WHERE view_order >= 1001
           AND board_id IN (
               SELECT b.id FROM boards b
               WHERE NOT EXISTS (
