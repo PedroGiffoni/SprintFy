@@ -302,13 +302,21 @@ function TaskFormFields({ suppliers, selfAssigned, task, submit, catalog }: Task
     ?? projects.find((project) => project.order_id === existingOrder?.id && project.name === task?.report_project);
   const [estimatePolicy, setEstimatePolicy] = useState("absent");
   const [labels, setLabels] = useState<TaskLabel[]>(task?.labels ?? []);
+  const [selectedSprintIds, setSelectedSprintIds] = useState<number[]>(() =>
+    task?.sprint_ids?.length ? [...task.sprint_ids] : task?.sprint_id ? [task.sprint_id] : [],
+  );
   const creationSprints = useQuery({
     queryKey: ["sprint-creation-options"],
     queryFn: () => api<{ id: number; name: string; starts: string; ends: string; state: string }[]>("/sprints/creation-options"),
   });
   const canEditInternalAssignee = Boolean(task) && !selfAssigned;
   const assignees = useQuery({ queryKey: ["task-assignees"], enabled: canEditInternalAssignee, queryFn: () => api<{ id: number; username: string; role: string }[]>("/directory/assignees") });
-  useEffect(() => setLabels(task?.labels ?? []), [task?.id, task?.version]);
+  useEffect(() => {
+    setLabels(task?.labels ?? []);
+    setSelectedSprintIds(task?.sprint_ids?.length ? [...task.sprint_ids] : task?.sprint_id ? [task.sprint_id] : []);
+  }, [task?.id, task?.version]);
+  const toggleSprintId = (id: number) =>
+    setSelectedSprintIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
   const {
     register,
     watch,
@@ -340,10 +348,11 @@ function TaskFormFields({ suppliers, selfAssigned, task, submit, catalog }: Task
   return (
     <form
       className="card-editor"
-      onSubmit={handleSubmit(({ orderId: selectedOrderId, projectId, assignee_user_id, sprint_id, ...values }) => {
+      onSubmit={handleSubmit(({ orderId: selectedOrderId, projectId, assignee_user_id, sprint_id: _ignoredSprintId, ...values }) => {
         const order = orders.find((item) => String(item.id) === selectedOrderId);
         const project = projects.find((item) => String(item.id) === projectId && item.order_id === order?.id);
         if (!order || !project) return;
+        const primarySprintId = selectedSprintIds.length ? selectedSprintIds[selectedSprintIds.length - 1] : null;
         return submit({
           ...values,
           report_os: order.code,
@@ -353,9 +362,11 @@ function TaskFormFields({ suppliers, selfAssigned, task, submit, catalog }: Task
           due: values.due || null,
           parent_id: values.parent_id ? Number(values.parent_id) : null,
           labels,
+          sprint_ids: selectedSprintIds,
+          sprint_id: primarySprintId,
           ...(task
             ? { version: task.version, assignee_user_id: assignee_user_id ? Number(assignee_user_id) : null }
-            : { estimate_policy: estimatePolicy, sprint_id: sprint_id ? Number(sprint_id) : null }),
+            : { estimate_policy: estimatePolicy }),
         });
       })}
     >
@@ -380,19 +391,30 @@ function TaskFormFields({ suppliers, selfAssigned, task, submit, catalog }: Task
           </select>
         </Label>
       </div>
+      <Label title="Sprints (selecione uma ou mais · opcional no Backlog)">
+        <div className="os-chip-picker">
+          {creationSprints.data?.length ? (
+            creationSprints.data.map((sprint) => {
+              const active = selectedSprintIds.includes(sprint.id);
+              return (
+                <button
+                  key={sprint.id}
+                  type="button"
+                  className={`os-chip${active ? " active" : ""}`}
+                  aria-pressed={active}
+                  onClick={() => toggleSprintId(sprint.id)}
+                  title={`${sprint.name} (${sprint.starts} a ${sprint.ends})`}
+                >
+                  {sprint.name}
+                </button>
+              );
+            })
+          ) : (
+            <small className="muted">Nenhuma sprint cadastrada em Configuração de Sprints.</small>
+          )}
+        </div>
+      </Label>
       <div className="card-form-grid">
-        {!task && (
-          <Label title="Sprint (opcional no Backlog)">
-            <select {...register("sprint_id")}>
-              <option value="">Sem sprint · Backlog</option>
-              {creationSprints.data?.map((sprint) => (
-                <option key={sprint.id} value={sprint.id}>
-                  {sprint.name} ({sprint.starts} a {sprint.ends})
-                </option>
-              ))}
-            </select>
-          </Label>
-        )}
         <Label title="Urgência / Prioridade">
           <select {...register("priority")}>
             {PRIORITIES.map((item) => (
@@ -677,13 +699,13 @@ function PriorityQuickMenu({
 function DraggableTask({
   task,
   suppliers,
-  sprintName,
+  sprintNames = [],
   onPriority,
   open,
 }: {
   task: Task;
   suppliers: Supplier[];
-  sprintName?: string | null;
+  sprintNames?: string[];
   onPriority?: (task: Task, priority: number) => void;
   open: (task: Task) => void;
 }) {
@@ -699,7 +721,9 @@ function DraggableTask({
     >
       <div className="card-top">
         <div className="card-top-badges">
-          {sprintName && <span className="kanban-sprint-tag" title={`Sprint: ${sprintName}`}>{sprintName}</span>}
+          {sprintNames.map((name) => (
+            <span key={name} className="kanban-sprint-tag" title={`Sprint: ${name}`}>{name}</span>
+          ))}
           {task.report_project && <span className="kanban-product-tag" title={`Produto: ${task.report_project}`}>{task.report_project}</span>}
           <small>{activityLabel(task.activity_number)}</small>
         </div>
@@ -921,9 +945,11 @@ export function Board({
 }) {
   const [creating, setCreating] = useState(false);
   const [creatingColumn, setCreatingColumn] = useState<string | null>(null);
-  const eligibleSprints = sprints.filter((sprint) => sprint.state !== "closed");
+  const eligibleSprints = sprints;
   const [pendingSprintMove, setPendingSprintMove] = useState<{ task: Task; status: string } | null>(null);
-  const [modalSprintId, setModalSprintId] = useState<string>("");
+  const [modalSprintIds, setModalSprintIds] = useState<number[]>([]);
+  const getTaskSprintIds = (item: Task): number[] =>
+    item.sprint_ids && item.sprint_ids.length > 0 ? item.sprint_ids : item.sprint_id ? [item.sprint_id] : [];
   const [advancedQuery, setAdvancedQuery] = useState("");
   const [appliedAdvancedQuery, setAppliedAdvancedQuery] = useState("");
   useEffect(() => {
@@ -1029,9 +1055,9 @@ export function Board({
       );
     } else {
       const nextStatus = target?.status ?? String(event.over!.id);
-      if ((nextStatus === "backlog_sprint" || nextStatus === "todo") && !task.sprint_id) {
-        const first = eligibleSprints.find((s) => s.state === "active") ?? eligibleSprints[0];
-        setModalSprintId(first ? String(first.id) : "");
+      if ((nextStatus === "backlog_sprint" || nextStatus === "todo") && getTaskSprintIds(task).length === 0) {
+        const first = eligibleSprints[0];
+        setModalSprintIds(first ? [first.id] : []);
         setPendingSprintMove({ task, status: nextStatus });
         return;
       }
@@ -1136,7 +1162,8 @@ export function Board({
   const quickFilterQuery = quickFilterDefinitions.filter((filter) => quickFilterIds.includes(filter.id)).map((filter) => filter.query).join(" ");
   let filteredTasks = filterBoardTasks(allTasks, [filterQuery, quickFilterQuery].filter(Boolean).join(" "), columns, suppliers, sprints, meSupplierId);
   if (sliceBy && sliceValue) filteredTasks = filteredTasks.filter((task) => {
-    const value = sliceBy === "status" ? task.status : sliceBy === "supplier" ? task.supplier_id : sliceBy === "sprint" ? task.sprint_id : sliceBy === "priority" ? normalizePriority(task.priority) : sliceBy === "report_project" ? task.report_project : sliceBy === "approval" ? task.approval : task.labels?.map((label) => label.text).includes(sliceValue) ? sliceValue : null;
+    if (sliceBy === "sprint") return getTaskSprintIds(task).some((id) => String(id) === sliceValue);
+    const value = sliceBy === "status" ? task.status : sliceBy === "supplier" ? task.supplier_id : sliceBy === "priority" ? normalizePriority(task.priority) : sliceBy === "report_project" ? task.report_project : sliceBy === "approval" ? task.approval : task.labels?.map((label) => label.text).includes(sliceValue) ? sliceValue : null;
     return String(value ?? "") === sliceValue;
   });
   const getSortValue = (task: Task) => sortBy === "title" ? task.title.toLocaleLowerCase("pt-BR") : sortBy === "priority" ? task.priority : sortBy === "due" ? task.due ?? "9999" : sortBy === "created_at" ? task.created_at ?? "" : sortBy === "supplier" ? suppliers.find((supplier) => supplier.id === task.supplier_id)?.name ?? "" : groupBy === "supplier" ? suppliers.find((supplier) => supplier.id === task.supplier_id)?.name ?? "" : groupBy === "priority" ? task.priority : groupBy === "sprint" ? task.sprint_id ?? 0 : groupBy === "approval" ? task.approval : groupBy === "status" ? task.status_title ?? task.status : groupBy === "parent" ? task.parent_id ?? 0 : groupBy === "work_type" ? task.work_type ?? "task" : groupBy === "report_os" ? task.report_os ?? "" : groupBy === "report_project" ? task.report_project ?? "" : task.priority;
@@ -1145,7 +1172,7 @@ export function Board({
     if (filteredTasks.length > 5000) throw new Error("Exporte até 5.000 cards por vez; refine os filtros do calendário.");
     await downloadPost("/calendar.ics", { task_ids: filteredTasks.map((task) => task.id) });
   });
-  const sliceOptions = sliceBy === "status" ? columns.map((column) => ({ value: column.key, label: column.title })) : sliceBy === "supplier" ? suppliers.map((supplier) => ({ value: String(supplier.id), label: supplier.name })) : sliceBy === "sprint" ? Array.from(new Set(allTasks.map((task) => task.sprint_id).filter((id): id is number => id !== null))).map((id) => ({ value: String(id), label: sprints.find((s) => s.id === id)?.name ?? `Sprint ${id}` })) : sliceBy === "priority" ? PRIORITIES.map((item) => ({ value: String(item.value), label: item.label })) : sliceBy === "approval" ? Array.from(new Set(allTasks.map((task) => task.approval))).map((approval) => ({ value: approval, label: approval })) : sliceBy === "label" ? Array.from(new Set(allTasks.flatMap((task) => task.labels?.map((label) => label.text) ?? []))).map((label) => ({ value: label, label })) : sliceBy === "report_project" ? Array.from(new Set(allTasks.map((task) => task.report_project).filter((value): value is string => Boolean(value)))).map((value) => ({ value, label: value })) : [];
+  const sliceOptions = sliceBy === "status" ? columns.map((column) => ({ value: column.key, label: column.title })) : sliceBy === "supplier" ? suppliers.map((supplier) => ({ value: String(supplier.id), label: supplier.name })) : sliceBy === "sprint" ? Array.from(new Set(allTasks.flatMap((task) => getTaskSprintIds(task)))).map((id) => ({ value: String(id), label: sprints.find((s) => s.id === id)?.name ?? `Sprint ${id}` })) : sliceBy === "priority" ? PRIORITIES.map((item) => ({ value: String(item.value), label: item.label })) : sliceBy === "approval" ? Array.from(new Set(allTasks.map((task) => task.approval))).map((approval) => ({ value: approval, label: approval })) : sliceBy === "label" ? Array.from(new Set(allTasks.flatMap((task) => task.labels?.map((label) => label.text) ?? []))).map((label) => ({ value: label, label })) : sliceBy === "report_project" ? Array.from(new Set(allTasks.map((task) => task.report_project).filter((value): value is string => Boolean(value)))).map((value) => ({ value, label: value })) : [];
   const customFieldMap = new Map<string, { key: string; label: string }>();
   for (const task of allTasks) for (const field of task.fields) customFieldMap.set(field.id, { key: field.id, label: field.label });
   const availableFields: { key: string; label: string }[] = [
@@ -1239,7 +1266,7 @@ export function Board({
         <Empty>{rows.error.message}</Empty>
       ) : (
         <>
-        {layout === "charts" ? <PlanChartsView tasks={filteredTasks} columns={columns} suppliers={suppliers} /> : layout === "table" ? <ProjectTable tasks={filteredTasks} columns={columns} suppliers={suppliers} fields={availableFields} visibleFields={displayedFields} groupBy={groupBy} sumBy={sumBy} open={open} /> : layout === "timeline" ? <TimelineView tasks={filteredTasks} columns={columns} suppliers={suppliers} sprints={sprints} zoom={zoom} account={account} saveSchedule={saveSchedule} open={open} /> : layout === "calendar" ? <CalendarView tasks={filteredTasks} open={open} canSchedule={account.permissions.includes("create_tasks")} saveSchedule={saveSchedule} onExportCalendar={exportCalendar} calendarFeedActive={calendarFeed.data?.enabled ?? false} calendarFeedLoading={calendarFeed.isPending} calendarFeedUrl={calendarFeedUrl} calendarFeedSecret={calendarFeedSecret} onCreateCalendarFeed={createCalendarFeed} onRevokeCalendarFeed={revokeCalendarFeed} onCopyCalendarFeedUrl={() => run(() => navigator.clipboard.writeText(calendarFeedUrl))} onCopyCalendarFeedSecret={() => run(() => navigator.clipboard.writeText(calendarFeedSecret))} /> : <DndContext
+        {layout === "charts" ? <PlanChartsView tasks={filteredTasks} columns={columns} suppliers={suppliers} /> : layout === "table" ? <ProjectTable tasks={filteredTasks} columns={columns} suppliers={suppliers} sprints={sprints} fields={availableFields} visibleFields={displayedFields} groupBy={groupBy} sumBy={sumBy} open={open} /> : layout === "timeline" ? <TimelineView tasks={filteredTasks} columns={columns} suppliers={suppliers} sprints={sprints} zoom={zoom} account={account} saveSchedule={saveSchedule} open={open} /> : layout === "calendar" ? <CalendarView tasks={filteredTasks} open={open} canSchedule={account.permissions.includes("create_tasks")} saveSchedule={saveSchedule} onExportCalendar={exportCalendar} calendarFeedActive={calendarFeed.data?.enabled ?? false} calendarFeedLoading={calendarFeed.isPending} calendarFeedUrl={calendarFeedUrl} calendarFeedSecret={calendarFeedSecret} onCreateCalendarFeed={createCalendarFeed} onRevokeCalendarFeed={revokeCalendarFeed} onCopyCalendarFeedUrl={() => run(() => navigator.clipboard.writeText(calendarFeedUrl))} onCopyCalendarFeedSecret={() => run(() => navigator.clipboard.writeText(calendarFeedSecret))} /> : <DndContext
           sensors={sensors}
           collisionDetection={(args) => {
             const columnKeys = new Set(columns.map((column) => column.key));
@@ -1311,7 +1338,7 @@ export function Board({
                           key={task.id}
                           task={task}
                           suppliers={suppliers}
-                          sprintName={task.sprint_id ? (sprintNameById.get(task.sprint_id) ?? `Sprint #${task.sprint_id}`) : null}
+                          sprintNames={getTaskSprintIds(task).map((id) => sprintNameById.get(id) ?? `Sprint #${id}`)}
                           onPriority={(item, priority) =>
                             run(() =>
                               api(`/tasks/${item.id}/move`, "POST", {
@@ -1335,11 +1362,11 @@ export function Board({
               <article className="kanban-card kanban-card-overlay" aria-hidden="true">
                 <div className="card-top">
                   <div className="card-top-badges">
-                    {activeTask.sprint_id && (
-                      <span className="kanban-sprint-tag">
-                        {sprintNameById.get(activeTask.sprint_id) ?? `Sprint #${activeTask.sprint_id}`}
+                    {getTaskSprintIds(activeTask).map((id) => (
+                      <span key={id} className="kanban-sprint-tag">
+                        {sprintNameById.get(id) ?? `Sprint #${id}`}
                       </span>
-                    )}
+                    ))}
                     <small>{activityLabel(activeTask.activity_number)}</small>
                   </div>
                   <GripVertical size={18} aria-hidden="true" />
@@ -1374,35 +1401,49 @@ export function Board({
             </div>
             <p className="muted">
               Para mover <strong>{pendingSprintMove.task.title}</strong> para{" "}
-              <strong>{columns.find((col) => col.key === pendingSprintMove.status)?.title ?? pendingSprintMove.status}</strong>, selecione uma sprint:
+              <strong>{columns.find((col) => col.key === pendingSprintMove.status)?.title ?? pendingSprintMove.status}</strong>, selecione uma ou mais sprints:
             </p>
             {eligibleSprints.length > 0 ? (
               <>
-                <Label title="Sprint">
-                  <select value={modalSprintId} onChange={(event) => setModalSprintId(event.target.value)} required>
-                    <option value="">Selecione uma sprint…</option>
-                    {eligibleSprints.map((sprint) => (
-                      <option key={sprint.id} value={sprint.id}>
-                        {sprint.name} ({sprint.starts} a {sprint.ends})
-                      </option>
-                    ))}
-                  </select>
+                <Label title="Sprints">
+                  <div className="os-chip-picker">
+                    {eligibleSprints.map((sprint) => {
+                      const active = modalSprintIds.includes(sprint.id);
+                      return (
+                        <button
+                          key={sprint.id}
+                          type="button"
+                          className={`os-chip${active ? " active" : ""}`}
+                          aria-pressed={active}
+                          onClick={() =>
+                            setModalSprintIds((prev) =>
+                              prev.includes(sprint.id) ? prev.filter((id) => id !== sprint.id) : [...prev, sprint.id],
+                            )
+                          }
+                          title={`${sprint.name} (${sprint.starts} a ${sprint.ends})`}
+                        >
+                          {sprint.name}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </Label>
                 <div className="actions">
                   <button
                     type="button"
                     className="primary"
-                    disabled={!modalSprintId}
+                    disabled={modalSprintIds.length === 0}
                     onClick={() => {
                       const moveReq = pendingSprintMove;
-                      const chosenId = Number(modalSprintId);
+                      const chosenIds = [...modalSprintIds];
                       setPendingSprintMove(null);
                       void run(() =>
                         api(`/tasks/${moveReq.task.id}/move`, "POST", {
                           version: moveReq.task.version,
                           status: moveReq.status,
                           priority: moveReq.task.priority,
-                          sprint_id: chosenId,
+                          sprint_ids: chosenIds,
+                          sprint_id: chosenIds[chosenIds.length - 1],
                         }),
                       );
                     }}
@@ -1416,7 +1457,7 @@ export function Board({
               </>
             ) : (
               <>
-                <p>Nenhuma sprint ativa ou planejada encontrada.</p>
+                <p>Nenhuma sprint cadastrada encontrada.</p>
                 <div className="actions">
                   <Link className="primary" to="/sprints" onClick={() => setPendingSprintMove(null)}>
                     Ir para Configuração de Sprints

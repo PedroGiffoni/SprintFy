@@ -185,6 +185,7 @@ class Task(Base):
     )
     supplier_id: Mapped[int | None] = mapped_column(ForeignKey("suppliers.id"), index=True)
     sprint_id: Mapped[int | None] = mapped_column(ForeignKey("sprints.id"), index=True)
+    sprint_ids: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
     estimated_minutes: Mapped[int] = mapped_column(Integer, default=0)
     used_minutes: Mapped[int] = mapped_column(Integer, default=0)
     hours_version: Mapped[int] = mapped_column(Integer, default=0)

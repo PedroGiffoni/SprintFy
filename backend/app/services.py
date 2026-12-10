@@ -228,6 +228,7 @@ def task_payload(db, user, task):
             "planned_start",
             "supplier_id",
             "sprint_id",
+            "sprint_ids",
             "estimated_minutes",
             "used_minutes",
             "hours_version",
@@ -493,56 +494,67 @@ def move_task(db, user, task, data):
                     "Retorne à etapa de origem, avance para a próxima etapa ou configure esta transição."
                 )
             task.board_origin_status = None
-        if data.status == "backlog" and task.sprint_id is not None:
+        if data.status == "backlog" and (task.sprint_id is not None or task.sprint_ids):
             previous_sprint_id = task.sprint_id
             for link in db.scalars(
                 select(SprintTask).where(
                     SprintTask.task_id == task.id,
-                    SprintTask.sprint_id == previous_sprint_id,
                     SprintTask.active_key == "active",
                 )
             ):
                 link.active_key = None
             task.sprint_id = None
+            task.sprint_ids = []
             audit(db, user, "task", task.id, "removed_from_sprint", sprint_id=previous_sprint_id)
         elif data.status in {"backlog_sprint", "todo"}:
-            requested_sprint_id = getattr(data, "sprint_id", None)
-            target_sprint = None
-            if requested_sprint_id is not None:
-                target_sprint = db.scalar(
-                    select(Sprint).execution_options(skip_board_scope=True).where(Sprint.id == requested_sprint_id)
+            requested_ids = []
+            if getattr(data, "sprint_ids", None):
+                requested_ids = list(dict.fromkeys(int(sid) for sid in data.sprint_ids if sid and sid > 0))
+            elif getattr(data, "sprint_id", None) is not None:
+                requested_ids = [int(data.sprint_id)]
+            existing_ids = list(task.sprint_ids or ([task.sprint_id] if task.sprint_id else []))
+            final_ids = requested_ids if requested_ids else existing_ids
+            if not final_ids:
+                fail("Selecione ao menos uma sprint para mover esta atividade para Backlog Sprint ou A fazer.")
+            valid_sprints = list(
+                db.scalars(
+                    select(Sprint)
+                    .execution_options(skip_board_scope=True)
+                    .where(Sprint.id.in_(final_ids), Sprint.archived.is_(False))
                 )
-                if not target_sprint or target_sprint.archived or target_sprint.state == "closed":
-                    fail("Selecione uma sprint ativa ou planejada válida.")
-            elif task.sprint_id is None:
-                fail("Selecione uma sprint para mover esta atividade para Backlog Sprint ou A fazer.")
-            if target_sprint and task.sprint_id != target_sprint.id:
-                if task.sprint_id is not None:
-                    for link in db.scalars(
-                        select(SprintTask).where(
-                            SprintTask.task_id == task.id,
-                            SprintTask.sprint_id == task.sprint_id,
-                            SprintTask.active_key == "active",
-                        )
-                    ):
+            )
+            if len(valid_sprints) != len(set(final_ids)):
+                fail("Uma ou mais sprints selecionadas não foram encontradas.")
+            primary_sprint_id = final_ids[-1]
+            if task.sprint_ids != final_ids or task.sprint_id != primary_sprint_id:
+                task.sprint_ids = final_ids
+                task.sprint_id = primary_sprint_id
+                existing_links = list(
+                    db.scalars(select(SprintTask).where(SprintTask.task_id == task.id))
+                )
+                existing_by_sprint = {link.sprint_id: link for link in existing_links}
+                for link in existing_links:
+                    if link.sprint_id == primary_sprint_id:
+                        link.active_key = "active"
+                    else:
                         link.active_key = None
-                task.sprint_id = target_sprint.id
-                existing_link = db.scalar(
-                    select(SprintTask).where(
-                        SprintTask.task_id == task.id,
-                        SprintTask.sprint_id == target_sprint.id,
-                        SprintTask.active_key == "active",
-                    )
-                )
-                if existing_link is None:
-                    db.add(SprintTask(task_id=task.id, sprint_id=target_sprint.id))
+                for sid in final_ids:
+                    if sid not in existing_by_sprint:
+                        db.add(
+                            SprintTask(
+                                task_id=task.id,
+                                sprint_id=sid,
+                                active_key="active" if sid == primary_sprint_id else None,
+                            )
+                        )
                 audit(
                     db,
                     user,
                     "task",
                     task.id,
                     "included_in_sprint",
-                    sprint_id=target_sprint.id,
+                    sprint_id=primary_sprint_id,
+                    sprint_ids=final_ids,
                     origin=origin,
                     destination=data.status,
                     estimated_minutes=task.estimated_minutes,

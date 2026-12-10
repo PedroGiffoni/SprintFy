@@ -112,17 +112,22 @@ def build_monthly_report(
         .outerjoin(CatalogOrder, CatalogOrder.id == CatalogProject.order_id)
         .order_by(Task.due.asc(), Task.id.asc())
     )
+    all_sprint_names = {
+        row.id: row.name
+        for row in db.scalars(select(Sprint).execution_options(skip_board_scope=True))
+    }
     query = filter_catalog(query, order_id, project_id)
     if supplier_id is not None:
         query = query.where(Task.supplier_id == supplier_id)
-    if sprint_id is not None:
-        query = query.where(Task.sprint_id == sprint_id)
 
     seen_task_ids = set()
     for task, approval, assignment, person, sprint_name, worklog, project_name, order_code, latest_rate in db.execute(query):
         if task.id in seen_task_ids:
             continue
         seen_task_ids.add(task.id)
+        task_sprint_ids = list(task.sprint_ids or ([task.sprint_id] if task.sprint_id else []))
+        if sprint_id is not None and sprint_id not in task_sprint_ids:
+            continue
         used_minutes = approval.used_minutes if approval and approval.used_minutes else task.used_minutes
         if not used_minutes or used_minutes <= 0:
             continue
@@ -159,11 +164,17 @@ def build_monthly_report(
         used_projects.setdefault((order, project), {"nome": project, "os": order})
         if order and order not in people[person_key]["oss"]:
             people[person_key]["oss"].append(order)
+        sprint_labels = [
+            _extract_sprint(all_sprint_names.get(sid, ""), None)
+            for sid in task_sprint_ids
+            if all_sprint_names.get(sid)
+        ]
+        sprint_text = ", ".join(dict.fromkeys(filter(None, sprint_labels))) or _extract_sprint(sprint_name, task.labels)
         activity = {
             "id": f"card-{task.id}",
             "data": ref_date,
             "prof": person_key,
-            "sprint": _extract_sprint(sprint_name, task.labels),
+            "sprint": sprint_text,
             "os": order,
             "projeto": project,
             "cat": fields.get("cat", ""),

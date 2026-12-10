@@ -354,6 +354,9 @@ export function Reports({
   query,
   financial,
   monthlyExport,
+  orders = [],
+  selectedOrderId = "",
+  onOrderChange,
   run,
   onCompleteReport,
 }: {
@@ -361,6 +364,9 @@ export function Reports({
   query: string;
   financial: boolean;
   monthlyExport: boolean;
+  orders?: { id: number; code: string; name: string }[];
+  selectedOrderId?: string;
+  onOrderChange?: (orderId: string) => void;
   run: Run;
   onCompleteReport?: () => void;
 }) {
@@ -372,6 +378,25 @@ export function Reports({
   return (
     <>
       {monthlyExport && <MonthlyReportExports financial={financial} run={run} query={query} />}
+      {onOrderChange && (
+        <section className="panel">
+          <div className="form-grid">
+            <Label title="Filtro por O.S.">
+              <select
+                value={selectedOrderId}
+                onChange={(event) => onOrderChange(event.target.value)}
+              >
+                <option value="">Todas as O.S.</option>
+                {orders.map((order) => (
+                  <option key={order.id} value={order.id}>
+                    {order.code} · {order.name}
+                  </option>
+                ))}
+              </select>
+            </Label>
+          </div>
+        </section>
+      )}
       <AgileReports key={activeBoardId} activeBoardId={activeBoardId} />
       <PlanningReports />
       {onCompleteReport && (
@@ -480,7 +505,7 @@ function AgileReports({ activeBoardId }: { activeBoardId: number }) {
     : [];
   return <section className="panel agile-reports">
     <div className="section-title"><div><span className="eyebrow">ANÁLISES ÁGEIS</span><h2>Relatórios da sprint</h2><p className="muted">Burndown, fluxo cumulativo, ciclo e velocidade por horas planejadas.</p></div>
-      <Label title="Sprint analisada"><select value={selected} onChange={(event) => setSelection(event.target.value)}><option value="">Selecione uma sprint</option>{available.map((row) => <option key={row.id} value={row.id}>{row.name} · {row.state === "closed" ? "Encerrada" : row.state === "active" ? "Ativa" : "Planejada"}</option>)}</select></Label>
+      <Label title="Sprint analisada"><select value={selected} onChange={(event) => setSelection(event.target.value)}><option value="">Selecione uma sprint</option>{available.map((row) => <option key={row.id} value={row.id}>{row.name} ({row.starts} → {row.ends})</option>)}</select></Label>
     </div>
     <form className="agile-report-filter" onSubmit={(event) => { event.preventDefault(); setAppliedQuery(queryDraft.trim()); }}>
       <Label title="Filtro avançado (JQL compatível)"><input value={queryDraft} onChange={(event) => setQueryDraft(event.target.value)} placeholder={'Ex.: priority >= 2 AND status != done'} aria-describedby="agile-jql-help" /></Label>

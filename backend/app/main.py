@@ -1424,6 +1424,7 @@ def tasks(
             "supplier_id": row.supplier_id,
             "supplier_name": names.get(row.supplier_id),
             "sprint_id": row.sprint_id,
+            "sprint_ids": list(row.sprint_ids or ([row.sprint_id] if row.sprint_id else [])),
             "approval": row.approval,
             "created_at": row.created_at,
             "estimated_minutes": 0,
@@ -3249,7 +3250,6 @@ def update_task_schedule(
 def eligible_creation_sprints(user):
     return select(Sprint).execution_options(skip_board_scope=True).where(
         Sprint.archived.is_(False),
-        Sprint.state.in_(("planned", "active")),
     )
 
 
@@ -3289,13 +3289,24 @@ def create_task(data: TaskCreate, user=Depends(current_user), db=Depends(get_db)
             fail("Perfil profissional não vinculado.", 403)
         if data.assignee_user_id is not None:
             fail("O profissional não pode definir responsável interno.", 403)
-    sprint = None
-    if data.sprint_id is not None:
-        sprint = db.scalar(
-            eligible_creation_sprints(user).where(Sprint.id == data.sprint_id).with_for_update()
+    requested_sprint_ids = list(dict.fromkeys(
+        [int(sid) for sid in (data.sprint_ids or []) if sid and sid > 0]
+        + ([int(data.sprint_id)] if data.sprint_id is not None else [])
+    ))
+    primary_sprint = None
+    if requested_sprint_ids:
+        matched_sprints = list(
+            db.scalars(
+                select(Sprint)
+                .execution_options(skip_board_scope=True)
+                .where(Sprint.id.in_(requested_sprint_ids), Sprint.archived.is_(False))
+                .with_for_update()
+            )
         )
-        if sprint is None:
-            fail("Selecione uma sprint ativa ou planejada deste quadro.")
+        if len(matched_sprints) != len(requested_sprint_ids):
+            fail("Uma ou mais sprints selecionadas não foram encontradas.")
+        by_id = {s.id: s for s in matched_sprints}
+        primary_sprint = by_id[requested_sprint_ids[-1]]
     if user.role == "supplier" and data.parent_id is not None:
         get_task(db, user, data.parent_id, for_update=True)
     validate_parent(db, None, data.parent_id, data.work_type)
@@ -3368,8 +3379,12 @@ def create_task(data: TaskCreate, user=Depends(current_user), db=Depends(get_db)
             ]
         },
     )
-    if sprint is not None:
-        link_task_to_sprint(db, user, row, sprint)
+    if primary_sprint is not None:
+        row.sprint_ids = requested_sprint_ids
+        link_task_to_sprint(db, user, row, primary_sprint)
+        for extra_sid in requested_sprint_ids:
+            if extra_sid != primary_sprint.id:
+                db.add(SprintTask(task_id=row.id, sprint_id=extra_sid, active_key=None))
     run_automations(db, user, row, "card_created")
     db.commit()
     return task_payload(db, user, row)
@@ -3415,6 +3430,40 @@ def update_task(identity: int, data: TaskEdit, user=Depends(current_user), db=De
     row.report_os, row.report_project, row.report_service = order.code, project.name, data.report_service
     if data.labels is not None:
         row.labels = [label.model_dump() for label in data.labels]
+    if data.sprint_ids is not None:
+        cleaned_sids = list(dict.fromkeys(int(sid) for sid in data.sprint_ids if sid and sid > 0))
+        if row.status in {"backlog_sprint", "todo"} and not cleaned_sids:
+            fail("Atividades em Backlog Sprint ou A fazer precisam ter ao menos uma sprint vinculada.")
+        if cleaned_sids:
+            valid = list(
+                db.scalars(
+                    select(Sprint)
+                    .execution_options(skip_board_scope=True)
+                    .where(Sprint.id.in_(cleaned_sids), Sprint.archived.is_(False))
+                )
+            )
+            if len(valid) != len(cleaned_sids):
+                fail("Uma ou mais sprints selecionadas não foram encontradas.")
+            primary_sid = cleaned_sids[-1]
+            row.sprint_ids = cleaned_sids
+            row.sprint_id = primary_sid
+            existing_links = list(db.scalars(select(SprintTask).where(SprintTask.task_id == row.id)))
+            existing_by_sprint = {link.sprint_id: link for link in existing_links}
+            for link in existing_links:
+                if link.sprint_id not in cleaned_sids:
+                    db.delete(link)
+                elif link.sprint_id == primary_sid:
+                    link.active_key = "active"
+                else:
+                    link.active_key = None
+            for sid in cleaned_sids:
+                if sid not in existing_by_sprint:
+                    db.add(SprintTask(task_id=row.id, sprint_id=sid, active_key="active" if sid == primary_sid else None))
+        else:
+            row.sprint_ids = []
+            row.sprint_id = None
+            for link in db.scalars(select(SprintTask).where(SprintTask.task_id == row.id)):
+                db.delete(link)
     row.due = data.due.isoformat() if data.due else None
     after = {key: getattr(row, key) for key in before}
     audit(
@@ -4707,8 +4756,6 @@ def update_sprint(
     if not row or row.archived:
         fail("Sprint não encontrada.", 404)
     version(row, expected_version)
-    if row.state == "closed":
-        fail("Sprint encerrada não pode ter seus dados alterados.", 409)
     if data.ends < data.starts:
         fail("Período inválido.")
     row.name, row.objective, row.starts, row.ends = (
@@ -4744,7 +4791,9 @@ def archive_sprint(
                 link.final_status = task.status
             link.active_key = None
     for task in tasks.values():
-        task.sprint_id = None
+        remaining_ids = [int(sid) for sid in (task.sprint_ids or []) if int(sid) != identity]
+        task.sprint_ids = remaining_ids
+        task.sprint_id = remaining_ids[-1] if remaining_ids else None
         audit(db, user, "task", task.id, "removed_from_sprint", sprint_id=identity)
     row.archived = True
     audit(db, user, "sprint", identity, "archived", detached_task_ids=list(tasks))

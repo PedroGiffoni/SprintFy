@@ -230,6 +230,7 @@ export default function App() {
   const { pathname } = useLocation();
   const isRegistryPage = /^\/(os|projetos|profissionais(?:\/tarifas)?|catalogo-de-servicos|planos|sprints)\/?$/i.test(pathname);
   const isPlanWorkspace = /^\/(planos\/|kanban)/i.test(pathname);
+  const isReportsPage = /^\/relatorios\/?$/i.test(pathname);
   const session = useQuery({
     queryKey: ["session"],
     queryFn: async () => {
@@ -422,7 +423,7 @@ export default function App() {
               </button>
             </div>
           )}
-          {!isRegistryPage && !isPlanWorkspace && <>
+          {!isRegistryPage && !isPlanWorkspace && !isReportsPage && <>
           <div className="page-board-selection">
             <Label title="Quadro ativo">
               <select
@@ -720,8 +721,13 @@ export default function App() {
                     <Reports
                       activeBoardId={account.active_board_id}
                       monthlyExport={account.role === "admin" || account.role === "manager"}
-                      key={`${filters.sprint_id}:${reportReset}`}
+                      key={`${filters.sprint_id}:${filters.order_id}:${reportReset}`}
                       query={params.toString()}
+                      orders={catalog.data?.orders ?? []}
+                      selectedOrderId={filters.order_id}
+                      onOrderChange={(order_id) =>
+                        setFilters((current) => ({ ...current, order_id, project_id: "" }))
+                      }
                       onCompleteReport={
                         account.role === "admin"
                           ? () => {

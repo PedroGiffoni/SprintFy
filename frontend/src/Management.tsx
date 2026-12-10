@@ -16,32 +16,25 @@ export function Sprints({
   rows,
   canManage,
   canCreateAndDelete,
-  canReopen,
   run,
 }: {
   rows: Sprint[];
   canManage: boolean;
   canCreateAndDelete: boolean;
-  canReopen: boolean;
+  canReopen?: boolean;
   run: Run;
 }) {
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<Sprint | null>(null);
-  const [assigning, setAssigning] = useState<Sprint | null>(null);
-  const [historyId, setHistoryId] = useState<number | null>(null);
-  const historyRows = useQuery({
-    queryKey: ["sprint-history", historyId],
-    queryFn: () => api<Task[]>(`/sprints/${historyId}/history`),
-    enabled: historyId !== null,
-  });
-  const backlog = useQuery({
-    queryKey: ["eligible"],
-    queryFn: () => api<Task[]>("/tasks?status=backlog&limit=200"),
-    enabled: canManage,
-  });
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const data = Object.fromEntries(new FormData(event.currentTarget));
+    const raw = Object.fromEntries(new FormData(event.currentTarget));
+    const data = {
+      name: String(raw.name ?? "").trim(),
+      starts: String(raw.starts ?? ""),
+      ends: String(raw.ends ?? ""),
+      objective: "",
+    };
     run(async () => {
       await api(
         "/sprints" +
@@ -58,7 +51,7 @@ export function Sprints({
       <div className="section-title">
         <div>
           <h2>Configuração de Sprints</h2>
-          <p className="muted">Crie, edite e exclua sprints com nome e período. Elas ficam disponíveis na criação de atividades, filtros e relatórios.</p>
+          <p className="muted">Cadastre sprints com nome, data de início e data de término. Elas servem como indicativo nos cards, filtros e relatórios.</p>
         </div>
         {canCreateAndDelete && (
           <button
@@ -90,7 +83,7 @@ export function Sprints({
                 required
               />
             </Label>
-            <Label title="Data de fim">
+            <Label title="Data de término">
               <input
                 type="date"
                 name="ends"
@@ -99,13 +92,6 @@ export function Sprints({
               />
             </Label>
           </div>
-          <Label title="Objetivo (opcional)">
-            <textarea
-              name="objective"
-              defaultValue={editing?.objective ?? ""}
-              placeholder="Resumo do foco desta sprint (opcional)"
-            />
-          </Label>
           <div className="actions">
             <button className="primary">
               {editing ? "Salvar sprint" : "Criar sprint"}
@@ -119,179 +105,45 @@ export function Sprints({
       {rows.map((row) => (
         <article className="sprint-row" key={row.id}>
           <div>
-            <span className="badge">
-              {
-                { planned: "Planejada", active: "Ativa", closed: "Encerrada" }[
-                  row.state
-                ]
-              }
-            </span>
             <h3>{row.name}</h3>
-            <p>{row.objective}</p>
             <small>
               {row.starts} → {row.ends}
             </small>
           </div>
-          <button
-            onClick={() => setHistoryId(historyId === row.id ? null : row.id)}
-          >
-            Consultar histórico
-          </button>
-          {canManage && (
-            <div className="actions">
-              {row.state !== "closed" && (
-                <button
-                  onClick={() =>
-                    setAssigning(assigning?.id === row.id ? null : row)
+          <div className="actions">
+            {canManage && (
+              <button
+                onClick={() => {
+                  setEditing(row);
+                  setCreating(true);
+                }}
+              >
+                Editar sprint
+              </button>
+            )}
+            {canCreateAndDelete && (
+              <button
+                className="danger"
+                aria-label={`Excluir sprint ${row.name}`}
+                onClick={() => {
+                  if (window.confirm(`Excluir a sprint “${row.name}”? Os cards permanecem no quadro.`)) {
+                    void run(async () => {
+                      await api(`/sprints/${row.id}?expected_version=${row.version}`, "DELETE");
+                      if (editing?.id === row.id) {
+                        setEditing(null);
+                        setCreating(false);
+                      }
+                    });
                   }
-                >
-                  Adicionar do backlog
-                </button>
-              )}
-              {row.state !== "closed" && (
-                <>
-                  <button
-                    onClick={() => {
-                      setEditing(row);
-                      setCreating(true);
-                    }}
-                  >
-                    Editar sprint
-                  </button>
-                </>
-              )}
-              {row.state === "planned" && (
-                <button
-                  onClick={() =>
-                    run(() =>
-                      api(`/sprints/${row.id}/action`, "POST", {
-                        version: row.version,
-                        action: "start",
-                      }),
-                    )
-                  }
-                >
-                  Iniciar sprint
-                </button>
-              )}
-              {row.state === "active" && (
-                <button
-                  onClick={() => {
-                    if (
-                      window.confirm(
-                        "Encerrar sprint e devolver tarefas pendentes ao backlog?",
-                      )
-                    )
-                      run(() =>
-                        api(`/sprints/${row.id}/action`, "POST", {
-                          version: row.version,
-                          action: "close",
-                        }),
-                      );
-                  }}
-                >
-                  Encerrar sprint
-                </button>
-              )}
-              {row.state === "closed" && canReopen && (
-                <button
-                  onClick={() => {
-                    const reason = window.prompt("Justificativa da reabertura");
-                    if (reason)
-                      run(() =>
-                        api(`/sprints/${row.id}/action`, "POST", {
-                          version: row.version,
-                          action: "reopen",
-                          reason,
-                        }),
-                      );
-                  }}
-                >
-                  Reabrir formalmente
-                </button>
-              )}
-            </div>
-          )}
-          {canCreateAndDelete && (
-            <button className="danger" aria-label={`Excluir sprint ${row.name}`} onClick={() => {
-              if (window.confirm(`Excluir a sprint “${row.name}”? Os cards permanecem no quadro e o histórico é preservado.`)) {
-                void run(async () => {
-                  await api(`/sprints/${row.id}?expected_version=${row.version}`, "DELETE");
-                  if (editing?.id === row.id) {
-                    setEditing(null);
-                    setCreating(false);
-                  }
-                  if (assigning?.id === row.id) setAssigning(null);
-                  if (historyId === row.id) setHistoryId(null);
-                });
-              }
-            }}>Excluir sprint</button>
-          )}
-          {assigning?.id === row.id && (
-            <div className="inline-form">
-              {backlog.data
-                ?.filter((task) => !task.sprint_id)
-                .map((task) => (
-                  <button
-                    key={task.id}
-                    onClick={() =>
-                      run(async () => {
-                        const current = rows.find(
-                          (item) => item.id === row.id,
-                        )!;
-                        await api(`/sprints/${row.id}/tasks`, "POST", {
-                          version: current.version,
-                          task_id: task.id,
-                          task_version: task.version,
-                        });
-                      })
-                    }
-                  >
-                    + #{task.id} {task.title}
-                  </button>
-                ))}
-              {!backlog.data?.some((task) => !task.sprint_id) && (
-                <p>Nenhuma atividade elegível.</p>
-              )}
-            </div>
-          )}
+                }}
+              >
+                Excluir sprint
+              </button>
+            )}
+          </div>
         </article>
       ))}
-      {historyId && (
-        <section className="inline-form">
-          <h3>Histórico da sprint #{historyId}</h3>
-          <p>
-            Somente leitura. Sprints encerradas preservam o retrato do
-            encerramento.
-          </p>
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Atividade</th>
-                  <th>Etapa no retrato</th>
-                  <th>Previstas / utilizadas</th>
-                  <th>Aprovação</th>
-                </tr>
-              </thead>
-              <tbody>
-                {historyRows.data?.map((task) => (
-                  <tr key={task.id}>
-                    <td>{task.title}</td>
-                    <td>{task.status}</td>
-                    <td>
-                      {task.estimated_minutes / 60}h / {task.used_minutes / 60}h
-                    </td>
-                    <td>{task.approval}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {historyRows.error && <p>{historyRows.error.message}</p>}
-        </section>
-      )}
-      {!rows.length && <Empty>Nenhuma sprint disponível.</Empty>}
+      {!rows.length && <Empty>Nenhuma sprint cadastrada.</Empty>}
     </section>
   );
 }

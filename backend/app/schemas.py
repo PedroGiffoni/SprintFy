@@ -159,18 +159,21 @@ class TaskInput(Input):
 
 class TaskCreate(TaskInput):
     sprint_id: StrictInt | None = Field(default=None, gt=0)
+    sprint_ids: list[StrictInt] = Field(default_factory=list, max_length=20)
     estimate_policy: Literal["absent", "optional", "required"] = "absent"
 
 
 class TaskEdit(TaskInput):
     version: StrictInt = Field(gt=0)
     sprint_id: StrictInt | None = Field(default=None, gt=0)
+    sprint_ids: list[StrictInt] | None = Field(default=None, max_length=20)
 
 
 class Move(Version):
     status: str
     priority: StrictInt = 0
     sprint_id: StrictInt | None = Field(default=None, gt=0)
+    sprint_ids: list[StrictInt] | None = Field(default=None, max_length=20)
     reason: str = Field(default="", max_length=1000)
     resolution: Literal["Done", "Fixed", "Duplicate", "Won't Do", "Cannot Reproduce", "Other"] = "Done"
 

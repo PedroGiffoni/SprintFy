@@ -206,7 +206,15 @@ export function filterBoardTasks(
             matched = any(task.status) || any(columnName.get(task.status)); break;
           case "supplier": case "profissional": case "fornecedor":
             matched = choices.some((choice) => choice === "@me" ? task.supplier_id === meSupplierId : norm(task.supplier_id) === choice || supplierName.get(String(task.supplier_id)) === choice); break;
-          case "sprint": matched = choices.some((choice) => choice === "@current" ? activeSprintIds.has(String(task.sprint_id)) : norm(task.sprint_id) === choice || sprintName.get(String(task.sprint_id)) === choice); break;
+          case "sprint": {
+            const taskSprintIds = task.sprint_ids?.length ? task.sprint_ids : task.sprint_id ? [task.sprint_id] : [];
+            matched = choices.some((choice) =>
+              choice === "@current"
+                ? taskSprintIds.some((id) => activeSprintIds.has(String(id)))
+                : taskSprintIds.some((id) => norm(id) === choice || sprintName.get(String(id)) === choice),
+            );
+            break;
+          }
           case "priority": matched = choices.some((choice) => {
             const named: Record<string, number> = { urgente: 1, importante: 2, media: 3, "média": 3, baixa: 4 };
             const lower = choice.trim().toLowerCase();
@@ -224,10 +232,14 @@ export function filterBoardTasks(
           case "title": matched = norm(task.title).includes(norm(value)); break;
           case "due": case "date": matched = dateCompare(task.due, value); break;
           case "created": matched = dateCompare(task.created_at, value); break;
-          case "has":
-            matched = value === "supplier" ? task.supplier_id !== null : value === "sprint" ? task.sprint_id !== null : value === "label" ? !!task.labels?.length : value === "due" ? !!task.due : present(task.values?.[value]); break;
-          case "no":
-            matched = value === "supplier" ? task.supplier_id === null : value === "sprint" ? task.sprint_id === null : value === "label" ? !task.labels?.length : value === "due" ? !task.due : task.values?.[value] == null || task.values?.[value] === ""; break;
+          case "has": {
+            const hasSprint = (task.sprint_ids?.length ?? 0) > 0 || task.sprint_id !== null;
+            matched = value === "supplier" ? task.supplier_id !== null : value === "sprint" ? hasSprint : value === "label" ? !!task.labels?.length : value === "due" ? !!task.due : present(task.values?.[value]); break;
+          }
+          case "no": {
+            const hasSprint = (task.sprint_ids?.length ?? 0) > 0 || task.sprint_id !== null;
+            matched = value === "supplier" ? task.supplier_id === null : value === "sprint" ? !hasSprint : value === "label" ? !task.labels?.length : value === "due" ? !task.due : task.values?.[value] == null || task.values?.[value] === ""; break;
+          }
           case "is": matched = value === "closed" ? task.status === "done" : value === "open" ? task.status !== "done" : value === "overdue" ? !!task.due && task.due < new Date().toISOString().slice(0, 10) && task.status !== "done" : false; break;
           default:
             matched = key.startsWith("field.")
@@ -338,18 +350,22 @@ export function ViewTools({
   );
 }
 
-export function ProjectTable({ tasks, columns, suppliers, fields, visibleFields, groupBy, sumBy, open }: {
-  tasks: Task[]; columns: ProjectColumn[]; suppliers: { id: number; name: string }[];
+export function ProjectTable({ tasks, columns, suppliers, sprints = [], fields, visibleFields, groupBy, sumBy, open }: {
+  tasks: Task[]; columns: ProjectColumn[]; suppliers: { id: number; name: string }[]; sprints?: Sprint[];
   fields: { key: string; label: string }[]; visibleFields: string[]; groupBy: string; sumBy: string; open: (task: Task) => void;
 }) {
   const tasksById = new Map(tasks.map((task) => [task.id, task]));
+  const sprintNames = new Map(sprints.map((sprint) => [sprint.id, sprint.name]));
   const get = (task: Task, key: string): string => {
     if (key === "title") return `${activityLabel(task.activity_number)} · ${task.title}`;
     if (key === "report_os") return task.report_os || "Sem O.S.";
     if (key === "report_project") return task.report_project ? [task.report_os, task.report_project].filter(Boolean).join(" · ") : "Sem projeto";
     if (key === "status") return columns.find((column) => column.key === task.status)?.title ?? task.status_title ?? task.status;
     if (key === "supplier") return suppliers.find((row) => row.id === task.supplier_id)?.name ?? "Não atribuído";
-    if (key === "sprint") return task.sprint_id ? `Sprint ${task.sprint_id}` : "Sem sprint";
+    if (key === "sprint") {
+      const ids = task.sprint_ids?.length ? task.sprint_ids : task.sprint_id ? [task.sprint_id] : [];
+      return ids.length ? ids.map((id) => sprintNames.get(id) ?? `Sprint ${id}`).join(", ") : "Sem sprint";
+    }
     if (key === "labels") return task.labels?.map((label) => label.text).join(", ") || "—";
     if (key === "due") return task.due ?? "Sem prazo";
     if (key === "priority") return priorityMeta(task.priority).label;

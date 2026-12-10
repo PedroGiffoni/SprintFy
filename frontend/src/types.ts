@@ -57,6 +57,7 @@ export interface Task {
   supplier_id: number | null;
   assignee_user_id?: number | null;
   sprint_id: number | null;
+  sprint_ids?: number[];
   estimated_minutes: number;
   used_minutes: number;
   worklog_comment?: string;
