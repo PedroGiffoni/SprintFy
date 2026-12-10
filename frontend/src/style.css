@@ -3063,3 +3063,73 @@ summary {
     min-height: 280px;
   }
 }
+
+
+/* Continuous sprint period bars on the Plan Calendar view */
+.calendar-sprint-bar {
+  display: flex;
+  align-items: center;
+  min-height: 20px;
+  padding: 2px 7px;
+  background: #16a34a;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: 0.01em;
+  overflow: hidden;
+  position: relative;
+  z-index: 1;
+}
+
+.calendar-sprint-bar.is-start {
+  border-top-left-radius: 6px;
+  border-bottom-left-radius: 6px;
+  margin-left: 0;
+}
+
+.calendar-sprint-bar.is-end {
+  border-top-right-radius: 6px;
+  border-bottom-right-radius: 6px;
+  margin-right: 0;
+  justify-content: flex-end;
+}
+
+.calendar-sprint-bar.is-start.is-end {
+  justify-content: flex-start;
+}
+
+.calendar-sprint-bar.continues-left {
+  margin-left: -8px;
+  padding-left: 8px;
+}
+
+.calendar-sprint-bar.continues-right {
+  margin-right: -8px;
+  padding-right: 8px;
+}
+
+.calendar-sprint-bar.is-week-start {
+  margin-left: -7px;
+  padding-left: 7px;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.calendar-sprint-bar.is-week-end {
+  margin-right: -7px;
+  padding-right: 7px;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.calendar-sprint-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.calendar-sprint-label.end {
+  text-align: right;
+}

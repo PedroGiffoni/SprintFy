@@ -515,8 +515,9 @@ export function TimelineView({ tasks, columns, suppliers, sprints, zoom, account
   </div>;
 }
 
-export function CalendarView({ tasks, open, canSchedule = false, saveSchedule, onExportCalendar, calendarFeedActive, calendarFeedLoading = false, calendarFeedUrl, calendarFeedSecret, onCreateCalendarFeed, onRevokeCalendarFeed, onCopyCalendarFeedUrl, onCopyCalendarFeedSecret }: {
+export function CalendarView({ tasks, sprints = [], open, canSchedule = false, saveSchedule, onExportCalendar, calendarFeedActive, calendarFeedLoading = false, calendarFeedUrl, calendarFeedSecret, onCreateCalendarFeed, onRevokeCalendarFeed, onCopyCalendarFeedUrl, onCopyCalendarFeedSecret }: {
   tasks: Task[];
+  sprints?: Sprint[];
   open: (task: Task) => void;
   canSchedule?: boolean;
   saveSchedule?: (task: Task, plannedStart: string, due: string) => void;
@@ -548,6 +549,9 @@ export function CalendarView({ tasks, open, canSchedule = false, saveSchedule, o
     if (!task.due) continue;
     byDate.set(task.due.slice(0, 10), [...(byDate.get(task.due.slice(0, 10)) ?? []), task]);
   }
+  const sortedSprints = [...sprints]
+    .filter((sprint) => sprint.starts && sprint.ends)
+    .sort((a, b) => a.starts.localeCompare(b.starts) || a.id - b.id);
   const label = new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric" }).format(month);
   const dropTask = (event: DragEvent<HTMLDivElement>, date: string) => {
     event.preventDefault();
@@ -582,10 +586,40 @@ export function CalendarView({ tasks, open, canSchedule = false, saveSchedule, o
     <div className="calendar-content">
     <div className="calendar-grid">
       {["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"].map((day) => <strong key={day}>{day}</strong>)}
-      {days.map((day) => {
+      {days.map((day, dayIndex) => {
         const key = localDate(day);
+        const weekDay = dayIndex % 7;
+        const activeSprints = sortedSprints.filter((sprint) => sprint.starts <= key && key <= sprint.ends);
         return <div className={day.getMonth() === month.getMonth() ? "calendar-day" : "calendar-day outside"} key={key} data-date={key} aria-label={canSchedule ? `Soltar card no dia ${key}` : undefined} onDragOver={canSchedule ? (event) => { event.preventDefault(); event.dataTransfer.dropEffect = "move"; } : undefined} onDrop={canSchedule ? (event) => dropTask(event, key) : undefined}>
           <time dateTime={key}>{day.getDate()}</time>
+          {activeSprints.map((sprint) => {
+            const isStart = key === sprint.starts;
+            const isEnd = key === sprint.ends;
+            const isWeekStart = weekDay === 0;
+            const isWeekEnd = weekDay === 6;
+            const showStartLabel = isStart || (!isEnd && isWeekStart);
+            const showEndLabel = isEnd && !isStart;
+            const classes = [
+              "calendar-sprint-bar",
+              isStart ? "is-start" : isWeekStart ? "is-week-start" : "continues-left",
+              isEnd ? "is-end" : isWeekEnd ? "is-week-end" : "continues-right",
+            ].join(" ");
+            return (
+              <div
+                key={sprint.id}
+                className={classes}
+                title={`${sprint.name} (${sprint.starts} a ${sprint.ends})`}
+              >
+                {showStartLabel ? (
+                  <span className="calendar-sprint-label start">{sprint.name}</span>
+                ) : showEndLabel ? (
+                  <span className="calendar-sprint-label end">{sprint.name}</span>
+                ) : (
+                  <span className="calendar-sprint-label" aria-hidden="true">&nbsp;</span>
+                )}
+              </div>
+            );
+          })}
           {(byDate.get(key) ?? []).map((task) => <button className="calendar-task" key={task.id} title={task.title} draggable={canSchedule && task.status !== "done"} onDragStart={(event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", String(task.id)); }} onClick={() => open(task)}>{activityLabel(task.activity_number)} · {task.title}</button>)}
         </div>;
       })}
