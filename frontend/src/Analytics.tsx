@@ -323,29 +323,28 @@ function MonthlyReportExports({ financial, run, query }: { financial: boolean; r
     timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit",
   }).format(new Date()));
   const [includeFinancial, setIncludeFinancial] = useState(false);
-  const exportReport = (kind: "atividades" | "tecnico-mensal") => {
+  const exportReport = () => {
     const params = new URLSearchParams({ month });
     const current = new URLSearchParams(query);
     for (const key of ["order_id", "project_id", "supplier_id", "sprint_id"]) {
       const value = current.get(key);
       if (value) params.set(key, value);
     }
-    if (kind === "tecnico-mensal" && financial && includeFinancial) params.set("financial", "true");
+    if (financial && includeFinancial) params.set("financial", "true");
     void run(() => download(
-      `/reports/monthly/${kind}.html?${params}`,
-      `sprintfy-relatorio-${kind}-${month}.html`,
+      `/reports/monthly/tecnico-mensal.html?${params}`,
+      `sprintfy-relatorio-tecnico-atividades-${month}.html`,
     ));
   };
   return <section className="panel">
-    <h2>Relatórios mensais em HTML</h2>
-    <p>Os relatórios incluem cards concluídos do quadro ativo, com dados completos e horas aprovadas na competência escolhida. A exportação respeita os filtros de O.S., projeto, profissional e sprint.</p>
+    <h2>Relatório mensal em HTML</h2>
+    <p>O relatório inclui cards concluídos do plano ativo, com dados completos e horas aprovadas na competência escolhida. A exportação respeita os filtros de O.S., produto, profissional e sprint.</p>
     <div className="form-grid">
       <Label title="Mês de referência"><input type="month" min="1900-01" max="2099-12" value={month} onChange={(event) => setMonth(event.target.value)} /></Label>
-      {financial && <label><input type="checkbox" checked={includeFinancial} onChange={(event) => setIncludeFinancial(event.target.checked)} /> Incluir faturamento no relatório técnico</label>}
+      {financial && <label><input type="checkbox" checked={includeFinancial} onChange={(event) => setIncludeFinancial(event.target.checked)} /> Incluir faturamento no relatório</label>}
     </div>
     <div className="actions">
-      <button type="button" disabled={!month} onClick={() => exportReport("atividades")}>Exportar relatório de atividades</button>
-      <button type="button" disabled={!month} onClick={() => exportReport("tecnico-mensal")}>Exportar relatório técnico mensal</button>
+      <button type="button" className="primary" disabled={!month} onClick={exportReport}>Exportar relatório técnico e de atividades mensal</button>
     </div>
   </section>;
 }
