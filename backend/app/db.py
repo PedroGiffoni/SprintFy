@@ -22,7 +22,15 @@ engine_options = {
     "pool_pre_ping": True,
 }
 if DATABASE_URL.startswith("postgresql+"):
-    engine_options.update(pool_size=3, max_overflow=0, pool_timeout=30)
+    engine_options.update(
+        pool_size=3,
+        max_overflow=2,
+        pool_timeout=30,
+        pool_recycle=300,
+        connect_args={
+            "options": "-c idle_in_transaction_session_timeout=30000 -c statement_timeout=30000"
+        },
+    )
 elif DATABASE_URL.startswith("sqlite"):
     # Explicit SQLite URLs remain available to isolated legacy unit/migration fixtures.
     engine_options["connect_args"] = {"check_same_thread": False}
@@ -58,12 +66,12 @@ def enforce_active_board_scope(execute_state):
                 include_aliases=True,
             )
             for mapper in Base.registry.mappers
-            if hasattr(mapper.class_, "board_id") and mapper.class_.__name__ != "BoardMember"
+            if hasattr(mapper.class_, "board_id") and mapper.class_.__name__ not in {"BoardMember", "Sprint"}
         ]
         execute_state.statement = execute_state.statement.options(*options)
     elif execute_state.is_update or execute_state.is_delete:
         mapper = execute_state.bind_mapper
-        if mapper is not None and hasattr(mapper.class_, "board_id") and mapper.class_.__name__ != "BoardMember":
+        if mapper is not None and hasattr(mapper.class_, "board_id") and mapper.class_.__name__ not in {"BoardMember", "Sprint"}:
             execute_state.statement = execute_state.statement.where(mapper.class_.board_id == board_id)
 
 
@@ -86,6 +94,10 @@ def assign_active_board(session, _flush_context, _instances):
             elif row.board_id != board_id:
                 raise ValueError("Não é permitido gravar dados em outro quadro.")
     for row in session.dirty:
+        if type(row).__name__ == "Sprint":
+            continue
+        if type(row).__name__ == "Task" and session.info.get("allow_cross_board_sprint_cleanup"):
+            continue
         if hasattr(type(row), "board_id") and row.board_id != board_id:
             raise ValueError("Não é permitido alterar dados de outro quadro.")
 

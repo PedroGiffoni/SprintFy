@@ -148,6 +148,7 @@ from .services import (
     scoped_tasks,
     get_task,
     task_payload,
+    task_payloads_batch,
     responsible_photo_query,
     set_supplier,
     set_internal_assignee,
@@ -990,10 +991,31 @@ def suppliers(
         query = query.where(Supplier.name.contains(q, autoescape=True))
     if active is not None:
         query = query.where(Supplier.active == active)
-    return [
-        supplier_payload(db, user, row)
-        for row in db.scalars(query.order_by(Supplier.name).offset(offset).limit(limit))
-    ]
+    supplier_rows = list(db.scalars(query.order_by(Supplier.name).offset(offset).limit(limit)))
+    if not supplier_rows:
+        return []
+    rates_by_supplier: dict[int, int] = {}
+    can_view_financial = user.role in {"admin", "manager"} and allowed(user, "view_financial")
+    if can_view_financial:
+        supplier_ids = [row.id for row in supplier_rows]
+        for rate in db.scalars(
+            select(Rate).where(Rate.supplier_id.in_(supplier_ids)).order_by(Rate.supplier_id, Rate.id.desc())
+        ):
+            if rate.supplier_id not in rates_by_supplier:
+                rates_by_supplier[rate.supplier_id] = rate.cents
+    results = []
+    for row in supplier_rows:
+        item = {
+            "id": row.id,
+            "name": row.name,
+            "function": row.function,
+            "active": row.active,
+            "user_id": row.user_id,
+        }
+        if can_view_financial:
+            item["rate_cents"] = rates_by_supplier.get(row.id)
+        results.append(item)
+    return results
 
 
 def professional_payload(row, rate_cents):
@@ -1397,11 +1419,13 @@ def tasks(
     query = query.offset(offset).limit(limit)
     rows = list(db.scalars(query))
     if not board_cards:
-        return [task_payload(db, user, row) for row in rows]
+        return task_payloads_batch(db, user, rows)
 
     professional = supplier_for(db, user)
     if not professional:
         fail("Acesso de profissional indisponível.", 403, "PROFESSIONAL_INACTIVE")
+    own_rows = [row for row in rows if row.supplier_id == professional.id]
+    own_payloads = {item["id"]: item for item in task_payloads_batch(db, user, own_rows)}
     other_supplier_ids = {
         row.supplier_id for row in rows
         if row.supplier_id is not None and row.supplier_id != professional.id
@@ -1410,7 +1434,7 @@ def tasks(
         select(Supplier.id, Supplier.name).where(Supplier.id.in_(other_supplier_ids))
     ).all()) if other_supplier_ids else {}
     return [
-        task_payload(db, user, row)
+        own_payloads[row.id]
         if row.supplier_id == professional.id
         else {
             "id": row.id,
@@ -4778,10 +4802,15 @@ def archive_sprint(
     if not row or row.archived:
         fail("Sprint não encontrada.", 404)
     version(row, expected_version)
+    linked_task_subquery = select(SprintTask.task_id).where(SprintTask.sprint_id == identity)
     tasks = {
         task.id: task
         for task in db.scalars(
-            select(Task).execution_options(skip_board_scope=True).where(Task.sprint_id == identity).order_by(Task.id).with_for_update()
+            select(Task)
+            .execution_options(skip_board_scope=True)
+            .where((Task.sprint_id == identity) | (Task.id.in_(linked_task_subquery)))
+            .order_by(Task.id)
+            .with_for_update()
         )
     }
     for link in db.scalars(select(SprintTask).where(SprintTask.sprint_id == identity)):
@@ -4790,14 +4819,18 @@ def archive_sprint(
             if task is not None:
                 link.final_status = task.status
             link.active_key = None
-    for task in tasks.values():
-        remaining_ids = [int(sid) for sid in (task.sprint_ids or []) if int(sid) != identity]
-        task.sprint_ids = remaining_ids
-        task.sprint_id = remaining_ids[-1] if remaining_ids else None
-        audit(db, user, "task", task.id, "removed_from_sprint", sprint_id=identity)
-    row.archived = True
-    audit(db, user, "sprint", identity, "archived", detached_task_ids=list(tasks))
-    db.commit()
+    db.info["allow_cross_board_sprint_cleanup"] = True
+    try:
+        for task in tasks.values():
+            remaining_ids = [int(sid) for sid in (task.sprint_ids or []) if int(sid) != identity]
+            task.sprint_ids = remaining_ids
+            task.sprint_id = remaining_ids[-1] if remaining_ids else None
+            audit(db, user, "task", task.id, "removed_from_sprint", sprint_id=identity)
+        row.archived = True
+        audit(db, user, "sprint", identity, "archived", detached_task_ids=list(tasks))
+        db.commit()
+    finally:
+        db.info.pop("allow_cross_board_sprint_cleanup", None)
     return {"ok": True}
 
 

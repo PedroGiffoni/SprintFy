@@ -104,8 +104,6 @@ def get_task(db, user, identity, writable=False, *, for_update=False):
     task = db.scalar(query)
     if not task:
         fail("Atividade não encontrada.", 404, "NOT_FOUND")
-    if writable and task.sprint_id and db.get(Sprint, task.sprint_id).state == "closed":
-        fail("Sprint encerrada é somente leitura.", 409)
     return task
 
 
@@ -126,7 +124,7 @@ def assignment(db, task):
 def set_supplier(db, user, task, identity):
     if task.supplier_id == identity:
         return
-    if task.status not in {"backlog", "todo"} or task.used_minutes or task.hours_version:
+    if task.status not in {"backlog", "backlog_sprint", "todo"} or task.used_minutes or task.hours_version:
         fail(
             "Troca de profissional permitida apenas antes de apontamentos e produção.",
             409,
@@ -193,6 +191,8 @@ def cost_cents(db, task, sprint_id=None):
     if not approval or (sprint_id is not None and approval.sprint_id != sprint_id):
         return 0
     snapshot = db.get(Assignment, approval.assignment_id)
+    if not snapshot:
+        return 0
     return int(
         (Decimal(approval.used_minutes) * Decimal(snapshot.rate_cents) / Decimal(60)).quantize(
             Decimal("1"), rounding=ROUND_HALF_UP
@@ -307,6 +307,238 @@ def task_payload(db, user, task):
         result["rate_cents"] = snapshot.rate_cents if snapshot else None
         result["cost_cents"] = cost_cents(db, task)
     return result
+
+
+def task_payloads_batch(db, user, tasks):
+    """Batch-load task relations to eliminate N+1 queries on Kanban and list endpoints."""
+    if not tasks:
+        return []
+    if len(tasks) == 1:
+        return [task_payload(db, user, tasks[0])]
+
+    task_ids = [t.id for t in tasks]
+    is_supplier = user.role == "supplier"
+    can_view_financial = allowed(user, "view_financial") and user.role in {"admin", "manager"}
+
+    # 1. Parent activity numbers
+    parent_ids = {t.parent_id for t in tasks if t.parent_id}
+    parent_numbers = {}
+    if parent_ids:
+        parent_query = scoped_tasks(db, user) if is_supplier else select(Task)
+        parent_numbers = dict(
+            db.execute(
+                parent_query.with_only_columns(Task.id, Task.activity_number).where(Task.id.in_(parent_ids))
+            ).all()
+        )
+
+    # 2. Responsible photos (by supplier_id and assignee_user_id)
+    supplier_ids = {t.supplier_id for t in tasks if t.supplier_id is not None}
+    assignee_ids = {t.assignee_user_id for t in tasks if t.supplier_id is None and t.assignee_user_id is not None}
+    supplier_photo_versions = {}
+    if supplier_ids:
+        supplier_photo_versions = dict(
+            db.execute(
+                select(Supplier.id, User.profile_photo_version)
+                .join(User, Supplier.user_id == User.id)
+                .where(
+                    Supplier.id.in_(supplier_ids),
+                    User.profile_photo.is_not(None),
+                    User.profile_photo_type.is_not(None),
+                )
+            ).all()
+        )
+    user_photo_versions = {}
+    if assignee_ids:
+        user_photo_versions = dict(
+            db.execute(
+                select(User.id, User.profile_photo_version).where(
+                    User.id.in_(assignee_ids),
+                    User.profile_photo.is_not(None),
+                    User.profile_photo_type.is_not(None),
+                )
+            ).all()
+        )
+
+    # 3. Kanban column titles
+    columns_by_key = {
+        col.key: col.title for col in db.scalars(select(KanbanColumn))
+    }
+
+    # 4. Releases & Components
+    releases_by_task: dict[int, list[int]] = {tid: [] for tid in task_ids}
+    for tid, rid in db.execute(
+        select(TaskRelease.task_id, TaskRelease.release_id).where(TaskRelease.task_id.in_(task_ids))
+    ).all():
+        releases_by_task[tid].append(rid)
+
+    components_by_task: dict[int, list[int]] = {tid: [] for tid in task_ids}
+    for tid, cid in db.execute(
+        select(TaskComponent.task_id, TaskComponent.component_id).where(TaskComponent.task_id.in_(task_ids))
+    ).all():
+        components_by_task[tid].append(cid)
+
+    # 5. Links (dependencies)
+    links_by_task: dict[int, list[dict]] = {tid: [] for tid in task_ids}
+    if not is_supplier:
+        dep_rows = list(
+            db.scalars(
+                select(TaskDependency).where(
+                    TaskDependency.source_task_id.in_(task_ids) | TaskDependency.target_task_id.in_(task_ids)
+                )
+            )
+        )
+        linked_task_ids = set()
+        for link in dep_rows:
+            if link.source_task_id in links_by_task:
+                links_by_task[link.source_task_id].append(
+                    {"id": link.id, "task_id": link.target_task_id, "direction": "outgoing", "type": link.link_type}
+                )
+                linked_task_ids.add(link.target_task_id)
+            if link.target_task_id in links_by_task:
+                links_by_task[link.target_task_id].append(
+                    {"id": link.id, "task_id": link.source_task_id, "direction": "incoming", "type": link.link_type}
+                )
+                linked_task_ids.add(link.source_task_id)
+        if linked_task_ids:
+            linked_numbers = dict(
+                db.execute(
+                    select(Task.id, Task.activity_number).where(Task.id.in_(linked_task_ids))
+                ).all()
+            )
+            for entries in links_by_task.values():
+                for entry in entries:
+                    entry["activity_number"] = linked_numbers.get(entry["task_id"])
+
+    # 6. Latest Approval & approved approval for cost_cents
+    approvals_by_task: dict[int, list[Approval]] = {tid: [] for tid in task_ids}
+    for appr in db.scalars(
+        select(Approval).where(Approval.task_id.in_(task_ids)).order_by(Approval.task_id, Approval.id.desc())
+    ):
+        approvals_by_task[appr.task_id].append(appr)
+
+    # 7. Current Hours (matching task.hours_version)
+    hours_by_key: dict[tuple[int, int], Hours] = {}
+    tasks_with_hours = [t.id for t in tasks if t.hours_version]
+    if tasks_with_hours:
+        for h in db.scalars(select(Hours).where(Hours.task_id.in_(tasks_with_hours))):
+            hours_by_key[(h.task_id, h.version)] = h
+
+    # 8. Latest SchemaVersion per task
+    latest_schema_by_task: dict[int, SchemaVersion] = {}
+    for sv in db.scalars(
+        select(SchemaVersion)
+        .where(SchemaVersion.task_id.in_(task_ids))
+        .order_by(SchemaVersion.task_id, SchemaVersion.version.desc())
+    ):
+        if sv.task_id not in latest_schema_by_task:
+            latest_schema_by_task[sv.task_id] = sv
+
+    # 9. Active Assignments & Assignment snapshots for approved cost_cents
+    active_assignment_by_task: dict[int, Assignment] = {}
+    assignment_by_id: dict[int, Assignment] = {}
+    if can_view_financial:
+        approval_assignment_ids = set()
+        for t in tasks:
+            if t.approval == "approved":
+                for appr in approvals_by_task[t.id]:
+                    if appr.hours_version == t.hours_version and appr.approved:
+                        approval_assignment_ids.add(appr.assignment_id)
+                        break
+        assign_rows = list(
+            db.scalars(
+                select(Assignment).where(
+                    ((Assignment.task_id.in_(task_ids)) & (Assignment.active_key == "active"))
+                    | (Assignment.id.in_(approval_assignment_ids) if approval_assignment_ids else False)
+                )
+            )
+        )
+        for assign in assign_rows:
+            assignment_by_id[assign.id] = assign
+            if assign.active_key == "active":
+                active_assignment_by_task[assign.task_id] = assign
+
+    payloads = []
+    for task in tasks:
+        result = {
+            key: getattr(task, key)
+            for key in (
+                "id",
+                "activity_number",
+                "title",
+                "description",
+                "report_os",
+                "report_project",
+                "project_id",
+                "report_service",
+                "work_type",
+                "parent_id",
+                "labels",
+                "status",
+                "resolution",
+                "priority",
+                "due",
+                "planned_start",
+                "supplier_id",
+                "sprint_id",
+                "sprint_ids",
+                "estimated_minutes",
+                "used_minutes",
+                "hours_version",
+                "approval",
+                "version",
+                "created_at",
+            )
+        }
+        if task.parent_id:
+            if task.parent_id in parent_numbers:
+                result["parent_activity_number"] = parent_numbers[task.parent_id]
+            elif is_supplier:
+                result["parent_id"] = None
+        if not is_supplier:
+            result["assignee_user_id"] = task.assignee_user_id
+        photo_version = (
+            supplier_photo_versions.get(task.supplier_id)
+            if task.supplier_id is not None
+            else user_photo_versions.get(task.assignee_user_id)
+        )
+        if photo_version is not None:
+            result["responsible_photo_url"] = f"/api/v1/tasks/{task.id}/responsible-photo?v={photo_version}"
+        result["status_title"] = columns_by_key.get(task.status, task.status)
+        result["release_ids"] = releases_by_task[task.id]
+        result["component_ids"] = components_by_task[task.id]
+        if not is_supplier:
+            result["links"] = links_by_task[task.id]
+        task_approvals = approvals_by_task[task.id]
+        latest_decision = task_approvals[0] if task_approvals else None
+        result["approval_reason"] = latest_decision.reason if latest_decision and not latest_decision.approved else ""
+        current_hours = hours_by_key.get((task.id, task.hours_version)) if task.hours_version else None
+        result["worklog_comment"] = current_hours.comment if current_hours else ""
+        if is_supplier and current_hours and current_hours.author_id != user.id:
+            result["worklog_comment"] = ""
+        schema = latest_schema_by_task.get(task.id)
+        visible = [field for field in schema.fields if user.role in field["visible_to"]] if schema else []
+        result["fields"] = visible
+        result["values"] = {field["id"]: field_value(task, schema, field) for field in visible} if schema else {}
+        if can_view_financial:
+            snap = active_assignment_by_task.get(task.id)
+            result["rate_cents"] = snap.rate_cents if snap else None
+            computed_cost = 0
+            if task.approval == "approved":
+                matched_appr = next(
+                    (a for a in task_approvals if a.hours_version == task.hours_version and a.approved),
+                    None,
+                )
+                if matched_appr:
+                    cost_snap = assignment_by_id.get(matched_appr.assignment_id)
+                    if cost_snap:
+                        computed_cost = int(
+                            (Decimal(matched_appr.used_minutes) * Decimal(cost_snap.rate_cents) / Decimal(60)).quantize(
+                                Decimal("1"), rounding=ROUND_HALF_UP
+                            )
+                        )
+            result["cost_cents"] = computed_cost
+        payloads.append(result)
+    return payloads
 
 
 def validate_fields(fields, values):

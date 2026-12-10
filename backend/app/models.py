@@ -76,7 +76,7 @@ class Session(Base):
     token_hash: Mapped[str] = mapped_column(String, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     csrf: Mapped[str] = mapped_column(String)
-    expires: Mapped[str] = mapped_column(String)
+    expires: Mapped[str] = mapped_column(String, index=True)
 
 
 class Supplier(Base):
@@ -200,8 +200,8 @@ class Assignment(Base):
     __table_args__ = (UniqueConstraint("task_id", "active_key"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id"), index=True)
-    supplier_id: Mapped[int] = mapped_column(ForeignKey("suppliers.id"))
-    rate_id: Mapped[int] = mapped_column(ForeignKey("supplier_hourly_rates.id"))
+    supplier_id: Mapped[int] = mapped_column(ForeignKey("suppliers.id"), index=True)
+    rate_id: Mapped[int] = mapped_column(ForeignKey("supplier_hourly_rates.id"), index=True)
     rate_cents: Mapped[int] = mapped_column(Integer)
     active_key: Mapped[str | None] = mapped_column(String, default="active", nullable=True)
     created_at: Mapped[str] = mapped_column(String, default=now)
@@ -226,7 +226,7 @@ class SprintTask(Base):
     __table_args__ = (UniqueConstraint("task_id", "active_key"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id"), index=True)
-    sprint_id: Mapped[int] = mapped_column(ForeignKey("sprints.id"))
+    sprint_id: Mapped[int] = mapped_column(ForeignKey("sprints.id"), index=True)
     active_key: Mapped[str | None] = mapped_column(String, default="active", nullable=True)
     final_status: Mapped[str | None] = mapped_column(String, nullable=True)
     snapshot: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")
@@ -273,7 +273,7 @@ class Approval(Base):
     sprint_id: Mapped[int | None] = mapped_column(
         ForeignKey("sprints.id"), nullable=True, index=True
     )
-    assignment_id: Mapped[int] = mapped_column(ForeignKey("task_assignments.id"))
+    assignment_id: Mapped[int] = mapped_column(ForeignKey("task_assignments.id"), index=True)
     approved: Mapped[bool] = mapped_column(Boolean)
     used_minutes: Mapped[int] = mapped_column(Integer)
     author_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
