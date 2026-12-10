@@ -4626,47 +4626,144 @@ def dashboard(
     ends: date | None = None,
     order_id: int | None = None,
     project_id: int | None = None,
+    board_id: int | None = None,
+    all_boards: bool = False,
     user=Depends(current_user),
     db=Depends(get_db),
 ):
     from .reporting import records, indicators
-
     from .report_filters import filter_context
 
-    context = filter_context(db, user, field_filters, sprint_id)
-    rows = records(db, user, status, sprint_id, supplier_id, starts, ends, context, jql=jql, order_id=order_id, project_id=project_id)
-    result = indicators(db, rows)
-    if user.role in {"admin", "manager"} and allowed(user, "view_financial"):
-        result["cost_cents"] = sum(row["cost_cents"] for row in rows)
-        by_supplier = {}
+    if user.role == "admin":
+        accessible_boards = list(db.scalars(select(Board).where(Board.active.is_(True)).order_by(Board.id)))
+    else:
+        accessible_boards = list(
+            db.scalars(
+                select(Board)
+                .where(
+                    Board.active.is_(True),
+                    Board.id.in_(select(BoardMember.board_id).where(BoardMember.user_id == user.id)),
+                )
+                .order_by(Board.id)
+            )
+        )
+    accessible_by_id = {b.id: b for b in accessible_boards}
+
+    previous_board_id = db.info.get("board_id")
+    selected_board = None
+    target_board_ids: list[int] | None = None
+    if all_boards:
+        target_board_ids = [b.id for b in accessible_boards]
+    elif board_id is not None:
+        if board_id not in accessible_by_id:
+            fail("Plano não encontrado.", 404, "NOT_FOUND")
+        selected_board = accessible_by_id[board_id]
+        target_board_ids = [board_id]
+        db.info["board_id"] = board_id
+    else:
+        selected_board = accessible_by_id.get(previous_board_id)
+
+    try:
+        context = filter_context(db, user, field_filters, sprint_id)
+        rows = records(
+            db,
+            user,
+            status,
+            sprint_id,
+            supplier_id,
+            starts,
+            ends,
+            context,
+            jql=jql,
+            order_id=order_id,
+            project_id=project_id,
+            board_ids=target_board_ids,
+        )
+        result = indicators(db, rows)
+        can_view_financial = user.role in {"admin", "manager"} and allowed(user, "view_financial")
+        if can_view_financial:
+            result["cost_cents"] = sum(row.get("cost_cents") or 0 for row in rows)
+
+        all_suppliers = list(db.scalars(select(Supplier).order_by(Supplier.name, Supplier.id)))
+        suppliers_by_id = {s.id: s for s in all_suppliers}
+        by_supplier: dict[int, dict] = {}
+
+        # Include professionals explicitly linked to the selected O.S. (even with 0 logged hours)
+        if selected_board and selected_board.order_code and supplier_id is None:
+            target_code = selected_board.order_code.strip().lower()
+            for sup in all_suppliers:
+                if not sup.active:
+                    continue
+                if user.role == "supplier" and sup.user_id != user.id:
+                    continue
+                codes = {c.strip().lower() for c in (sup.order_codes or []) if c and c.strip()}
+                if target_code in codes:
+                    entry = {
+                        "supplier_id": sup.id,
+                        "supplier_name": sup.name,
+                        "tasks_count": 0,
+                        "estimated_minutes": 0,
+                        "used_minutes": 0,
+                        "approved_minutes": 0,
+                    }
+                    if can_view_financial:
+                        entry["cost_cents"] = 0
+                    by_supplier[sup.id] = entry
+
         for row in rows:
-            identity = row["supplier_id"]
+            identity = row.get("supplier_id")
             if identity is None:
                 continue
-            totals = by_supplier.setdefault(
-                identity, {"supplier_id": identity, "cost_cents": 0, "approved_minutes": 0}
-            )
-            totals["cost_cents"] += row["cost_cents"]
-            if row["approval"] == "approved":
-                totals["approved_minutes"] += row["used_minutes"]
-        result["by_supplier"] = [by_supplier[identity] for identity in sorted(by_supplier)]
-    result["sprint_evolution"] = []
-    visible = db.scalars(select(Sprint).order_by(Sprint.starts, Sprint.id))
-    for sprint in visible:
-        sprint_rows = records(
-            db, user, status, sprint.id, supplier_id, starts, ends, context, jql=jql, order_id=order_id, project_id=project_id
-        )
-        if sprint_rows:
-            summary = indicators(db, sprint_rows)
-            result["sprint_evolution"].append(
-                {
-                    "name": sprint.name,
-                    "planned": summary["planned"],
-                    "done": summary["done"],
-                    "completion_percent": summary["completion_percent"],
+            sup = suppliers_by_id.get(identity)
+            totals = by_supplier.get(identity)
+            if totals is None:
+                totals = {
+                    "supplier_id": identity,
+                    "supplier_name": sup.name if sup else f"Profissional #{identity}",
+                    "tasks_count": 0,
+                    "estimated_minutes": 0,
+                    "used_minutes": 0,
+                    "approved_minutes": 0,
                 }
-            )
-    return result
+                if can_view_financial:
+                    totals["cost_cents"] = 0
+                by_supplier[identity] = totals
+            totals["tasks_count"] += 1
+            totals["estimated_minutes"] += int(row.get("estimated_minutes") or 0)
+            totals["used_minutes"] += int(row.get("used_minutes") or 0)
+            if row.get("approval") == "approved":
+                totals["approved_minutes"] += int(row.get("used_minutes") or 0)
+            if can_view_financial:
+                totals["cost_cents"] += int(row.get("cost_cents") or 0)
+
+        result["by_supplier"] = sorted(
+            by_supplier.values(),
+            key=lambda item: (item["supplier_name"].casefold(), item["supplier_id"]),
+        )
+
+        result["sprint_evolution"] = []
+        visible_sprints = list(
+            db.scalars(select(Sprint).where(Sprint.archived.is_(False)).order_by(Sprint.starts, Sprint.id))
+        )
+        for sprint in visible_sprints:
+            sprint_rows = [
+                row
+                for row in rows
+                if sprint.id in (row.get("sprint_ids") or ([row["sprint_id"]] if row.get("sprint_id") else []))
+            ]
+            if sprint_rows:
+                summary = indicators(db, sprint_rows)
+                result["sprint_evolution"].append(
+                    {
+                        "name": sprint.name,
+                        "planned": summary["planned"],
+                        "done": summary["done"],
+                        "completion_percent": summary["completion_percent"],
+                    }
+                )
+        return result
+    finally:
+        db.info["board_id"] = previous_board_id
 
 
 @app.get(PREFIX + "/reports/agile/{sprint_id}")

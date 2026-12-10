@@ -1,9 +1,9 @@
 from decimal import Decimal, ROUND_HALF_UP
 from sqlalchemy import select
-from .models import CatalogOrder, CatalogProject, Sprint, SprintTask, Audit, SchemaVersion, KanbanColumn
+from .models import CatalogOrder, CatalogProject, Sprint, SprintTask, Audit, SchemaVersion, KanbanColumn, Task
 from .repositories import filtered_tasks
 from .security import allowed
-from .services import task_payload, cost_cents
+from .services import task_payloads_batch, cost_cents
 from .settings import local_today, timestamp_date
 
 
@@ -20,6 +20,7 @@ def records(
     jql="",
     order_id=None,
     project_id=None,
+    board_ids=None,
 ):
     task_query = filtered_tasks(
         db,
@@ -32,6 +33,10 @@ def records(
         order_id=order_id,
         project_id=project_id,
     )
+    if board_ids is not None:
+        if not board_ids:
+            return []
+        task_query = task_query.execution_options(skip_board_scope=True).where(Task.board_id.in_(board_ids))
     if jql.strip():
         from .query_language import apply_query
 
@@ -65,8 +70,8 @@ def records(
     } if project_ids else {}
     result = []
     financial = user.role in {"admin", "manager"} and allowed(user, "view_financial")
-    for task in rows:
-        payload = task_payload(db, user, task)
+    batched_payloads = task_payloads_batch(db, user, rows)
+    for task, payload in zip(rows, batched_payloads):
         payload["creator_id"] = task.creator_id
         if task.project_id in projects:
             payload["report_os"], payload["report_project"] = projects[task.project_id]

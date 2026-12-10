@@ -226,11 +226,13 @@ export default function App() {
     starts: "",
     ends: "",
   });
+  const [dashboardScope, setDashboardScope] = useState<string>("all");
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const isRegistryPage = /^\/(os|projetos|profissionais(?:\/tarifas)?|catalogo-de-servicos|planos|sprints)\/?$/i.test(pathname);
   const isPlanWorkspace = /^\/(planos\/|kanban)/i.test(pathname);
   const isReportsPage = /^\/relatorios\/?$/i.test(pathname);
+  const isDashboardPage = pathname === "/";
   const session = useQuery({
     queryKey: ["session"],
     queryFn: async () => {
@@ -425,26 +427,51 @@ export default function App() {
           )}
           {!isRegistryPage && !isPlanWorkspace && !isReportsPage && <>
           <div className="page-board-selection">
-            <Label title="Quadro ativo">
-              <select
-                value={account.active_board_id}
-                disabled={busy || !boards.data || boards.data.length < 2}
-                onChange={(event) => {
-                  setActiveBoardId(Number(event.target.value));
-                  window.location.reload();
-                }}
-              >
-                {boards.isError && !boards.data && <option value={account.active_board_id}>Quadro atual</option>}
-                {boards.isPending && <option value={account.active_board_id}>Carregando quadros…</option>}
-                {boards.data?.map((board) => <option key={board.id} value={board.id}>{board.name}</option>)}
-              </select>
-            </Label>
+            {isDashboardPage ? (
+              <Label title="O.S.s">
+                <select
+                  value={dashboardScope}
+                  disabled={busy || boards.isPending}
+                  onChange={(event) => setDashboardScope(event.target.value)}
+                >
+                  <option value="all">Todas as O.S.s</option>
+                  {boards.data?.map((board) => {
+                    const matchedOrder = board.order_code
+                      ? catalog.data?.orders.find((order) => order.code.toLowerCase() === board.order_code?.toLowerCase())
+                      : undefined;
+                    const label = matchedOrder
+                      ? `${matchedOrder.code} - ${matchedOrder.name}`
+                      : board.name.replace(" · ", " - ");
+                    return (
+                      <option key={board.id} value={String(board.id)}>
+                        {label}
+                      </option>
+                    );
+                  })}
+                </select>
+              </Label>
+            ) : (
+              <Label title="Quadro ativo">
+                <select
+                  value={account.active_board_id}
+                  disabled={busy || !boards.data || boards.data.length < 2}
+                  onChange={(event) => {
+                    setActiveBoardId(Number(event.target.value));
+                    window.location.reload();
+                  }}
+                >
+                  {boards.isError && !boards.data && <option value={account.active_board_id}>Quadro atual</option>}
+                  {boards.isPending && <option value={account.active_board_id}>Carregando quadros…</option>}
+                  {boards.data?.map((board) => <option key={board.id} value={board.id}>{board.name}</option>)}
+                </select>
+              </Label>
+            )}
             {boards.isError && <button onClick={() => void boards.refetch()}>Recarregar quadros</button>}
           </div>
             <details key={pathname} className="page-filters">
             <summary>
               Filtros de acompanhamento
-              {(Object.values(filters).some(Boolean) || jqlApplied) && <span> · filtros aplicados</span>}
+              {(Object.values(filters).some(Boolean) || (!isDashboardPage && jqlApplied)) && <span> · filtros aplicados</span>}
             </summary>
             <fieldset className="filters">
               <legend className="sr-only">Filtros de acompanhamento</legend>
@@ -479,12 +506,14 @@ export default function App() {
               </select>
             </Label>
             {account.role !== "supplier" && <>
-            <Label title="O.S. do recorte">
-              <select value={filters.order_id} onChange={(event) => setFilters({ ...filters, order_id: event.target.value, project_id: "" })}>
-                <option value="">Todas as O.S.</option>
-                {catalog.data?.orders.map((order) => <option key={order.id} value={order.id}>{order.code} · {order.name}</option>)}
-              </select>
-            </Label>
+            {!isDashboardPage && (
+              <Label title="O.S. do recorte">
+                <select value={filters.order_id} onChange={(event) => setFilters({ ...filters, order_id: event.target.value, project_id: "" })}>
+                  <option value="">Todas as O.S.</option>
+                  {catalog.data?.orders.map((order) => <option key={order.id} value={order.id}>{order.code} · {order.name}</option>)}
+                </select>
+              </Label>
+            )}
             <Label title="Projeto do recorte">
               <select value={filters.project_id} onChange={(event) => setFilters({ ...filters, project_id: event.target.value })}>
                 <option value="">Todos os projetos</option>
@@ -527,63 +556,88 @@ export default function App() {
                 }
               />
             </Label>
-            <Label title="Filtro salvo reutilizável">
-              <select value={selectedSavedFilterId} onChange={(event) => selectSavedFilter(event.target.value)}>
-                <option value="">Selecionar filtro salvo…</option>
-                {savedFilters.data?.map((filter) => <option key={filter.id} value={filter.id}>{filter.name}{filter.owner_id !== account.id ? " · compartilhado" : ""}</option>)}
-              </select>
-            </Label>
-            <Label title="Consulta avançada dos cards">
-              <input
-                maxLength={1000}
-                value={jqlDraft}
-                onChange={(event) => setJqlDraft(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    setJqlApplied(jqlDraft.trim());
-                  }
-                }}
-                placeholder="Ex.: activity_number = 123"
-                aria-describedby="global-jql-help"
-              />
-            </Label>
-            <div className="actions">
-              <button type="button" className="primary" onClick={() => setJqlApplied(jqlDraft.trim())}>
-                Aplicar consulta
-              </button>
-              <button type="button" disabled={!jqlDraft.trim() || savedFilters.isPending} onClick={() => {
-                const selected = savedFilters.data?.find((item) => String(item.id) === selectedSavedFilterId && item.owner_id === account.id);
-                if (selected) setSavedFilterDraft({ name: selected.name, shared: selected.shared, shared_roles: selected.shared_roles, shared_group_ids: selected.shared_group_ids });
-                else setSavedFilterDraft({ name: "", shared: false, shared_roles: [], shared_group_ids: [] });
-                setSavingFilter((value) => !value);
-              }}>{savingFilter ? "Fechar salvamento" : "Salvar filtro…"}</button>
-              {selectedSavedFilterId && savedFilters.data?.some((item) => String(item.id) === selectedSavedFilterId && item.owner_id === account.id) && <button type="button" className="danger" onClick={deleteSelectedFilter}>Excluir filtro</button>}
-              {(jqlDraft || jqlApplied) && (
-                <button type="button" onClick={() => { setJqlDraft(""); setJqlApplied(""); setSelectedSavedFilterId(""); setSavingFilter(false); }}>
-                  Limpar consulta
-                </button>
-              )}
-            </div>
-            {savingFilter && <div className="saved-filter-editor">
-              <Label title="Nome do filtro"><input autoFocus maxLength={100} value={savedFilterDraft.name} onChange={(event) => setSavedFilterDraft({ ...savedFilterDraft, name: event.target.value })} placeholder="Ex.: Itens atrasados da sprint" /></Label>
-              {can("manage_planning") && <div className="share-role-options">
-                <label><input type="checkbox" checked={savedFilterDraft.shared} onChange={(event) => setSavedFilterDraft({ ...savedFilterDraft, shared: event.target.checked, shared_roles: event.target.checked ? (savedFilterDraft.shared_roles.length ? savedFilterDraft.shared_roles : ["admin", "manager", "internal"]) : [], shared_group_ids: event.target.checked ? savedFilterDraft.shared_group_ids : [] })} /> Compartilhar filtro com equipe interna</label>
-                {savedFilterDraft.shared && <><span>Perfis:</span>{(["admin", "manager", "internal"] as const).map((role) => <label key={role}><input type="checkbox" checked={savedFilterDraft.shared_roles.includes(role)} onChange={(event) => setSavedFilterDraft({ ...savedFilterDraft, shared_roles: event.target.checked ? [...savedFilterDraft.shared_roles, role] : savedFilterDraft.shared_roles.filter((item) => item !== role) })} />{{ admin: "Administradores", manager: "Gestores", internal: "Equipe interna" }[role]}</label>)}{(savedFilterGroups.data ?? []).length > 0 && <><span>Grupos:</span>{savedFilterGroups.data?.map((group) => <label key={group.id}><input type="checkbox" checked={savedFilterDraft.shared_group_ids.includes(group.id)} onChange={(event) => setSavedFilterDraft({ ...savedFilterDraft, shared_group_ids: event.target.checked ? [...savedFilterDraft.shared_group_ids, group.id] : savedFilterDraft.shared_group_ids.filter((id) => id !== group.id) })} />{group.name}</label>)}</>}</>}
-              </div>}
-              <button type="button" className="primary" disabled={!savedFilterDraft.name.trim() || !jqlDraft.trim() || (savedFilterDraft.shared && !savedFilterDraft.shared_roles.length && !savedFilterDraft.shared_group_ids.length)} onClick={saveCurrentFilter}>{savedFilters.data?.some((item) => String(item.id) === selectedSavedFilterId && item.owner_id === account.id) ? "Atualizar filtro" : "Salvar filtro"}</button>
-              <small>Filtros compartilhados respeitam as permissões e o escopo dos cards de cada pessoa.</small>
-            </div>}
-            <small id="global-jql-help" className="muted">
-              Exemplos: <code>assignee = currentUser()</code> e <code>activity_number = 123</code>. Combina com os filtros acima e atualiza painel, quadro e relatórios.
-            </small>
+            {!isDashboardPage && (
+              <>
+                <Label title="Filtro salvo reutilizável">
+                  <select value={selectedSavedFilterId} onChange={(event) => selectSavedFilter(event.target.value)}>
+                    <option value="">Selecionar filtro salvo…</option>
+                    {savedFilters.data?.map((filter) => <option key={filter.id} value={filter.id}>{filter.name}{filter.owner_id !== account.id ? " · compartilhado" : ""}</option>)}
+                  </select>
+                </Label>
+                <Label title="Consulta avançada dos cards">
+                  <input
+                    maxLength={1000}
+                    value={jqlDraft}
+                    onChange={(event) => setJqlDraft(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        setJqlApplied(jqlDraft.trim());
+                      }
+                    }}
+                    placeholder="Ex.: activity_number = 123"
+                    aria-describedby="global-jql-help"
+                  />
+                </Label>
+                <div className="actions">
+                  <button type="button" className="primary" onClick={() => setJqlApplied(jqlDraft.trim())}>
+                    Aplicar consulta
+                  </button>
+                  <button type="button" disabled={!jqlDraft.trim() || savedFilters.isPending} onClick={() => {
+                    const selected = savedFilters.data?.find((item) => String(item.id) === selectedSavedFilterId && item.owner_id === account.id);
+                    if (selected) setSavedFilterDraft({ name: selected.name, shared: selected.shared, shared_roles: selected.shared_roles, shared_group_ids: selected.shared_group_ids });
+                    else setSavedFilterDraft({ name: "", shared: false, shared_roles: [], shared_group_ids: [] });
+                    setSavingFilter((value) => !value);
+                  }}>{savingFilter ? "Fechar salvamento" : "Salvar filtro…"}</button>
+                  {selectedSavedFilterId && savedFilters.data?.some((item) => String(item.id) === selectedSavedFilterId && item.owner_id === account.id) && <button type="button" className="danger" onClick={deleteSelectedFilter}>Excluir filtro</button>}
+                  {(jqlDraft || jqlApplied) && (
+                    <button type="button" onClick={() => { setJqlDraft(""); setJqlApplied(""); setSelectedSavedFilterId(""); setSavingFilter(false); }}>
+                      Limpar consulta
+                    </button>
+                  )}
+                </div>
+                {savingFilter && <div className="saved-filter-editor">
+                  <Label title="Nome do filtro"><input autoFocus maxLength={100} value={savedFilterDraft.name} onChange={(event) => setSavedFilterDraft({ ...savedFilterDraft, name: event.target.value })} placeholder="Ex.: Itens atrasados da sprint" /></Label>
+                  {can("manage_planning") && <div className="share-role-options">
+                    <label><input type="checkbox" checked={savedFilterDraft.shared} onChange={(event) => setSavedFilterDraft({ ...savedFilterDraft, shared: event.target.checked, shared_roles: event.target.checked ? (savedFilterDraft.shared_roles.length ? savedFilterDraft.shared_roles : ["admin", "manager", "internal"]) : [], shared_group_ids: event.target.checked ? savedFilterDraft.shared_group_ids : [] })} /> Compartilhar filtro com equipe interna</label>
+                    {savedFilterDraft.shared && <><span>Perfis:</span>{(["admin", "manager", "internal"] as const).map((role) => <label key={role}><input type="checkbox" checked={savedFilterDraft.shared_roles.includes(role)} onChange={(event) => setSavedFilterDraft({ ...savedFilterDraft, shared_roles: event.target.checked ? [...savedFilterDraft.shared_roles, role] : savedFilterDraft.shared_roles.filter((item) => item !== role) })} />{{ admin: "Administradores", manager: "Gestores", internal: "Equipe interna" }[role]}</label>)}{(savedFilterGroups.data ?? []).length > 0 && <><span>Grupos:</span>{savedFilterGroups.data?.map((group) => <label key={group.id}><input type="checkbox" checked={savedFilterDraft.shared_group_ids.includes(group.id)} onChange={(event) => setSavedFilterDraft({ ...savedFilterDraft, shared_group_ids: event.target.checked ? [...savedFilterDraft.shared_group_ids, group.id] : savedFilterDraft.shared_group_ids.filter((id) => id !== group.id) })} />{group.name}</label>)}</>}</>}
+                  </div>}
+                  <button type="button" className="primary" disabled={!savedFilterDraft.name.trim() || !jqlDraft.trim() || (savedFilterDraft.shared && !savedFilterDraft.shared_roles.length && !savedFilterDraft.shared_group_ids.length)} onClick={saveCurrentFilter}>{savedFilters.data?.some((item) => String(item.id) === selectedSavedFilterId && item.owner_id === account.id) ? "Atualizar filtro" : "Salvar filtro"}</button>
+                  <small>Filtros compartilhados respeitam as permissões e o escopo dos cards de cada pessoa.</small>
+                </div>}
+                <small id="global-jql-help" className="muted">
+                  Exemplos: <code>assignee = currentUser()</code> e <code>activity_number = 123</code>. Combina com os filtros acima e atualiza painel, quadro e relatórios.
+                </small>
+              </>
+            )}
             </fieldset>
           </details>
           </>}
           <Routes>
             <Route path="/" element={
               <Suspense fallback={analyticsFallback}>
-                <Dashboard query={params.toString()} account={account} run={run} />
+                {(() => {
+                  const dashParams = new URLSearchParams();
+                  for (const [key, value] of Object.entries(filters)) {
+                    if (value && key !== "order_id") dashParams.set(key, value);
+                  }
+                  let scopeLabel = "Todas as O.S.s";
+                  if (dashboardScope === "all") {
+                    dashParams.set("all_boards", "true");
+                  } else {
+                    dashParams.set("board_id", dashboardScope);
+                    const selectedBoard = boards.data?.find((b) => String(b.id) === dashboardScope);
+                    if (selectedBoard) {
+                      const matchedOrder = selectedBoard.order_code
+                        ? catalog.data?.orders.find((order) => order.code.toLowerCase() === selectedBoard.order_code?.toLowerCase())
+                        : undefined;
+                      scopeLabel = matchedOrder
+                        ? `${matchedOrder.code} - ${matchedOrder.name}`
+                        : selectedBoard.name.replace(" · ", " - ");
+                    }
+                  }
+                  return <Dashboard query={dashParams.toString()} scopeLabel={scopeLabel} />;
+                })()}
               </Suspense>
             } />
             <Route
