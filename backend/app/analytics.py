@@ -4,7 +4,7 @@ from collections import defaultdict
 from datetime import datetime, timezone, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from sqlalchemy import select
-from .models import Audit, Hours, Approval, Sprint, SprintTask, User, Supplier
+from .models import Audit, Board, BoardMember, CatalogOrder, Hours, Approval, Sprint, SprintTask, User, Supplier
 from .services import STATUSES, get_task, fail
 from .reporting import records
 from .report_filters import filter_context, filter_summary
@@ -588,6 +588,32 @@ def sprint_summaries(db, user, selected_ids, criteria, reference, context):
 
 def report(db, user, criteria, *, idle_days=7, reference=None):
     reference = reference or datetime.now(timezone.utc)
+    if user.role == "admin":
+        accessible_boards = list(db.scalars(select(Board).where(Board.active.is_(True))))
+    else:
+        accessible_boards = list(
+            db.scalars(
+                select(Board).where(
+                    Board.active.is_(True),
+                    Board.id.in_(select(BoardMember.board_id).where(BoardMember.user_id == user.id)),
+                )
+            )
+        )
+    order_id = criteria.get("order_id")
+    if order_id is not None:
+        order_row = db.get(CatalogOrder, order_id)
+        if order_row:
+            code_lower = order_row.code.strip().lower()
+            board_ids = [
+                b.id
+                for b in accessible_boards
+                if b.order_code and b.order_code.strip().lower() == code_lower
+            ]
+        else:
+            board_ids = []
+    else:
+        board_ids = [b.id for b in accessible_boards]
+
     context = filter_context(
         db, user, criteria.get("field_filters", "[]"), criteria.get("sprint_id")
     )
@@ -601,8 +627,9 @@ def report(db, user, criteria, *, idle_days=7, reference=None):
         criteria.get("ends"),
         context,
         jql=criteria.get("jql", ""),
-        order_id=criteria.get("order_id"),
+        order_id=order_id,
         project_id=criteria.get("project_id"),
+        board_ids=board_ids if board_ids else None,
     )
     cards = build_cards(db, rows, reference)
     minimum = criteria.get("min_phase_hours")

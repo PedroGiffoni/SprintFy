@@ -210,7 +210,6 @@ export default function App() {
   const [hoursError, setHoursError] = useState("");
   const hoursErrorTrigger = useRef<HTMLElement | null>(null);
   const [busy, setBusy] = useState(false);
-  const [reportReset, setReportReset] = useState(0);
   const [opened, setOpened] = useState<Task | null>(null);
   const [jqlDraft, setJqlDraft] = useState("");
   const [jqlApplied, setJqlApplied] = useState("");
@@ -775,33 +774,17 @@ export default function App() {
                     <Reports
                       activeBoardId={account.active_board_id}
                       monthlyExport={account.role === "admin" || account.role === "manager"}
-                      key={`${filters.sprint_id}:${filters.order_id}:${reportReset}`}
+                      key={`${filters.sprint_id}:${filters.order_id}:${filters.starts}:${filters.ends}`}
                       query={params.toString()}
                       orders={catalog.data?.orders ?? []}
                       selectedOrderId={filters.order_id}
                       onOrderChange={(order_id) =>
                         setFilters((current) => ({ ...current, order_id, project_id: "" }))
                       }
-                      onCompleteReport={
-                        account.role === "admin"
-                          ? () => {
-                              setFilters({
-                                sprint_id: "",
-                                supplier_id: "",
-                                order_id: "",
-                                project_id: "",
-                                status: "",
-                                starts: "",
-                                ends: "",
-                              });
-                              setJqlDraft("");
-                              setJqlApplied("");
-                              setReportReset((value) => value + 1);
-                              setNotice(
-                                "Relatório completo do quadro ativo, sem filtros de seleção.",
-                              );
-                            }
-                          : undefined
+                      starts={filters.starts}
+                      ends={filters.ends}
+                      onPeriodChange={(starts, ends) =>
+                        setFilters((current) => ({ ...current, starts, ends }))
                       }
                       financial={can("export_financial") && can("view_financial")}
                       run={run}

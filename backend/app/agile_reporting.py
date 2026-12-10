@@ -101,6 +101,8 @@ def sprint_agile_report(
     actor_role=None,
     board_ids=None,
     order_code=None,
+    starts=None,
+    ends=None,
 ):
     if cycle_start_status == cycle_end_status:
         fail("As etapas inicial e final do ciclo devem ser diferentes.")
@@ -116,10 +118,15 @@ def sprint_agile_report(
             if not board_ids and not order_code:
                 return stmt.where(Task.id == -1)
             if board_ids and order_code:
-                return stmt.where(or_(Task.board_id.in_(board_ids), Task.report_os == order_code))
-            if board_ids:
-                return stmt.where(Task.board_id.in_(board_ids))
-            return stmt.where(Task.report_os == order_code)
+                stmt = stmt.where(or_(Task.board_id.in_(board_ids), Task.report_os == order_code))
+            elif board_ids:
+                stmt = stmt.where(Task.board_id.in_(board_ids))
+            else:
+                stmt = stmt.where(Task.report_os == order_code)
+        if starts:
+            stmt = stmt.where(Task.created_at >= starts.isoformat())
+        if ends:
+            stmt = stmt.where(Task.created_at < (ends + timedelta(days=1)).isoformat())
         return stmt
 
     links = list(db.scalars(select(SprintTask).where(SprintTask.sprint_id == identity)))

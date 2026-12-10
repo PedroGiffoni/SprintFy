@@ -4799,6 +4799,8 @@ def agile_sprint_report(
     sprint_id: int,
     jql: str = "",
     order_id: int | None = None,
+    starts: date | None = None,
+    ends: date | None = None,
     cycle_start_status: str = Query(default="production", max_length=60),
     cycle_end_status: str = Query(default="done", max_length=60),
     user=Depends(current_user),
@@ -4853,6 +4855,8 @@ def agile_sprint_report(
         actor_role=user.role,
         board_ids=board_ids,
         order_code=order_code,
+        starts=starts,
+        ends=ends,
     )
 
 
