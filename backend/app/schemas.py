@@ -99,6 +99,8 @@ class ProfessionalInput(Input):
     email: str = Field(max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
     function: str = Field(min_length=1, max_length=160)
     seniority: str = Field(min_length=1, max_length=80)
+    max_hours: StrictInt | None = Field(default=None, ge=1, le=744)
+    order_codes: list[str] = Field(default_factory=list, max_length=50)
     user_id: StrictInt | None = None
     rate_cents: StrictInt | None = Field(default=None, gt=0, le=100000000)
     active: bool = True

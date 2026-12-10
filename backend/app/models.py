@@ -86,6 +86,8 @@ class Supplier(Base):
     function: Mapped[str] = mapped_column(String(160))
     email: Mapped[str | None] = mapped_column(String(254), nullable=True)
     seniority: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    max_hours: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    order_codes: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), unique=True)
 

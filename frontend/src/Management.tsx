@@ -11,6 +11,7 @@ import {
   type Sprint,
 } from "./types";
 import { Label, Empty, type Run } from "./App";
+import { useWorkCatalog } from "./WorkCatalog";
 export function Sprints({
   rows,
   canManage,
@@ -792,29 +793,80 @@ type Professional = {
   email: string | null;
   function: string;
   seniority: string | null;
+  max_hours: number | null;
+  order_codes: string[];
   rate_cents: number | null;
   active: boolean;
   user_id: number | null;
 };
 
+const ARP_RATES: Record<string, Record<string, number>> = {
+  "Ciência de Dados": { "Júnior": 85.02, Pleno: 117.03, "Sênior": 139.40, Especialista: 171.49 },
+  "Engenharia de Dados": { "Júnior": 72.82, Pleno: 114.71, "Sênior": 165.31, Especialista: 180.97 },
+  "Arquitetura de Dados": { Pleno: 132.22, "Sênior": 164.72, Especialista: 173.39 },
+  "Business Intelligence": { "Júnior": 72.56, Pleno: 92.97, "Sênior": 142.82 },
+  "Soluções de Dados": { "Júnior": 77.00, Pleno: 98.73, "Sênior": 121.78, Especialista: 142.05 },
+  "Estatística e Matemática": { "Júnior": 69.95, Pleno: 97.70, "Sênior": 126.26, Especialista: 159.30 },
+  "UX Design": { "Júnior": 54.47, Pleno: 75.00, "Sênior": 96.75 },
+};
+
 export function Professionals({ run }: { run: Run }) {
   const catalogue = useQuery({ queryKey: ["professionals"], queryFn: () => api<Professional[]>("/professionals") });
   const users = useQuery({ queryKey: ["users"], queryFn: () => api<ManagedUser[]>("/users") });
+  const workCatalog = useWorkCatalog();
+  const orders = workCatalog.data?.orders ?? [];
   const [editing, setEditing] = useState<Professional | "new" | null>(null);
   const current = typeof editing === "object" ? editing : null;
+  const [selectedOrders, setSelectedOrders] = useState<string[]>([]);
+  const [roleValue, setRoleValue] = useState("");
+  const [seniorityValue, setSeniorityValue] = useState("");
+  const [rateValue, setRateValue] = useState("");
+  const [maxHoursValue, setMaxHoursValue] = useState("");
+
+  const startEditing = (target: Professional | "new") => {
+    setEditing(target);
+    if (target === "new") {
+      setSelectedOrders([]);
+      setRoleValue("");
+      setSeniorityValue("");
+      setRateValue("");
+      setMaxHoursValue("160");
+    } else {
+      setSelectedOrders(target.order_codes ?? []);
+      setRoleValue(target.function ?? "");
+      setSeniorityValue(target.seniority ?? "");
+      setRateValue(target.rate_cents == null ? "" : (target.rate_cents / 100).toFixed(2));
+      setMaxHoursValue(target.max_hours == null ? "" : String(target.max_hours));
+    }
+  };
+
+  const applyArpRate = (nextRole: string, nextSeniority: string) => {
+    const suggested = ARP_RATES[nextRole]?.[nextSeniority];
+    if (suggested != null) setRateValue(suggested.toFixed(2));
+  };
+
+  const toggleOrder = (code: string) => {
+    setSelectedOrders((list) =>
+      list.includes(code) ? list.filter((item) => item !== code) : [...list, code],
+    );
+  };
+
   const availableAccounts = (users.data ?? []).filter((user) =>
     user.active && user.role === "supplier" && !catalogue.data?.some((person) => person.user_id === user.id)
   );
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    const parsedMaxHours = maxHoursValue.trim() ? Number(maxHoursValue) : null;
     void run(async () => {
       await api(current ? `/professionals/${current.id}` : "/professionals", current ? "PUT" : "POST", {
         name: form.get("name"),
         email: form.get("email"),
-        function: form.get("function"),
-        seniority: form.get("seniority"),
-        rate_cents: decimalToUnits(String(form.get("rate")), 100),
+        function: roleValue.trim(),
+        seniority: seniorityValue.trim(),
+        max_hours: parsedMaxHours && Number.isInteger(parsedMaxHours) ? parsedMaxHours : null,
+        order_codes: selectedOrders,
+        rate_cents: decimalToUnits(rateValue, 100),
         active: form.get("active") === "true",
         user_id: current?.user_id ?? (form.get("user_id") ? Number(form.get("user_id")) : null),
       });
@@ -826,20 +878,70 @@ export function Professionals({ run }: { run: Run }) {
     <div className="section-title">
       <div>
         <h2>Profissionais</h2>
-        <p className="muted">Cadastro local para simular o catálogo do OS Manager.</p>
+        <p className="muted">Cadastre cargo, senioridade, máximo de horas, valor-hora e as O.S. em que cada profissional atua.</p>
       </div>
-      <button className="primary" onClick={() => setEditing("new")}>Novo profissional</button>
+      <button className="primary" onClick={() => startEditing("new")}>Novo profissional</button>
     </div>
     {editing && <form key={current?.id ?? "new"} className="inline-form" onSubmit={submit}>
       <h3>{current ? "Editar profissional" : "Cadastrar profissional"}</h3>
       <div className="form-grid">
         <Label title="Nome"><input name="name" defaultValue={current?.name} maxLength={160} required /></Label>
         <Label title="E-mail"><input name="email" type="email" defaultValue={current?.email ?? ""} maxLength={254} required /></Label>
-        <Label title="Cargo"><input name="function" defaultValue={current?.function} maxLength={160} required /></Label>
-        <Label title="Senioridade"><input name="seniority" defaultValue={current?.seniority ?? ""} maxLength={80} required /></Label>
+        <Label title="Cargo">
+          <input
+            name="function"
+            list="arp-cargos"
+            value={roleValue}
+            onChange={(event) => {
+              setRoleValue(event.target.value);
+              applyArpRate(event.target.value, seniorityValue);
+            }}
+            maxLength={160}
+            required
+          />
+          <datalist id="arp-cargos">
+            {Object.keys(ARP_RATES).map((cargo) => <option key={cargo} value={cargo} />)}
+          </datalist>
+        </Label>
+        <Label title="Senioridade">
+          <input
+            name="seniority"
+            list="arp-senioridades"
+            value={seniorityValue}
+            onChange={(event) => {
+              setSeniorityValue(event.target.value);
+              applyArpRate(roleValue, event.target.value);
+            }}
+            maxLength={80}
+            required
+          />
+          <datalist id="arp-senioridades">
+            {["Júnior", "Pleno", "Sênior", "Especialista"].map((level) => <option key={level} value={level} />)}
+          </datalist>
+        </Label>
+        <Label title="Máximo de horas (h/mês)">
+          <input
+            name="max_hours"
+            type="number"
+            min="1"
+            max="744"
+            step="1"
+            placeholder="Ex.: 160"
+            value={maxHoursValue}
+            onChange={(event) => setMaxHoursValue(event.target.value)}
+          />
+        </Label>
         <Label title="Valor por hora (R$)">
-          <input name="rate" type="number" min="0.01" max="1000000" step="0.01" required
-            defaultValue={current?.rate_cents == null ? "" : (current.rate_cents / 100).toFixed(2)} />
+          <input
+            name="rate"
+            type="number"
+            min="0.01"
+            max="1000000"
+            step="0.01"
+            required
+            value={rateValue}
+            onChange={(event) => setRateValue(event.target.value)}
+          />
         </Label>
         <Label title="Status"><select name="active" defaultValue={String(current?.active ?? true)}>
           <option value="true">Ativo</option><option value="false">Inativo</option>
@@ -848,6 +950,26 @@ export function Professionals({ run }: { run: Run }) {
           <option value="">Sem conta vinculada</option>
           {availableAccounts.map((user) => <option key={user.id} value={user.id}>{user.username}</option>)}
         </select></Label>}
+      </div>
+      <div className="os-chip-picker">
+        <span className="os-chip-label">O.S. em que atua (selecione uma ou mais)</span>
+        <div className="os-chip-list">
+          {orders.map((order) => {
+            const active = selectedOrders.includes(order.code);
+            return (
+              <button
+                key={order.id}
+                type="button"
+                className={"os-chip" + (active ? " active" : "")}
+                aria-pressed={active}
+                title={`${order.code} · ${order.name}`}
+                onClick={() => toggleOrder(order.code)}
+              >
+                {order.code} · {order.name}
+              </button>
+            );
+          })}
+        </div>
       </div>
       <div className="actions">
         <button className="primary">Salvar profissional</button>
@@ -859,13 +981,21 @@ export function Professionals({ run }: { run: Run }) {
       <div className="table-wrap">
         <table>
           <caption className="sr-only">Cadastro de profissionais</caption>
-          <thead><tr><th>Nome</th><th>E-mail</th><th>Cargo</th><th>Senioridade</th><th>Valor por hora</th><th>Status</th><th>Ações</th></tr></thead>
+          <thead><tr><th>Nome</th><th>Cargo</th><th>Senioridade</th><th>Máx. horas</th><th>Valor/h</th><th>O.S.</th><th>Status</th><th>Ações</th></tr></thead>
           <tbody>{catalogue.data.map((person) => <tr key={person.id}>
-            <td>{person.name}</td><td>{person.email ?? "—"}</td><td>{person.function}</td><td>{person.seniority ?? "—"}</td>
+            <td><strong>{person.name}</strong><small className="muted" style={{ display: "block" }}>{person.email ?? "—"}</small></td>
+            <td>{person.function}</td>
+            <td>{person.seniority ?? "—"}</td>
+            <td>{person.max_hours != null ? `${person.max_hours}h` : "—"}</td>
             <td>{person.rate_cents == null ? "Sem tarifa" : `${money(person.rate_cents)}/h`}</td>
+            <td>
+              <div className="os-chip-badges">
+                {(person.order_codes ?? []).length ? person.order_codes.map((code) => <span key={code} className="plans-os-tag">{code}</span>) : <span className="muted">—</span>}
+              </div>
+            </td>
             <td><span className={person.active ? "badge done" : "badge"}>{person.active ? "Ativo" : "Inativo"}</span></td>
             <td><div className="actions">
-              <button aria-label={`Editar profissional ${person.name}`} onClick={() => setEditing(person)}>Editar</button>
+              <button aria-label={`Editar profissional ${person.name}`} onClick={() => startEditing(person)}>Editar</button>
               <button className={person.active ? "danger" : undefined} onClick={() => {
                 if (person.active && !window.confirm(`Inativar “${person.name}” e suspender o acesso da conta vinculada?`)) return;
                 void run(async () => {

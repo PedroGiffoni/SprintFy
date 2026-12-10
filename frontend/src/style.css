@@ -2765,3 +2765,25 @@ summary {
 .prio-menu button.active {
   background: hsl(var(--accent));
 }
+
+
+/* === Chips de O.S. no cadastro de profissionais === */
+.os-chip-picker { margin: 12px 0 14px; display: grid; gap: 8px; }
+.os-chip-label { font-size: 12px; font-weight: 700; color: hsl(var(--muted-foreground)); }
+.os-chip-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.os-chip {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid hsl(var(--border));
+  background: hsl(var(--card));
+  color: hsl(var(--foreground));
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.os-chip.active {
+  background: hsl(var(--primary));
+  border-color: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+}
+.os-chip-badges { display: flex; flex-wrap: wrap; gap: 4px; }

@@ -999,8 +999,8 @@ def suppliers(
 def professional_payload(row, rate_cents):
     return {
         "id": row.id, "name": row.name, "email": row.email, "function": row.function,
-        "seniority": row.seniority, "active": row.active, "user_id": row.user_id,
-        "rate_cents": rate_cents,
+        "seniority": row.seniority, "max_hours": row.max_hours, "order_codes": row.order_codes or [],
+        "active": row.active, "user_id": row.user_id, "rate_cents": rate_cents,
     }
 
 
