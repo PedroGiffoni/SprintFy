@@ -328,7 +328,7 @@ export function Reports({
           </div>
         </section>
       )}
-      <AgileReports key={activeBoardId} activeBoardId={activeBoardId} />
+      <AgileReports key={`${activeBoardId}:${selectedOrderId}`} activeBoardId={activeBoardId} orderId={selectedOrderId} />
       <PlanningReports />
       {onCompleteReport && (
         <section className="panel">
@@ -396,15 +396,13 @@ type AgileReportData = {
   definitions: Record<string, string>;
 };
 
-function AgileReports({ activeBoardId }: { activeBoardId: number }) {
+function AgileReports({ activeBoardId, orderId }: { activeBoardId: number; orderId?: string }) {
   const sprints = useQuery({
     ...sprintListQuery(activeBoardId),
     refetchOnMount: "always",
     refetchOnWindowFocus: true,
   });
   const [selection, setSelection] = useState("");
-  const [queryDraft, setQueryDraft] = useState("");
-  const [appliedQuery, setAppliedQuery] = useState("");
   const [cardFilter, setCardFilter] = useState<SprintCardGroup | "all">("all");
   const cardGroups: SprintCardGroup[] = cardFilter === "all"
     ? ["completed", "not_completed", "added_during_sprint"]
@@ -412,38 +410,30 @@ function AgileReports({ activeBoardId }: { activeBoardId: number }) {
   const [cycleStartStatus, setCycleStartStatus] = useState("production");
   const [cycleEndStatus, setCycleEndStatus] = useState("done");
   const available = sprints.data ?? [];
-  const defaultSprint = available.find((row) => row.state === "active")
-    ?? available.find((row) => row.state === "planned")
-    ?? available[0];
+  const defaultSprint = available[0];
   const selected = available.some((row) => String(row.id) === selection)
     ? selection
     : String(defaultSprint?.id ?? "");
   const boardColumns = useQuery({ queryKey: ["board-columns", "agile-report", activeBoardId], queryFn: () => api<{ key: string; title: string }[]>("/board/columns") });
   const report = useQuery({
-    queryKey: ["agile-report", activeBoardId, selected, appliedQuery, cycleStartStatus, cycleEndStatus],
+    queryKey: ["agile-report", activeBoardId, orderId ?? "", selected, cycleStartStatus, cycleEndStatus],
     enabled: Boolean(selected),
     queryFn: () => {
       const params = new URLSearchParams();
-      if (appliedQuery) params.set("jql", appliedQuery);
+      if (orderId) params.set("order_id", orderId);
       params.set("cycle_start_status", cycleStartStatus);
       params.set("cycle_end_status", cycleEndStatus);
       return api<AgileReportData>(`/reports/agile/${selected}?${params.toString()}`);
     },
   });
-  const colors: Record<string, string> = { backlog: "#8b95a7", todo: "#4c76c8", production: "#7654bd", review: "#d18432", done: "#3a8d69" };
+  const colors: Record<string, string> = { backlog: "#8b95a7", backlog_sprint: "#3b82f6", todo: "#4c76c8", production: "#7654bd", review: "#d18432", done: "#3a8d69" };
   const flowStatuses = report.data?.cumulative_flow[0]
     ? Object.keys(report.data.cumulative_flow[0]).filter((key) => key !== "date")
     : [];
   return <section className="panel agile-reports">
-    <div className="section-title"><div><span className="eyebrow">ANÁLISES ÁGEIS</span><h2>Relatórios da sprint</h2><p className="muted">Burndown, fluxo cumulativo, ciclo e velocidade por horas planejadas.</p></div>
+    <div className="section-title"><div><span className="eyebrow">ANÁLISES ÁGEIS</span><h2>Relatórios da sprint</h2><p className="muted">Burndown, fluxo cumulativo, ciclo e velocidade referentes ao plano da O.S. filtrada acima.</p></div>
       <Label title="Sprint analisada"><select value={selected} onChange={(event) => setSelection(event.target.value)}><option value="">Selecione uma sprint</option>{available.map((row) => <option key={row.id} value={row.id}>{row.name} ({row.starts} → {row.ends})</option>)}</select></Label>
     </div>
-    <form className="agile-report-filter" onSubmit={(event) => { event.preventDefault(); setAppliedQuery(queryDraft.trim()); }}>
-      <Label title="Filtro avançado (JQL compatível)"><input value={queryDraft} onChange={(event) => setQueryDraft(event.target.value)} placeholder={'Ex.: priority >= 2 AND status != done'} aria-describedby="agile-jql-help" /></Label>
-      <button type="submit">Aplicar filtro</button>
-      {appliedQuery && <button type="button" className="secondary" onClick={() => { setQueryDraft(""); setAppliedQuery(""); }}>Limpar</button>}
-      <small id="agile-jql-help" className="muted">O filtro afeta os cards da sprint e a velocidade histórica. Use a sintaxe de consulta avançada disponível no quadro.</small>
-    </form>
     {sprints.isPending ? <Empty>Carregando sprints…</Empty> : sprints.isError ? <p role="alert" className="rejection">{sprints.error.message}</p> : !selected ? <Empty>Cadastre uma sprint para gerar os relatórios.</Empty> : report.isPending ? <Empty>Carregando análise…</Empty> : report.isError ? <p role="alert" className="rejection">{report.error.message}</p> : report.data && <>
       <p className="muted">{report.data.sprint.starts} — {report.data.sprint.ends} · As séries usam o histórico registrado e respeitam as tarefas vinculadas à sprint.</p>
       <div className="agile-summary-grid"><article><small>Cards comprometidos</small><strong>{report.data.summary.committed_cards}</strong></article><article><small>Cards concluídos</small><strong>{report.data.summary.completed_cards}</strong></article><article><small>Conclusão</small><strong>{report.data.summary.completion_percent}%</strong></article><article><small>Horas planejadas concluídas</small><strong>{report.data.summary.completed_planned_hours}h / {report.data.summary.planned_hours}h</strong></article></div>
@@ -480,7 +470,7 @@ function AgileReports({ activeBoardId }: { activeBoardId: number }) {
         <article className="panel"><h3>Burndown de esforço e escopo</h3><p className="muted">{report.data.definitions.effort_burndown}</p>{report.data.effort_burndown.length ? <ResponsiveContainer width="100%" height={240}><LineChart data={report.data.effort_burndown}><XAxis dataKey="date" tick={{ fontSize: 10 }} minTickGap={24} /><YAxis /><Tooltip formatter={(value) => [`${value}h`, "Horas"]} /><Line type="monotone" dataKey="remaining_hours" name="Horas restantes" stroke="#2459bd" strokeWidth={3} dot={false} /><Line type="monotone" dataKey="scope_hours" name="Escopo estimado" stroke="#d18432" strokeWidth={2} dot={false} /></LineChart></ResponsiveContainer> : <Empty>Sem dias registrados nesta sprint.</Empty>}</article>
         <article className="panel"><h3>Burnup de cards</h3><p className="muted">{report.data.definitions.burnup}</p>{report.data.burnup.length ? <ResponsiveContainer width="100%" height={240}><LineChart data={report.data.burnup}><XAxis dataKey="date" tick={{ fontSize: 10 }} minTickGap={24} /><YAxis allowDecimals={false} /><Tooltip /><Line type="monotone" dataKey="completed" name="Concluídos" stroke="#367d68" strokeWidth={3} dot={false} /></LineChart></ResponsiveContainer> : <Empty>Sem dias registrados nesta sprint.</Empty>}</article>
         <article className="panel"><h3>Fluxo cumulativo</h3><p className="muted">Contagem diária por coluna, reconstruída das transições auditadas.</p>{report.data.cumulative_flow.length ? <ResponsiveContainer width="100%" height={240}><LineChart data={report.data.cumulative_flow}><XAxis dataKey="date" tick={{ fontSize: 10 }} minTickGap={24} /><YAxis allowDecimals={false} /><Tooltip />{flowStatuses.map((key, index) => <Line key={key} type="monotone" dataKey={key} name={stages[key] ?? key} stroke={colors[key] ?? dashboardColors[index % dashboardColors.length]} dot={false} />)}</LineChart></ResponsiveContainer> : <Empty>Sem histórico para mostrar.</Empty>}</article>
-        <article className="panel"><h3>Velocidade recente</h3><p className="muted">{report.data.definitions.velocity}</p>{report.data.velocity.length ? <ResponsiveContainer width="100%" height={230}><BarChart data={report.data.velocity}><XAxis dataKey="sprint" tick={{ fontSize: 10 }} /><YAxis /><Tooltip /><Bar dataKey="planned_hours" name="Planejado (h)" fill="#9aa5b5" /><Bar dataKey="completed_hours" name="Concluído (h)" fill="#367d68" /></BarChart></ResponsiveContainer> : <Empty>Encerre sprints para formar histórico de velocidade.</Empty>}</article>
+        <article className="panel"><h3>Velocidade recente</h3><p className="muted">{report.data.definitions.velocity}</p>{report.data.velocity.length ? <ResponsiveContainer width="100%" height={230}><BarChart data={report.data.velocity}><XAxis dataKey="sprint" tick={{ fontSize: 10 }} /><YAxis /><Tooltip /><Bar dataKey="planned_hours" name="Planejado (h)" fill="#9aa5b5" /><Bar dataKey="completed_hours" name="Concluído (h)" fill="#367d68" /></BarChart></ResponsiveContainer> : <Empty>Sem dados de velocidade nas sprints da O.S. selecionada.</Empty>}</article>
         <article className="panel"><h3>Tempo de ciclo</h3><p className="muted">{report.data.definitions.cycle_time}</p>{report.data.cycle_times.length ? <ul className="gadget-list">{report.data.cycle_times.map((item) => <li key={`${item.task_id}-${item.cycle_number}`}><span>{activityLabel(item.activity_number)}<small className="muted">Ciclo {item.cycle_number} · {item.started_on} → {item.completed_on}</small></span><strong>{item.days} dias</strong></li>)}</ul> : <Empty>Nenhum ciclo atende às etapas selecionadas.</Empty>}</article>
         <article className="panel"><div className="section-title"><div><h3>Control chart</h3><p className="muted">{report.data.definitions.control_chart}</p></div></div>
           <div className="form-grid"><Label title="Início do ciclo"><select value={cycleStartStatus} onChange={(event) => setCycleStartStatus(event.target.value)}>{(boardColumns.data ?? []).filter((column) => column.key !== cycleEndStatus).map((column) => <option key={column.key} value={column.key}>{column.title}</option>)}</select></Label><Label title="Fim do ciclo"><select value={cycleEndStatus} onChange={(event) => setCycleEndStatus(event.target.value)}>{(boardColumns.data ?? []).filter((column) => column.key !== cycleStartStatus).map((column) => <option key={column.key} value={column.key}>{column.title}</option>)}</select></Label></div>

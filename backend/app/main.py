@@ -4770,6 +4770,7 @@ def dashboard(
 def agile_sprint_report(
     sprint_id: int,
     jql: str = "",
+    order_id: int | None = None,
     cycle_start_status: str = Query(default="production", max_length=60),
     cycle_end_status: str = Query(default="done", max_length=60),
     user=Depends(current_user),
@@ -4784,6 +4785,33 @@ def agile_sprint_report(
         or cycle_start_status == cycle_end_status
     ):
         fail("Selecione duas etapas diferentes existentes no quadro.")
+
+    if user.role == "admin":
+        accessible_boards = list(db.scalars(select(Board).where(Board.active.is_(True))))
+    else:
+        accessible_boards = list(
+            db.scalars(
+                select(Board).where(
+                    Board.active.is_(True),
+                    Board.id.in_(select(BoardMember.board_id).where(BoardMember.user_id == user.id)),
+                )
+            )
+        )
+
+    order_code = None
+    if order_id is not None:
+        order_row = db.get(CatalogOrder, order_id)
+        if not order_row:
+            fail("O.S. não encontrada.", 404, "NOT_FOUND")
+        order_code = order_row.code
+        board_ids = [
+            b.id
+            for b in accessible_boards
+            if b.order_code and b.order_code.strip().lower() == order_code.strip().lower()
+        ]
+    else:
+        board_ids = [b.id for b in accessible_boards]
+
     from .agile_reporting import sprint_agile_report
 
     return sprint_agile_report(
@@ -4795,6 +4823,8 @@ def agile_sprint_report(
         allow_configuration_history=user.role == "admin",
         actor_user_id=user.id,
         actor_role=user.role,
+        board_ids=board_ids,
+        order_code=order_code,
     )
 
 
