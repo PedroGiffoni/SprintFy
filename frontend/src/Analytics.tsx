@@ -337,8 +337,8 @@ function MonthlyReportExports({ financial, run, query }: { financial: boolean; r
     ));
   };
   return <section className="panel">
-    <h2>Relatório mensal em HTML</h2>
-    <p>O relatório inclui cards concluídos do plano ativo, com dados completos e horas aprovadas na competência escolhida. A exportação respeita os filtros de O.S., produto, profissional e sprint.</p>
+    <h2>Relatório técnico e de atividades mensal em HTML</h2>
+    <p>Engloba todas as O.S. em um único relatório no modelo oficial, incluindo cards concluídos com horas registradas na competência escolhida.</p>
     <div className="form-grid">
       <Label title="Mês de referência"><input type="month" min="1900-01" max="2099-12" value={month} onChange={(event) => setMonth(event.target.value)} /></Label>
       {financial && <label><input type="checkbox" checked={includeFinancial} onChange={(event) => setIncludeFinancial(event.target.checked)} /> Incluir faturamento no relatório</label>}
