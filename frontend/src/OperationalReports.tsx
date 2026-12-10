@@ -29,7 +29,7 @@ import {
   YAxis,
 } from "recharts";
 import { api, download } from "./api";
-import { activityLabel, stages, money, formatTimestamp, type Field } from "./types";
+import { activityLabel, stages, approvals, money, formatTimestamp, type Field } from "./types";
 import { Label, Empty, type Run } from "./App";
 
 type Passage = {
