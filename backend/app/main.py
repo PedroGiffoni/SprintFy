@@ -452,12 +452,45 @@ def update_board(identity: int, data: BoardInput, user=Depends(current_user), db
     row.name, row.description = data.name, data.description
     if data.order_code is not None:
         row.order_code = data.order_code
+    if data.professional_ids is not None and row.order_code:
+        target_code = row.order_code.strip()
+        target_lower = target_code.lower()
+        wanted_prof_ids = set(data.professional_ids)
+        for sup in db.scalars(select(Supplier).where(Supplier.active.is_(True))):
+            current_codes = list(sup.order_codes or [])
+            has_code = any(c and c.strip().lower() == target_lower for c in current_codes)
+            if sup.id in wanted_prof_ids:
+                if not has_code:
+                    sup.order_codes = [*current_codes, target_code]
+                if sup.user_id and sup.user_id not in member_ids:
+                    member_ids.append(sup.user_id)
+            elif has_code:
+                sup.order_codes = [c for c in current_codes if not (c and c.strip().lower() == target_lower)]
+                if sup.user_id and sup.user_id in member_ids:
+                    member_ids = [uid for uid in member_ids if uid != sup.user_id]
+        validate_board_members(db, member_ids)
     db.query(BoardMember).filter(BoardMember.board_id == identity).delete(synchronize_session=False)
     for member_id in member_ids:
         db.add(BoardMember(board_id=identity, user_id=member_id, granted_by=user.id))
     audit(db, user, "board", identity, "updated", before=before, after={"name": row.name, "description": row.description, "members": member_ids})
     db.commit()
     return next(board for board in board_list_payload(db, user) if board["id"] == identity)
+
+
+@app.get(PREFIX + "/boards/eligible-professionals")
+def board_eligible_professionals(user=Depends(current_user), db=Depends(get_db)):
+    internal_manager(user)
+    rows = list(db.scalars(select(Supplier).where(Supplier.active.is_(True)).order_by(Supplier.name, Supplier.id)))
+    return [
+        {
+            "id": row.id,
+            "name": row.name,
+            "function": row.function,
+            "user_id": row.user_id,
+            "order_codes": row.order_codes or [],
+        }
+        for row in rows
+    ]
 
 
 @app.get(PREFIX + "/boards/eligible-members")
@@ -497,7 +530,37 @@ def remove_board_member(identity: int, member_user_id: int, user=Depends(current
     if not membership:
         fail("Acesso não encontrado neste plano.", 404, "NOT_FOUND")
     db.delete(membership)
+    if row.order_code:
+        code_lower = row.order_code.strip().lower()
+        sup = db.scalar(select(Supplier).where(Supplier.user_id == member_user_id))
+        if sup and sup.order_codes:
+            sup.order_codes = [c for c in sup.order_codes if not (c and c.strip().lower() == code_lower)]
     audit(db, user, "board", identity, "member_removed", removed_user_id=member_user_id)
+    db.commit()
+    return next(board for board in board_list_payload(db, user) if board["id"] == identity)
+
+
+@app.delete(PREFIX + "/boards/{identity}/professionals/{supplier_id}")
+def remove_board_professional(identity: int, supplier_id: int, user=Depends(current_user), db=Depends(get_db)):
+    internal_manager(user)
+    row = db.get(Board, identity)
+    if not row or not row.active:
+        fail("Quadro não encontrado.", 404, "NOT_FOUND")
+    if user.role == "manager":
+        is_member = db.scalar(select(BoardMember.board_id).where(BoardMember.board_id == identity, BoardMember.user_id == user.id))
+        if not is_member:
+            fail("Quadro não encontrado.", 404, "NOT_FOUND")
+    sup = db.get(Supplier, supplier_id)
+    if not sup:
+        fail("Profissional não encontrado.", 404, "NOT_FOUND")
+    if row.order_code and sup.order_codes:
+        code_lower = row.order_code.strip().lower()
+        sup.order_codes = [c for c in sup.order_codes if not (c and c.strip().lower() == code_lower)]
+    if sup.user_id:
+        membership = db.get(BoardMember, (identity, sup.user_id))
+        if membership:
+            db.delete(membership)
+    audit(db, user, "board", identity, "professional_removed", removed_supplier_id=supplier_id)
     db.commit()
     return next(board for board in board_list_payload(db, user) if board["id"] == identity)
 
@@ -1158,12 +1221,28 @@ def update_professional(identity: int, data: ProfessionalInput, user=Depends(cur
     for field, value in changes.items():
         setattr(row, field, value)
     cents = set_professional_rate(db, user, row, data.rate_cents)
+    new_order_codes = {code.strip().lower() for code in (row.order_codes or []) if code and code.strip()}
     codes_to_grant = (
         list(row.order_codes or [])
         if previous_user_id is None and row.user_id is not None
         else [code for code in (row.order_codes or []) if code and code.strip().lower() not in previous_order_codes]
     )
     granted_boards = grant_professional_order_boards(db, user, row.user_id, codes_to_grant)
+    removed_codes = previous_order_codes - new_order_codes
+    if row.user_id and removed_codes:
+        boards_to_revoke = list(
+            db.scalars(
+                select(Board).where(
+                    Board.active.is_(True),
+                    Board.order_code.is_not(None),
+                    func.lower(Board.order_code).in_(removed_codes),
+                )
+            )
+        )
+        for board in boards_to_revoke:
+            membership = db.get(BoardMember, (board.id, row.user_id))
+            if membership:
+                db.delete(membership)
     audit(db, user, "supplier", row.id, "professional_updated", previous_active=previous_active, active=row.active, granted_board_ids=granted_boards)
     db.commit()
     return professional_payload(row, cents)

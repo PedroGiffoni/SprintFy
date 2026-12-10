@@ -643,8 +643,17 @@ export function Administration({ run, adminId, activeBoardId }: { run: Run; admi
   );
 }
 
-type ManagedBoard = { id: number; name: string; description: string; order_code?: string | null; active: boolean; members: { id: number; username: string; role: string; active: boolean }[] };
+type ManagedBoard = {
+  id: number;
+  name: string;
+  description: string;
+  order_code?: string | null;
+  active: boolean;
+  members: { id: number; username: string; role: string; active: boolean; professional_name?: string | null }[];
+  order_professionals?: { id: number; name: string; function: string; user_id: number | null }[];
+};
 type EligibleBoardMember = { id: number; username: string; role: string; active: boolean; professional_name?: string | null };
+type EligibleBoardProfessional = { id: number; name: string; function: string; user_id: number | null; order_codes: string[] };
 const roleLabels: Record<string, string> = {
   admin: "Administrador", manager: "Gestor", internal: "Usuário interno", supplier: "Profissional",
 };
@@ -918,16 +927,25 @@ export function BoardAdministration({
     queryKey: ["board-eligible-members"],
     queryFn: () => api<EligibleBoardMember[]>("/boards/eligible-members"),
   });
+  const profsQuery = useQuery({
+    queryKey: ["board-eligible-professionals"],
+    queryFn: () => api<EligibleBoardProfessional[]>("/boards/eligible-professionals"),
+  });
   const eligibleUsers = membersQuery.data ?? [];
+  const eligibleProfs = profsQuery.data ?? [];
   const memberNameById = new Map(
     eligibleUsers.map((item) => [item.id, item.professional_name ? `${item.professional_name} (${item.username})` : item.username]),
   );
   const [editing, setEditing] = useState<ManagedBoard | null>(null);
   const [creating, setCreating] = useState(false);
   const [selected, setSelected] = useState<number[]>([]);
-  const startCreate = () => { setEditing(null); setSelected([]); setCreating(true); };
+  const [selectedProfs, setSelectedProfs] = useState<number[]>([]);
+  const startCreate = () => { setEditing(null); setSelected([]); setSelectedProfs([]); setCreating(true); };
   const startEdit = (board: ManagedBoard) => {
-    setEditing(board); setSelected(board.members.filter((member) => eligibleUsers.some((user) => user.id === member.id)).map((member) => member.id)); setCreating(false);
+    setEditing(board);
+    setSelected(board.members.filter((member) => eligibleUsers.some((user) => user.id === member.id)).map((member) => member.id));
+    setSelectedProfs((board.order_professionals ?? []).map((prof) => prof.id));
+    setCreating(false);
   };
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -938,17 +956,30 @@ export function BoardAdministration({
         description: String(values.get("description") ?? "").trim(),
         order_code: editing?.order_code ?? null,
         user_ids: selected,
+        ...(editing?.order_code ? { professional_ids: selectedProfs } : {}),
       });
-      setEditing(null); setCreating(false); setSelected([]);
+      setEditing(null); setCreating(false); setSelected([]); setSelectedProfs([]);
     });
   };
-  const removeMemberAccess = (board: ManagedBoard, member: { id: number; username: string }) => {
-    const label = memberNameById.get(member.id) ?? member.username;
+  const removeMemberAccess = (board: ManagedBoard, member: { id: number; username: string; professional_name?: string | null }) => {
+    const label = member.professional_name ?? memberNameById.get(member.id) ?? member.username;
     if (!window.confirm(`Remover o acesso de ${label} ao plano “${board.name}”? O cadastro do profissional será mantido.`)) return;
     void run(async () => {
       await api(`/boards/${board.id}/members/${member.id}`, "DELETE");
       if (editing?.id === board.id) {
         setSelected((current) => current.filter((id) => id !== member.id));
+      }
+    });
+  };
+  const removeProfessionalAccess = (board: ManagedBoard, prof: { id: number; name: string; user_id: number | null }) => {
+    if (!window.confirm(`Remover o acesso de ${prof.name} ao plano “${board.name}”? O cadastro do profissional será mantido.`)) return;
+    void run(async () => {
+      await api(`/boards/${board.id}/professionals/${prof.id}`, "DELETE");
+      if (editing?.id === board.id) {
+        setSelectedProfs((current) => current.filter((id) => id !== prof.id));
+        if (prof.user_id) {
+          setSelected((current) => current.filter((id) => id !== prof.user_id));
+        }
       }
     });
   };
@@ -964,13 +995,14 @@ export function BoardAdministration({
       if (editing?.id === board.id) {
         setEditing(null);
         setSelected([]);
+        setSelectedProfs([]);
       }
     });
   };
   const open = creating || editing !== null;
   return <section className="panel board-administration">
     <div className="section-title">
-      <div><span className="eyebrow">CONFIGURAÇÃO DO ESPAÇO</span><h2>Planos e acessos</h2><p className="muted">Profissionais vinculados a uma O.S. recebem acesso imediato ao plano correspondente. Administradores e gestores podem remover acessos de um plano sem excluir o profissional.</p></div>
+      <div><span className="eyebrow">CONFIGURAÇÃO DO ESPAÇO</span><h2>Planos e acessos</h2><p className="muted">Profissionais vinculados a uma O.S. recebem acesso imediato ao plano correspondente. Administradores e gestores podem adicionar ou remover acessos sem excluir o profissional.</p></div>
       {!open && <button className="primary" onClick={startCreate}>+ Criar quadro</button>}
     </div>
     {open && <form className="inline-form" onSubmit={submit}>
@@ -979,28 +1011,47 @@ export function BoardAdministration({
         <Label title="Nome do quadro"><input name="name" minLength={2} maxLength={120} defaultValue={editing?.name} required placeholder="Ex.: Demandas internas" /></Label>
         <Label title="Descrição"><input name="description" maxLength={1000} defaultValue={editing?.description} placeholder="Finalidade ou equipe responsável" /></Label>
       </div>
-      <fieldset className="board-member-picker"><legend>Pessoas autorizadas</legend>
-        <p className="muted">Desmarque qualquer pessoa para remover apenas o acesso a este plano, mantendo o cadastro do profissional intacto.</p>
+      <fieldset className="board-member-picker"><legend>Usuários e contas autorizadas</legend>
+        <p className="muted">Marque para adicionar ou desmarque para remover o acesso a este plano.</p>
         <div className="board-member-list">{eligibleUsers.map((member) => <label key={member.id}>
           <input type="checkbox" checked={selected.includes(member.id)} disabled={currentUserRole === "manager" && member.id === currentUserId} onChange={(event) => setSelected((current) => event.target.checked ? [...current, member.id] : current.filter((id) => id !== member.id))} />
           <span><strong>{member.professional_name ? `${member.professional_name} (${member.username})` : member.username}</strong><small>{({ admin: "Administrador · acesso global", manager: "Gestor", internal: "Usuário interno", supplier: "Profissional · somente cards atribuídos" } as Record<string, string>)[member.role] ?? member.role}</small></span>
         </label>)}</div>
       </fieldset>
-      <div className="actions"><button className="primary" disabled={!membersQuery.data}>{editing ? "Salvar quadro e acessos" : "Criar quadro"}</button><button type="button" onClick={() => { setEditing(null); setCreating(false); setSelected([]); }}>Cancelar</button></div>
+      {editing?.order_code && eligibleProfs.length > 0 && (
+        <fieldset className="board-member-picker"><legend>Profissionais vinculados à {editing.order_code}</legend>
+          <p className="muted">Marque para incluir ou desmarque para remover o profissional deste plano (sem excluir o cadastro do profissional).</p>
+          <div className="board-member-list">{eligibleProfs.map((prof) => <label key={prof.id}>
+            <input type="checkbox" checked={selectedProfs.includes(prof.id)} onChange={(event) => {
+              const checked = event.target.checked;
+              setSelectedProfs((current) => checked ? [...current, prof.id] : current.filter((id) => id !== prof.id));
+              if (prof.user_id) {
+                setSelected((current) => checked ? (current.includes(prof.user_id!) ? current : [...current, prof.user_id!]) : current.filter((id) => id !== prof.user_id));
+              }
+            }} />
+            <span><strong>{prof.name}</strong><small>{prof.function}</small></span>
+          </label>)}</div>
+        </fieldset>
+      )}
+      <div className="actions"><button className="primary" disabled={!membersQuery.data}>{editing ? "Salvar quadro e acessos" : "Criar quadro"}</button><button type="button" onClick={() => { setEditing(null); setCreating(false); setSelected([]); setSelectedProfs([]); }}>Cancelar</button></div>
     </form>}
-    {boards.isPending ? <Empty>Carregando quadros…</Empty> : boards.isError ? <Empty>Não foi possível carregar os quadros.</Empty> : <div className="board-admin-list">{(boards.data ?? []).map((board) => <article className="board-admin-card" key={board.id}>
+    {boards.isPending ? <Empty>Carregando quadros…</Empty> : boards.isError ? <Empty>Não foi possível carregar os quadros.</Empty> : <div className="board-admin-list">{(boards.data ?? []).map((board) => {
+      const memberIdsSet = new Set(board.members.map((m) => m.id));
+      const extraProfs = (board.order_professionals ?? []).filter((p) => !p.user_id || !memberIdsSet.has(p.user_id));
+      const totalPeople = board.members.length + extraProfs.length;
+      return <article className="board-admin-card" key={board.id}>
       <div>
         <span className="badge">{board.order_code ? board.order_code : board.id === 1 ? "Principal" : "Quadro"}</span>
         <h3>{board.name}</h3>
         <p>{board.description || "Sem descrição."}</p>
-        <small>{board.members.length} pessoa(s) com acesso direto</small>
-        {board.members.length > 0 && (
+        <small>{totalPeople} pessoa(s) com acesso direto</small>
+        {totalPeople > 0 && (
           <div className="os-chip-picker" style={{ marginTop: "0.5rem" }}>
             {board.members.map((member) => {
               const cannotRemoveSelf = currentUserRole === "manager" && member.id === currentUserId;
-              const label = memberNameById.get(member.id) ?? member.username;
+              const label = member.professional_name ?? memberNameById.get(member.id) ?? member.username;
               return (
-                <span key={member.id} className="os-chip active" style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
+                <span key={`u-${member.id}`} className="os-chip active" style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
                   <span>{label}</span>
                   {!cannotRemoveSelf && (
                     <button
@@ -1016,6 +1067,20 @@ export function BoardAdministration({
                 </span>
               );
             })}
+            {extraProfs.map((prof) => (
+              <span key={`p-${prof.id}`} className="os-chip active" style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
+                <span>{prof.name}</span>
+                <button
+                  type="button"
+                  aria-label={`Remover acesso de ${prof.name} ao plano ${board.name}`}
+                  title="Remover acesso a este plano (mantém o profissional cadastrado)"
+                  onClick={() => removeProfessionalAccess(board, prof)}
+                  style={{ background: "transparent", border: 0, color: "inherit", cursor: "pointer", padding: 0, fontWeight: 700, lineHeight: 1 }}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
           </div>
         )}
       </div>
@@ -1023,7 +1088,8 @@ export function BoardAdministration({
         <button disabled={!membersQuery.data} onClick={() => startEdit(board)}>Gerenciar acessos</button>
         {board.id !== 1 && <button className="danger" aria-label={`Excluir quadro ${board.name}`} onClick={() => removeBoard(board)}>Excluir quadro</button>}
       </div>
-    </article>)}</div>}
+    </article>;
+    })}</div>}
     {(boards.data?.length ?? 0) === 0 && <Empty>Nenhum quadro disponível.</Empty>}
   </section>;
 }

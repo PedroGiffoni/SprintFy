@@ -108,10 +108,20 @@ def list_visible_boards(db, user):
 
 def board_list_payload(db, user):
     visible = list_visible_boards(db, user)
+    is_manager = user.role in {"admin", "manager"}
+    active_suppliers = list(db.scalars(select(Supplier).where(Supplier.active.is_(True)).order_by(Supplier.name, Supplier.id)))
+    supplier_name_by_user = {s.user_id: s.name for s in active_suppliers if s.user_id is not None}
     members = {}
+    order_profs = {}
     for row in visible:
         members[row.id] = [
-            {"id": member.id, "username": member.username, "role": member.role, "active": member.active}
+            {
+                "id": member.id,
+                "username": member.username,
+                "role": member.role,
+                "active": member.active,
+                "professional_name": supplier_name_by_user.get(member.id),
+            }
             for member in db.scalars(
                 select(User)
                 .join(BoardMember, BoardMember.user_id == User.id)
@@ -119,6 +129,20 @@ def board_list_payload(db, user):
                 .order_by(User.username)
             )
         ]
+        if is_manager and row.order_code:
+            code_lower = row.order_code.strip().lower()
+            order_profs[row.id] = [
+                {
+                    "id": sup.id,
+                    "name": sup.name,
+                    "function": sup.function,
+                    "user_id": sup.user_id,
+                }
+                for sup in active_suppliers
+                if any(c and c.strip().lower() == code_lower for c in (sup.order_codes or []))
+            ]
+        else:
+            order_profs[row.id] = []
     return [
         {
             "id": row.id,
@@ -127,7 +151,8 @@ def board_list_payload(db, user):
             "order_code": row.order_code,
             "created_at": row.created_at,
             "active": row.active,
-            "members": members.get(row.id, []) if user.role in {"admin", "manager"} else [],
+            "members": members.get(row.id, []) if is_manager else [],
+            "order_professionals": order_profs.get(row.id, []) if is_manager else [],
             "member_count": len(members.get(row.id, [])),
             "privacy": "shared" if len(members.get(row.id, [])) > 0 else "personal",
             "is_default": row.id == 1,

@@ -19,6 +19,7 @@ class BoardInput(Input):
     description: str = Field(default="", max_length=1000)
     order_code: str | None = Field(default=None, max_length=80)
     user_ids: list[StrictInt] = Field(default_factory=list, max_length=500)
+    professional_ids: list[StrictInt] | None = Field(default=None, max_length=500)
     @model_validator(mode="after")
     def valid_members(self):
         if any(identity <= 0 for identity in self.user_ids) or len(set(self.user_ids)) != len(self.user_ids):

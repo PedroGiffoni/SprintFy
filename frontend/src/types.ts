@@ -124,7 +124,8 @@ export interface PlanBoard {
   order_code?: string | null;
   created_at?: string;
   active: boolean;
-  members: { id: number; username: string; role: string; active: boolean }[];
+  members: { id: number; username: string; role: string; active: boolean; professional_name?: string | null }[];
+  order_professionals?: { id: number; name: string; function: string; user_id: number | null }[];
   member_count?: number;
   privacy?: "shared" | "personal";
   is_default?: boolean;

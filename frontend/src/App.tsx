@@ -228,7 +228,7 @@ export default function App() {
   const [dashboardScope, setDashboardScope] = useState<string>("all");
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const isRegistryPage = /^\/(os|projetos|profissionais(?:\/tarifas)?|catalogo-de-servicos|planos|sprints)\/?$/i.test(pathname);
+  const isRegistryPage = /^\/(os|projetos|profissionais(?:\/tarifas)?|catalogo-de-servicos|planos|sprints|quadros)\/?$/i.test(pathname);
   const isPlanWorkspace = /^\/(planos\/|kanban)/i.test(pathname);
   const isReportsPage = /^\/relatorios\/?$/i.test(pathname);
   const isDashboardPage = pathname === "/";
