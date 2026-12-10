@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { X } from "lucide-react";
 import { formatTimestamp } from "./types";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -743,100 +744,130 @@ export function Professionals({ run }: { run: Run }) {
       </div>
       <button className="primary" onClick={() => startEditing("new")}>Novo profissional</button>
     </div>
-    {editing && <form key={current?.id ?? "new"} className="inline-form" onSubmit={submit}>
-      <h3>{current ? "Editar profissional" : "Cadastrar profissional"}</h3>
-      <div className="form-grid">
-        <Label title="Nome"><input name="name" defaultValue={current?.name} maxLength={160} required /></Label>
-        <Label title="E-mail"><input name="email" type="email" defaultValue={current?.email ?? ""} maxLength={254} required /></Label>
-        <Label title="Cargo">
-          <input
-            name="function"
-            list="arp-cargos"
-            value={roleValue}
-            onChange={(event) => {
-              setRoleValue(event.target.value);
-              applyArpRate(event.target.value, seniorityValue);
-            }}
-            maxLength={160}
-            required
-          />
-          <datalist id="arp-cargos">
-            {Object.keys(ARP_RATES).map((cargo) => <option key={cargo} value={cargo} />)}
-          </datalist>
-        </Label>
-        <Label title="Senioridade">
-          <input
-            name="seniority"
-            list="arp-senioridades"
-            value={seniorityValue}
-            onChange={(event) => {
-              setSeniorityValue(event.target.value);
-              applyArpRate(roleValue, event.target.value);
-            }}
-            maxLength={80}
-            required
-          />
-          <datalist id="arp-senioridades">
-            {["Júnior", "Pleno", "Sênior", "Especialista"].map((level) => <option key={level} value={level} />)}
-          </datalist>
-        </Label>
-        <Label title="Máximo de horas (h/mês)">
-          <input
-            name="max_hours"
-            type="number"
-            min="1"
-            max="744"
-            step="1"
-            placeholder="Ex.: 160"
-            value={maxHoursValue}
-            onChange={(event) => setMaxHoursValue(event.target.value)}
-          />
-        </Label>
-        <Label title="Valor por hora (R$)">
-          <input
-            name="rate"
-            type="number"
-            min="0.01"
-            max="1000000"
-            step="0.01"
-            required
-            value={rateValue}
-            onChange={(event) => setRateValue(event.target.value)}
-          />
-        </Label>
-        <Label title="Status"><select name="active" defaultValue={String(current?.active ?? true)}>
-          <option value="true">Ativo</option><option value="false">Inativo</option>
-        </select></Label>
-        {!current?.user_id && <Label title="Conta de profissional (opcional)"><select name="user_id">
-          <option value="">Sem conta vinculada</option>
-          {availableAccounts.map((user) => <option key={user.id} value={user.id}>{user.username}</option>)}
-        </select></Label>}
+    {editing && (
+      <div
+        className="planner-modal-backdrop"
+        onClick={(event) => {
+          if (event.target === event.currentTarget) setEditing(null);
+        }}
+      >
+        <section
+          className="planner-modal"
+          style={{ width: "min(780px, 100%)" }}
+          role="dialog"
+          aria-modal="true"
+          aria-label={current ? "Editar profissional" : "Cadastrar profissional"}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") setEditing(null);
+          }}
+        >
+          <div className="planner-modal-topbar">
+            <div className="planner-modal-topbar-left">
+              <span className="eyebrow">PROFISSIONAIS</span>
+              <strong>{current ? `Editar profissional · ${current.name}` : "Cadastrar profissional"}</strong>
+            </div>
+            <button type="button" aria-label="Fechar" onClick={() => setEditing(null)}>
+              <X size={18} aria-hidden="true" /> Fechar
+            </button>
+          </div>
+          <div style={{ padding: "22px 24px", overflowY: "auto" }}>
+            <form key={current?.id ?? "new"} className="card-editor" onSubmit={submit}>
+              <div className="form-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
+                <Label title="Nome"><input name="name" defaultValue={current?.name} maxLength={160} required autoFocus /></Label>
+                <Label title="E-mail"><input name="email" type="email" defaultValue={current?.email ?? ""} maxLength={254} required /></Label>
+                <Label title="Cargo">
+                  <input
+                    name="function"
+                    list="arp-cargos"
+                    value={roleValue}
+                    onChange={(event) => {
+                      setRoleValue(event.target.value);
+                      applyArpRate(event.target.value, seniorityValue);
+                    }}
+                    maxLength={160}
+                    required
+                  />
+                  <datalist id="arp-cargos">
+                    {Object.keys(ARP_RATES).map((cargo) => <option key={cargo} value={cargo} />)}
+                  </datalist>
+                </Label>
+                <Label title="Senioridade">
+                  <input
+                    name="seniority"
+                    list="arp-senioridades"
+                    value={seniorityValue}
+                    onChange={(event) => {
+                      setSeniorityValue(event.target.value);
+                      applyArpRate(roleValue, event.target.value);
+                    }}
+                    maxLength={80}
+                    required
+                  />
+                  <datalist id="arp-senioridades">
+                    {["Júnior", "Pleno", "Sênior", "Especialista"].map((level) => <option key={level} value={level} />)}
+                  </datalist>
+                </Label>
+                <Label title="Máximo de horas (h/mês)">
+                  <input
+                    name="max_hours"
+                    type="number"
+                    min="1"
+                    max="744"
+                    step="1"
+                    placeholder="Ex.: 160"
+                    value={maxHoursValue}
+                    onChange={(event) => setMaxHoursValue(event.target.value)}
+                  />
+                </Label>
+                <Label title="Valor por hora (R$)">
+                  <input
+                    name="rate"
+                    type="number"
+                    min="0.01"
+                    max="1000000"
+                    step="0.01"
+                    required
+                    value={rateValue}
+                    onChange={(event) => setRateValue(event.target.value)}
+                  />
+                </Label>
+                <Label title="Status"><select name="active" defaultValue={String(current?.active ?? true)}>
+                  <option value="true">Ativo</option><option value="false">Inativo</option>
+                </select></Label>
+                {!current?.user_id && <Label title="Conta de profissional (opcional)"><select name="user_id">
+                  <option value="">Sem conta vinculada</option>
+                  {availableAccounts.map((user) => <option key={user.id} value={user.id}>{user.username}</option>)}
+                </select></Label>}
+              </div>
+              <div className="os-chip-picker">
+                <span className="os-chip-label">O.S. em que atua (selecione uma ou mais)</span>
+                <div className="os-chip-list">
+                  {orders.map((order) => {
+                    const active = selectedOrders.includes(order.code);
+                    return (
+                      <button
+                        key={order.id}
+                        type="button"
+                        className={"os-chip" + (active ? " active" : "")}
+                        aria-pressed={active}
+                        title={`${order.code} · ${order.name}`}
+                        onClick={() => toggleOrder(order.code)}
+                      >
+                        {order.code} · {order.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="actions" style={{ justifyContent: "flex-end", marginTop: "8px" }}>
+                <button type="button" onClick={() => setEditing(null)}>Cancelar</button>
+                <button className="primary">Salvar profissional</button>
+              </div>
+            </form>
+          </div>
+        </section>
       </div>
-      <div className="os-chip-picker">
-        <span className="os-chip-label">O.S. em que atua (selecione uma ou mais)</span>
-        <div className="os-chip-list">
-          {orders.map((order) => {
-            const active = selectedOrders.includes(order.code);
-            return (
-              <button
-                key={order.id}
-                type="button"
-                className={"os-chip" + (active ? " active" : "")}
-                aria-pressed={active}
-                title={`${order.code} · ${order.name}`}
-                onClick={() => toggleOrder(order.code)}
-              >
-                {order.code} · {order.name}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-      <div className="actions">
-        <button className="primary">Salvar profissional</button>
-        <button type="button" onClick={() => setEditing(null)}>Cancelar</button>
-      </div>
-    </form>}
+    )}
     {catalogue.isPending ? <Empty>Carregando profissionais…</Empty> : catalogue.isError ? <Empty>{catalogue.error.message}</Empty> :
       catalogue.data.length === 0 ? <Empty>Nenhum profissional cadastrado.</Empty> :
       <div className="table-wrap">
