@@ -1683,84 +1683,103 @@ export function Board({
         </>
       )}
       {pendingSprintMove && (
-        <div className="dialog-backdrop" role="dialog" aria-modal="true" aria-label="Vincular Sprint">
-          <div className="dialog">
-            <div className="section-title">
-              <h3>Vincular Sprint obrigatória</h3>
-              <button type="button" className="icon-button" aria-label="Fechar" onClick={() => setPendingSprintMove(null)}>
-                <X size={18} />
+        <div
+          className="planner-modal-backdrop"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setPendingSprintMove(null);
+          }}
+        >
+          <section
+            className="planner-modal"
+            style={{ width: "min(520px, 100%)" }}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Vincular Sprint"
+            onKeyDown={(event) => {
+              if (event.key === "Escape") setPendingSprintMove(null);
+            }}
+          >
+            <div className="planner-modal-topbar">
+              <div className="planner-modal-topbar-left">
+                <span className="eyebrow">VÍNCULO DE SPRINT</span>
+                <strong>Vincular Sprint obrigatória</strong>
+              </div>
+              <button type="button" aria-label="Fechar" onClick={() => setPendingSprintMove(null)}>
+                <X size={18} aria-hidden="true" /> Fechar
               </button>
             </div>
-            <p className="muted">
-              Para mover <strong>{pendingSprintMove.task.title}</strong> para{" "}
-              <strong>{columns.find((col) => col.key === pendingSprintMove.status)?.title ?? pendingSprintMove.status}</strong>, selecione uma ou mais sprints:
-            </p>
-            {eligibleSprints.length > 0 ? (
-              <>
-                <Label title="Sprints">
-                  <div className="os-chip-picker">
-                    {eligibleSprints.map((sprint) => {
-                      const active = modalSprintIds.includes(sprint.id);
-                      return (
-                        <button
-                          key={sprint.id}
-                          type="button"
-                          className={`os-chip${active ? " active" : ""}`}
-                          aria-pressed={active}
-                          onClick={() =>
-                            setModalSprintIds((prev) =>
-                              prev.includes(sprint.id) ? prev.filter((id) => id !== sprint.id) : [...prev, sprint.id],
-                            )
-                          }
-                          title={`${sprint.name} (${sprint.starts} a ${sprint.ends})`}
-                        >
-                          {sprint.name}
-                        </button>
-                      );
-                    })}
+            <div style={{ padding: "20px 24px", overflowY: "auto" }}>
+              <p className="muted" style={{ marginTop: 0 }}>
+                Para mover <strong>{pendingSprintMove.task.title}</strong> para{" "}
+                <strong>{columns.find((col) => col.key === pendingSprintMove.status)?.title ?? pendingSprintMove.status}</strong>, selecione uma ou mais sprints:
+              </p>
+              {eligibleSprints.length > 0 ? (
+                <>
+                  <Label title="Sprints">
+                    <div className="os-chip-picker">
+                      {eligibleSprints.map((sprint) => {
+                        const active = modalSprintIds.includes(sprint.id);
+                        return (
+                          <button
+                            key={sprint.id}
+                            type="button"
+                            className={`os-chip${active ? " active" : ""}`}
+                            aria-pressed={active}
+                            onClick={() =>
+                              setModalSprintIds((prev) =>
+                                prev.includes(sprint.id) ? prev.filter((id) => id !== sprint.id) : [...prev, sprint.id],
+                              )
+                            }
+                            title={`${sprint.name} (${sprint.starts} a ${sprint.ends})`}
+                          >
+                            {sprint.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </Label>
+                  <div className="actions" style={{ justifyContent: "flex-end", marginTop: "16px" }}>
+                    <button type="button" onClick={() => setPendingSprintMove(null)}>
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      className="primary"
+                      disabled={modalSprintIds.length === 0}
+                      onClick={() => {
+                        const moveReq = pendingSprintMove;
+                        const chosenIds = [...modalSprintIds];
+                        setPendingSprintMove(null);
+                        void run(() =>
+                          api(`/tasks/${moveReq.task.id}/move`, "POST", {
+                            version: moveReq.task.version,
+                            status: moveReq.status,
+                            priority: moveReq.task.priority,
+                            sprint_ids: chosenIds,
+                            sprint_id: chosenIds[chosenIds.length - 1],
+                          }),
+                        );
+                      }}
+                    >
+                      Vincular e mover
+                    </button>
                   </div>
-                </Label>
-                <div className="actions">
-                  <button
-                    type="button"
-                    className="primary"
-                    disabled={modalSprintIds.length === 0}
-                    onClick={() => {
-                      const moveReq = pendingSprintMove;
-                      const chosenIds = [...modalSprintIds];
-                      setPendingSprintMove(null);
-                      void run(() =>
-                        api(`/tasks/${moveReq.task.id}/move`, "POST", {
-                          version: moveReq.task.version,
-                          status: moveReq.status,
-                          priority: moveReq.task.priority,
-                          sprint_ids: chosenIds,
-                          sprint_id: chosenIds[chosenIds.length - 1],
-                        }),
-                      );
-                    }}
-                  >
-                    Vincular e mover
-                  </button>
-                  <button type="button" onClick={() => setPendingSprintMove(null)}>
-                    Cancelar
-                  </button>
-                </div>
-              </>
-            ) : (
-              <>
-                <p>Nenhuma sprint cadastrada encontrada.</p>
-                <div className="actions">
-                  <Link className="primary" to="/sprints" onClick={() => setPendingSprintMove(null)}>
-                    Ir para Configuração de Sprints
-                  </Link>
-                  <button type="button" onClick={() => setPendingSprintMove(null)}>
-                    Fechar
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
+                </>
+              ) : (
+                <>
+                  <p>Nenhuma sprint cadastrada encontrada.</p>
+                  <div className="actions" style={{ justifyContent: "flex-end", marginTop: "16px" }}>
+                    <button type="button" onClick={() => setPendingSprintMove(null)}>
+                      Fechar
+                    </button>
+                    <Link className="primary" to="/sprints" onClick={() => setPendingSprintMove(null)}>
+                      Ir para Configuração de Sprints
+                    </Link>
+                  </div>
+                </>
+              )}
+            </div>
+          </section>
         </div>
       )}
     </>

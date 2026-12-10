@@ -718,7 +718,7 @@ def move_task(db, user, task, data):
             base_status = task.board_origin_status
             if not base_status or base_status not in STATUSES:
                 fail("Etapa original da atividade adicional não foi encontrada.", 409)
-            allowed_destinations = {base_status}
+            allowed_destinations = {base_status, "backlog", "backlog_sprint"}
             if base_status != "done" and STATUSES.index(base_status) < len(STATUSES) - 1:
                 allowed_destinations.add(STATUSES[STATUSES.index(base_status) + 1])
             if configured and configured.enabled:
