@@ -6,7 +6,7 @@ from sqlalchemy import select
 from pydantic import Field
 from .db import get_db
 from .automation import run_automations
-from .models import Attachment, Comment, User
+from .models import Attachment, Comment, Supplier, User
 from .schemas import Input
 from .security import current_user, allowed
 from .services import get_task, fail, audit
@@ -70,16 +70,40 @@ def directory(user=Depends(current_user), db=Depends(get_db)):
 @router.get("/tasks/{identity}/comments")
 def comments(identity: int, user=Depends(current_user), db=Depends(get_db)):
     get_task(db, user, identity)
+    rows = list(
+        db.scalars(
+            select(Comment).where(Comment.task_id == identity).order_by(Comment.id)
+        )
+    )
+    author_ids = {row.author_id for row in rows}
+    users_by_id = (
+        {u.id: u for u in db.scalars(select(User).where(User.id.in_(author_ids)))}
+        if author_ids
+        else {}
+    )
+    suppliers_by_user = (
+        {
+            s.user_id: s.name
+            for s in db.scalars(select(Supplier).where(Supplier.user_id.in_(author_ids)))
+            if s.user_id is not None
+        }
+        if author_ids
+        else {}
+    )
     return [
         {
             "id": row.id,
             "body": row.body,
             "author_id": row.author_id,
+            "author_name": (
+                suppliers_by_user.get(row.author_id)
+                or (users_by_id[row.author_id].display_name if row.author_id in users_by_id and users_by_id[row.author_id].display_name else None)
+                or (users_by_id[row.author_id].username if row.author_id in users_by_id else f"Usuário #{row.author_id}")
+            ),
+            "author_role": users_by_id[row.author_id].role if row.author_id in users_by_id else "",
             "created_at": row.created_at,
         }
-        for row in db.scalars(
-            select(Comment).where(Comment.task_id == identity).order_by(Comment.id)
-        )
+        for row in rows
     ]
 
 
@@ -87,8 +111,6 @@ def comments(identity: int, user=Depends(current_user), db=Depends(get_db)):
 def add_comment(identity: int, data: CommentInput, user=Depends(current_user), db=Depends(get_db)):
     task = get_task(db, user, identity, True)
     can_write(user)
-    if task.status == "done":
-        fail("Reabra a atividade antes de adicionar comentário.", 409)
     row = Comment(task_id=identity, body=data.body, author_id=user.id)
     db.add(row)
     db.flush()

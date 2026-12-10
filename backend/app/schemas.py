@@ -157,9 +157,21 @@ class TaskInput(Input):
         return self
 
 
+class ChecklistItem(Input):
+    id: str = Field(min_length=1, max_length=64)
+    text: str = Field(min_length=1, max_length=300)
+    done: bool = False
+
+
+class ChecklistUpdate(Input):
+    checklist: list[ChecklistItem] = Field(default_factory=list, max_length=50)
+
+
 class TaskCreate(TaskInput):
     sprint_id: StrictInt | None = Field(default=None, gt=0)
     sprint_ids: list[StrictInt] = Field(default_factory=list, max_length=20)
+    checklist: list[ChecklistItem] = Field(default_factory=list, max_length=50)
+    status: str | None = Field(default=None, max_length=60)
     estimate_policy: Literal["absent", "optional", "required"] = "absent"
 
 
@@ -167,6 +179,7 @@ class TaskEdit(TaskInput):
     version: StrictInt = Field(gt=0)
     sprint_id: StrictInt | None = Field(default=None, gt=0)
     sprint_ids: list[StrictInt] | None = Field(default=None, max_length=20)
+    checklist: list[ChecklistItem] | None = Field(default=None, max_length=50)
 
 
 class Move(Version):

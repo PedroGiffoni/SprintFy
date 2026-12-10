@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { HistoryTimeline } from "./HistoryTimeline";
 import { activityLabel, hourInput } from "./types";
-import { AlertCircle, ArrowDown, ArrowLeft, ArrowRight, BarChart3, BellRing, CalendarDays, ChevronRight, Columns3, Eye, EyeOff, GripVertical, Plus, Share2, Table2, Trash2, X } from "lucide-react";
+import { AlertCircle, ArrowDown, ArrowLeft, ArrowRight, BarChart3, BellRing, CalendarDays, CheckCircle2, ChevronRight, Circle, Columns3, Eye, EyeOff, GripVertical, ListChecks, MessageSquare, Plus, Send, Share2, Table2, Trash2, X } from "lucide-react";
 import { useState, useEffect, useId, useRef } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
@@ -41,6 +41,7 @@ import {
   type Account,
   type Task,
   type TaskLabel,
+  type ChecklistItem,
   type Supplier,
   type Sprint,
   type DevelopmentEvent,
@@ -269,19 +270,255 @@ function TaskParentField({ taskId, value, required, onChange }: {
     </div>
   );
 }
+type ChatComment = {
+  id: number;
+  body: string;
+  author_id: number;
+  author_name?: string;
+  author_role?: string;
+  created_at: string;
+};
+
+const chatRoleLabels: Record<string, string> = {
+  admin: "Admin",
+  manager: "Gestor",
+  internal: "Interno",
+  supplier: "Profissional",
+};
+
+function initialsFor(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+function ChecklistEditor({
+  items,
+  onChange,
+  disabled = false,
+}: {
+  items: ChecklistItem[];
+  onChange: (next: ChecklistItem[]) => void;
+  disabled?: boolean;
+}) {
+  const [draft, setDraft] = useState("");
+  const doneCount = items.filter((item) => item.done).length;
+  const addItem = () => {
+    const text = draft.trim();
+    if (!text || items.length >= 50) return;
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    onChange([...items, { id, text, done: false }]);
+    setDraft("");
+  };
+  return (
+    <div className="planner-checklist">
+      <div className="planner-checklist-header">
+        <h4>
+          <ListChecks size={16} aria-hidden="true" /> Lista de verificação
+        </h4>
+        <small className="muted">
+          {items.length > 0 ? `${doneCount}/${items.length} concluídas` : "Microatividades"}
+        </small>
+      </div>
+      {items.length > 0 && (
+        <ul className="planner-checklist-items">
+          {items.map((item) => (
+            <li key={item.id} className="planner-checklist-item">
+              <button
+                type="button"
+                className={`planner-checklist-toggle${item.done ? " done" : ""}`}
+                disabled={disabled}
+                aria-label={item.done ? `Desmarcar ${item.text}` : `Concluir ${item.text}`}
+                onClick={() =>
+                  onChange(
+                    items.map((entry) =>
+                      entry.id === item.id ? { ...entry, done: !entry.done } : entry,
+                    ),
+                  )
+                }
+              >
+                {item.done ? <CheckCircle2 size={18} aria-hidden="true" /> : <Circle size={18} aria-hidden="true" />}
+              </button>
+              <span className={`planner-checklist-text${item.done ? " done" : ""}`}>{item.text}</span>
+              {!disabled && (
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label={`Remover etapa ${item.text}`}
+                  onClick={() => onChange(items.filter((entry) => entry.id !== item.id))}
+                >
+                  <Trash2 size={14} aria-hidden="true" />
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {!disabled && (
+        <div className="planner-checklist-add">
+          <input
+            value={draft}
+            maxLength={300}
+            placeholder="Adicionar uma etapa (microatividade)…"
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                addItem();
+              }
+            }}
+          />
+          <button type="button" onClick={addItem} disabled={!draft.trim() || items.length >= 50}>
+            <Plus size={15} aria-hidden="true" /> Adicionar
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TaskChatPanel({
+  taskId,
+  run,
+  pendingMessages,
+  onAddPendingMessage,
+}: {
+  taskId: number | null;
+  run?: Run;
+  pendingMessages?: string[];
+  onAddPendingMessage?: (body: string) => void;
+}) {
+  const [draft, setDraft] = useState("");
+  const comments = useQuery({
+    queryKey: ["comments", taskId],
+    queryFn: () => api<ChatComment[]>(`/tasks/${taskId}/comments`),
+    enabled: taskId !== null,
+  });
+
+  const handleSend = () => {
+    const body = draft.trim();
+    if (!body) return;
+    if (taskId === null) {
+      onAddPendingMessage?.(body);
+      setDraft("");
+      return;
+    }
+    if (!run) return;
+    setDraft("");
+    void run(async () => {
+      await api(`/tasks/${taskId}/comments`, "POST", { body });
+      await comments.refetch();
+    });
+  };
+
+  return (
+    <aside className="planner-modal-chat" aria-label="Chat da tarefa">
+      <div className="planner-chat-header">
+        <MessageSquare size={16} aria-hidden="true" />
+        <span>Chat da tarefa</span>
+      </div>
+      <div className="planner-chat-messages">
+        {taskId === null ? (
+          pendingMessages && pendingMessages.length > 0 ? (
+            pendingMessages.map((msg, idx) => (
+              <div key={idx} className="planner-chat-msg">
+                <span className="planner-chat-avatar">EU</span>
+                <div className="planner-chat-bubble">
+                  <div className="planner-chat-meta">
+                    <strong>Você</strong>
+                    <span>será enviada ao salvar</span>
+                  </div>
+                  <p>{msg}</p>
+                </div>
+              </div>
+            ))
+          ) : (
+            <p className="muted" style={{ fontSize: "0.86rem" }}>
+              Profissional, gestor e administrador podem trocar mensagens aqui sobre esta atividade. Escreva uma mensagem inicial se desejar.
+            </p>
+          )
+        ) : comments.isPending ? (
+          <p className="muted">Carregando mensagens…</p>
+        ) : comments.data && comments.data.length > 0 ? (
+          comments.data.map((comment) => {
+            const author = comment.author_name ?? `Usuário #${comment.author_id}`;
+            const roleLabel = comment.author_role ? chatRoleLabels[comment.author_role] ?? comment.author_role : "";
+            const time = new Intl.DateTimeFormat("pt-BR", {
+              day: "2-digit",
+              month: "2-digit",
+              hour: "2-digit",
+              minute: "2-digit",
+            }).format(new Date(comment.created_at));
+            return (
+              <div key={comment.id} className="planner-chat-msg">
+                <span className="planner-chat-avatar">{initialsFor(author)}</span>
+                <div className="planner-chat-bubble">
+                  <div className="planner-chat-meta">
+                    <strong>{author}</strong>
+                    {roleLabel && <span>· {roleLabel}</span>}
+                    <span>{time}</span>
+                  </div>
+                  <p>{comment.body}</p>
+                </div>
+              </div>
+            );
+          })
+        ) : (
+          <p className="muted" style={{ fontSize: "0.86rem" }}>
+            Nenhuma mensagem ainda. Inicie a conversa com o profissional, gestor ou administrador.
+          </p>
+        )}
+      </div>
+      <div className="planner-chat-composer">
+        <textarea
+          value={draft}
+          maxLength={5000}
+          placeholder="Digite uma mensagem"
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey) {
+              event.preventDefault();
+              handleSend();
+            }
+          }}
+        />
+        <button
+          type="button"
+          className="primary"
+          disabled={!draft.trim()}
+          aria-label="Enviar mensagem"
+          onClick={handleSend}
+        >
+          <Send size={15} aria-hidden="true" />
+        </button>
+      </div>
+    </aside>
+  );
+}
+
 type TaskFormProps = {
   suppliers: Supplier[];
   selfAssigned?: boolean;
   task?: Task;
+  initialStatus?: string | null;
   submit: (values: object) => Promise<void>;
 };
 
-function CreateTaskForm({ suppliers, selfAssigned, run, close }: {
-  suppliers: Supplier[]; selfAssigned?: boolean; run: Run; close: () => void;
+function CreateTaskForm({ suppliers, selfAssigned, initialStatus, pendingMessages, run, close }: {
+  suppliers: Supplier[]; selfAssigned?: boolean; initialStatus?: string | null; pendingMessages?: string[]; run: Run; close: () => void;
 }) {
-  return <TaskForm suppliers={suppliers} selfAssigned={selfAssigned} submit={(values) =>
+  return <TaskForm suppliers={suppliers} selfAssigned={selfAssigned} initialStatus={initialStatus} submit={(values) =>
     run(async () => {
-      await api("/tasks", "POST", values);
+      const created = await api<Task>("/tasks", "POST", {
+        ...values,
+        ...(initialStatus ? { status: initialStatus } : {}),
+      });
+      if (pendingMessages && pendingMessages.length > 0 && created?.id) {
+        for (const body of pendingMessages) {
+          await api(`/tasks/${created.id}/comments`, "POST", { body });
+        }
+      }
       close();
     })
   } />;
@@ -295,16 +532,18 @@ function TaskForm(props: TaskFormProps) {
   return <TaskFormFields {...props} catalog={catalog.data} />;
 }
 
-function TaskFormFields({ suppliers, selfAssigned, task, submit, catalog }: TaskFormProps & { catalog: WorkCatalogData }) {
+function TaskFormFields({ suppliers, selfAssigned, task, initialStatus, submit, catalog }: TaskFormProps & { catalog: WorkCatalogData }) {
   const { orders, projects, services } = catalog;
   const existingOrder = orders.find((order) => order.code === task?.report_os);
   const existingProject = projects.find((project) => project.id === task?.project_id)
     ?? projects.find((project) => project.order_id === existingOrder?.id && project.name === task?.report_project);
   const [estimatePolicy, setEstimatePolicy] = useState("absent");
   const [labels, setLabels] = useState<TaskLabel[]>(task?.labels ?? []);
+  const [checklist, setChecklist] = useState<ChecklistItem[]>(task?.checklist ?? []);
   const [selectedSprintIds, setSelectedSprintIds] = useState<number[]>(() =>
     task?.sprint_ids?.length ? [...task.sprint_ids] : task?.sprint_id ? [task.sprint_id] : [],
   );
+  const sprintRequiredForColumn = !task && (initialStatus === "backlog_sprint" || initialStatus === "todo");
   const creationSprints = useQuery({
     queryKey: ["sprint-creation-options"],
     queryFn: () => api<{ id: number; name: string; starts: string; ends: string; state: string }[]>("/sprints/creation-options"),
@@ -313,6 +552,7 @@ function TaskFormFields({ suppliers, selfAssigned, task, submit, catalog }: Task
   const assignees = useQuery({ queryKey: ["task-assignees"], enabled: canEditInternalAssignee, queryFn: () => api<{ id: number; username: string; role: string }[]>("/directory/assignees") });
   useEffect(() => {
     setLabels(task?.labels ?? []);
+    setChecklist(task?.checklist ?? []);
     setSelectedSprintIds(task?.sprint_ids?.length ? [...task.sprint_ids] : task?.sprint_id ? [task.sprint_id] : []);
   }, [task?.id, task?.version]);
   const toggleSprintId = (id: number) =>
@@ -362,6 +602,7 @@ function TaskFormFields({ suppliers, selfAssigned, task, submit, catalog }: Task
           due: values.due || null,
           parent_id: values.parent_id ? Number(values.parent_id) : null,
           labels,
+          checklist,
           sprint_ids: selectedSprintIds,
           sprint_id: primarySprintId,
           ...(task
@@ -391,7 +632,7 @@ function TaskFormFields({ suppliers, selfAssigned, task, submit, catalog }: Task
           </select>
         </Label>
       </div>
-      <Label title="Sprints (selecione uma ou mais · opcional no Backlog)">
+      <Label title={sprintRequiredForColumn ? "Sprints (selecione ao menos uma para esta coluna)" : "Sprints (selecione uma ou mais · opcional no Backlog)"}>
         <div className="os-chip-picker">
           {creationSprints.data?.length ? (
             creationSprints.data.map((sprint) => {
@@ -600,10 +841,11 @@ function TaskFormFields({ suppliers, selfAssigned, task, submit, catalog }: Task
           </div>
         </div>
       </details>
+      <ChecklistEditor items={checklist} onChange={setChecklist} />
       <div className="actions card-editor-actions">
         <button
           className="primary"
-          disabled={isSubmitting || !availableProjects.length || labels.some((label) => !label.text.trim())}
+          disabled={isSubmitting || !availableProjects.length || labels.some((label) => !label.text.trim()) || (sprintRequiredForColumn && selectedSprintIds.length === 0)}
         >
           Salvar atividade
         </button>
@@ -752,6 +994,12 @@ function DraggableTask({
         ) && (
           <span className="badge">
             {task.estimated_minutes / 60}h previstas
+          </span>
+        )}
+        {task.checklist && task.checklist.length > 0 && (
+          <span className="kanban-checklist-badge" title="Lista de verificação">
+            <ListChecks size={13} aria-hidden="true" />
+            {task.checklist.filter((item) => item.done).length}/{task.checklist.length}
           </span>
         )}
         {task.approval === "rejected" && (
@@ -945,6 +1193,7 @@ export function Board({
 }) {
   const [creating, setCreating] = useState(false);
   const [creatingColumn, setCreatingColumn] = useState<string | null>(null);
+  const [createChatMessages, setCreateChatMessages] = useState<string[]>([]);
   const eligibleSprints = sprints;
   const [pendingSprintMove, setPendingSprintMove] = useState<{ task: Task; status: string } | null>(null);
   const [modalSprintIds, setModalSprintIds] = useState<number[]>([]);
@@ -1202,19 +1451,6 @@ export function Board({
               <Share2 size={15} aria-hidden="true" /> Compartilhar
             </button>
           )}
-          {canCreateCard && (
-            <button
-              type="button"
-              className="primary"
-              aria-expanded={creating}
-              onClick={() => {
-                setCreatingColumn(null);
-                setCreating((value) => !value);
-              }}
-            >
-              {creating ? "Fechar formulário" : "+ Nova atividade"}
-            </button>
-          )}
           {onDeleteBoard && <button type="button" className="danger" onClick={onDeleteBoard}>Excluir plano</button>}
         </div>
       </div>
@@ -1240,18 +1476,73 @@ export function Board({
         ))}
       </div>
       {creating && (
-        <section className="panel">
-          <h3>{creatingColumn ? `Nova tarefa em ${columns.find((col) => col.key === creatingColumn)?.title ?? creatingColumn}` : "Nova atividade"}</h3>
-          <CreateTaskForm
-            suppliers={suppliers}
-            selfAssigned={account.role === "supplier"}
-            run={run}
-            close={() => {
+        <div
+          className="planner-modal-backdrop"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
               setCreating(false);
               setCreatingColumn(null);
+              setCreateChatMessages([]);
+            }
+          }}
+        >
+          <section
+            className="planner-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Nova tarefa"
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                setCreating(false);
+                setCreatingColumn(null);
+                setCreateChatMessages([]);
+              }
             }}
-          />
-        </section>
+          >
+            <div className="planner-modal-topbar">
+              <div className="planner-modal-topbar-left">
+                <span className="eyebrow">{boardName ?? "Plano"}</span>
+                <strong>
+                  {creatingColumn
+                    ? `Nova tarefa em ${columns.find((col) => col.key === creatingColumn)?.title ?? creatingColumn}`
+                    : "Nova tarefa"}
+                </strong>
+              </div>
+              <button
+                type="button"
+                aria-label="Fechar"
+                onClick={() => {
+                  setCreating(false);
+                  setCreatingColumn(null);
+                  setCreateChatMessages([]);
+                }}
+              >
+                <X size={18} aria-hidden="true" /> Fechar
+              </button>
+            </div>
+            <div className="planner-modal-body">
+              <div className="planner-modal-main">
+                <CreateTaskForm
+                  suppliers={suppliers}
+                  selfAssigned={account.role === "supplier"}
+                  initialStatus={creatingColumn}
+                  pendingMessages={createChatMessages}
+                  run={run}
+                  close={() => {
+                    setCreating(false);
+                    setCreatingColumn(null);
+                    setCreateChatMessages([]);
+                  }}
+                />
+              </div>
+              <TaskChatPanel
+                taskId={null}
+                pendingMessages={createChatMessages}
+                onAddPendingMessage={(body) => setCreateChatMessages((current) => [...current, body])}
+              />
+            </div>
+          </section>
+        </div>
       )}
       <ViewTools views={viewQuery.data ?? []} activeId={activeViewId} currentUserId={account.id} layout={layout} query={filterQuery} advancedQuery={advancedQuery} groupBy={groupBy} sortBy={sortBy} zoom={zoom} fields={availableFields} visibleFields={displayedFields} sliceBy={sliceBy} sliceValue={sliceValue} sliceOptions={sliceOptions} sumBy={sumBy} descending={descending} financial={account.role !== "supplier" && account.permissions.includes("view_financial")} shared={sharedView} sharedRoles={sharedRoles} sharedGroupIds={sharedGroupIds} groups={shareGroups.data ?? []} canShare={account.permissions.includes("manage_planning")}
           onSelect={selectView} onLayout={setLayout} onQuery={setFilterQuery} onAdvancedQuery={setAdvancedQuery} onGroup={setGroupBy} onSort={setSortBy} onZoom={setZoom}
@@ -1317,6 +1608,7 @@ export function Board({
                 canCreate={canCreateCard}
                 onAddTask={() => {
                   setCreatingColumn(column.key);
+                  setCreateChatMessages([]);
                   setCreating(true);
                 }}
                 count={
@@ -1518,36 +1810,27 @@ export function TaskDetail({
     account.permissions.includes("create_tasks");
   return (
     <div
-      className="modal"
+      className="planner-modal-backdrop"
       onClick={(event) => {
         if (event.target === event.currentTarget) close();
       }}
     >
       <section
-        className="dialog"
+        className="planner-modal"
         onKeyDown={(event) => {
           if (event.key === "Escape") close();
-          if (event.key === "Tab") {
-            const nodes = event.currentTarget.querySelectorAll<HTMLElement>(
-              "button:not(:disabled),a,input:not(:disabled),select:not(:disabled),textarea:not(:disabled),summary",
-            );
-            const first = nodes[0],
-              last = nodes[nodes.length - 1];
-            if (event.shiftKey && document.activeElement === first) {
-              event.preventDefault();
-              last?.focus();
-            } else if (!event.shiftKey && document.activeElement === last) {
-              event.preventDefault();
-              first?.focus();
-            }
-          }
         }}
         role="dialog"
         aria-modal="true"
         aria-label={"Atividade " + task.title}
       >
-        <div className="section-title">
-          <span className="eyebrow">{activityLabel(task.activity_number)}</span>
+        <div className="planner-modal-topbar">
+          <div className="planner-modal-topbar-left">
+            <span className="eyebrow">{activityLabel(task.activity_number)}</span>
+            <span className={"badge " + task.status}>
+              {stages[task.status] ?? task.status_title ?? task.status}
+            </span>
+          </div>
           <div className="actions">
             {account.role === "admin" && <button className="danger" onClick={() => {
               if (!window.confirm(`Excluir a atividade “${task.title}”? O histórico será preservado.`)) return;
@@ -1571,13 +1854,15 @@ export function TaskDetail({
               })}
             >
               {watchState.data?.watching ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
-              {watchState.data?.watching ? "Parar de acompanhar" : "Acompanhar atividade"}
+              {watchState.data?.watching ? "Parar de acompanhar" : "Acompanhar"}
             </button>
             <button onClick={close} autoFocus aria-label="Fechar atividade">
               <X size={18} aria-hidden="true" /> Fechar
             </button>
           </div>
         </div>
+        <div className="planner-modal-body">
+          <div className="planner-modal-main">
         <h2>{task.title}</h2>
         {archiveError && <p className="rejection" role="alert">{archiveError}</p>}
         {task.resolution && <p className="muted">Resolução: {{ "Done": "Concluído", "Fixed": "Corrigido", "Duplicate": "Duplicado", "Won't Do": "Não será feito", "Cannot Reproduce": "Não reproduzido", "Other": "Outro" }[task.resolution]}</p>}
@@ -1611,10 +1896,16 @@ export function TaskDetail({
           <HistoryTimeline identity={identity} />
         ) : (
           <>
-            <span className={"badge " + task.status}>
-              {stages[task.status] ?? task.status_title ?? task.status}
-            </span>
             <p>{task.description}</p>
+            <ChecklistEditor
+              items={task.checklist ?? []}
+              onChange={(nextChecklist) =>
+                void run(async () => {
+                  await api(`/tasks/${identity}/checklist`, "PUT", { checklist: nextChecklist });
+                  await detail.refetch();
+                })
+              }
+            />
             <dl className="activity-details">
               <div><dt>O.S. do contrato</dt><dd>{task.report_os || "—"}</dd></div>
               <div><dt>Projeto</dt><dd>{task.report_project || "—"}</dd></div>
@@ -1752,6 +2043,9 @@ export function TaskDetail({
               )}
           </>
         )}
+          </div>
+          <TaskChatPanel taskId={task.id} run={run} />
+        </div>
       </section>
       {pendingCompletion && <div className="resolution-overlay" onClick={(event) => { if (event.target === event.currentTarget) setPendingCompletion(false); }}>
         <section className="resolution-dialog panel" role="dialog" aria-modal="true" aria-labelledby="resolution-title">

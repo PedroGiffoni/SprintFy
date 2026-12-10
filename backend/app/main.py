@@ -108,6 +108,7 @@ from .schemas import (
     RateInput,
     TaskCreate,
     TaskEdit,
+    ChecklistUpdate,
     Move,
     HoursInput,
     Decision,
@@ -1519,6 +1520,7 @@ def tasks(
             "activity_number": row.activity_number,
             "description": row.description[:95],
             "labels": row.labels,
+            "checklist": row.checklist or [],
             "status": row.status,
             "priority": row.priority,
             "due": row.due,
@@ -3413,6 +3415,12 @@ def create_task(data: TaskCreate, user=Depends(current_user), db=Depends(get_db)
     validate_parent(db, None, data.parent_id, data.work_type)
     project, order = resolve_card_project(db, data)
     validate_service(data.report_service)
+    initial_status = (data.status or "backlog").strip()
+    if initial_status not in {"backlog", "backlog_sprint", "todo", "production", "review", "done"}:
+        if not get_column(db, initial_status):
+            fail("Coluna de destino inválida.")
+    if initial_status in {"backlog_sprint", "todo"} and not requested_sprint_ids:
+        fail("Selecione ao menos uma sprint para criar uma tarefa em Backlog Sprint ou A fazer.")
     row = Task(
         title=data.title,
         description=data.description,
@@ -3423,6 +3431,7 @@ def create_task(data: TaskCreate, user=Depends(current_user), db=Depends(get_db)
         work_type=data.work_type,
         parent_id=data.parent_id,
         labels=[label.model_dump() for label in data.labels or []],
+        checklist=[item.model_dump() for item in data.checklist or []],
         due=data.due.isoformat() if data.due else None,
         priority=data.priority,
         creator_id=user.id,
@@ -3486,7 +3495,24 @@ def create_task(data: TaskCreate, user=Depends(current_user), db=Depends(get_db)
         for extra_sid in requested_sprint_ids:
             if extra_sid != primary_sprint.id:
                 db.add(SprintTask(task_id=row.id, sprint_id=extra_sid, active_key=None))
+    if initial_status != "backlog" and row.status != initial_status:
+        row.status = initial_status
     run_automations(db, user, row, "card_created")
+    db.commit()
+    return task_payload(db, user, row)
+
+
+@app.put(PREFIX + "/tasks/{identity}/checklist")
+def update_task_checklist(
+    identity: int,
+    data: ChecklistUpdate,
+    user=Depends(current_user),
+    db=Depends(get_db),
+):
+    row = get_task(db, user, identity, True, for_update=True)
+    row.checklist = [item.model_dump() for item in data.checklist]
+    row.version += 1
+    audit(db, user, "task", row.id, "checklist_updated", total=len(row.checklist), done=sum(1 for i in row.checklist if i.get("done")))
     db.commit()
     return task_payload(db, user, row)
 
@@ -3531,6 +3557,8 @@ def update_task(identity: int, data: TaskEdit, user=Depends(current_user), db=De
     row.report_os, row.report_project, row.report_service = order.code, project.name, data.report_service
     if data.labels is not None:
         row.labels = [label.model_dump() for label in data.labels]
+    if data.checklist is not None:
+        row.checklist = [item.model_dump() for item in data.checklist]
     if data.sprint_ids is not None:
         cleaned_sids = list(dict.fromkeys(int(sid) for sid in data.sprint_ids if sid and sid > 0))
         if row.status in {"backlog_sprint", "todo"} and not cleaned_sids:

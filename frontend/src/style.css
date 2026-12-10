@@ -2787,3 +2787,279 @@ summary {
   color: hsl(var(--primary-foreground));
 }
 .os-chip-badges { display: flex; flex-wrap: wrap; gap: 4px; }
+
+
+/* Planner-style centered floating task modal (details + checklist + task chat) */
+.planner-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 460;
+  background: rgba(15, 23, 42, 0.62);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.planner-modal {
+  width: min(1080px, 100%);
+  max-height: calc(100dvh - 40px);
+  background: hsl(var(--card));
+  color: hsl(var(--foreground));
+  border: 1px solid hsl(var(--border));
+  border-radius: 16px;
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.36);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.planner-modal-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 20px;
+  border-bottom: 1px solid hsl(var(--border));
+  background: hsl(var(--muted) / 0.35);
+}
+
+.planner-modal-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.planner-modal-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr);
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+}
+
+.planner-modal-main {
+  padding: 22px 24px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.planner-modal-chat {
+  border-left: 1px solid hsl(var(--border));
+  background: hsl(var(--muted) / 0.22);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.planner-chat-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 18px;
+  border-bottom: 1px solid hsl(var(--border));
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+
+.planner-chat-messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.planner-chat-msg {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.planner-chat-avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  background: hsl(var(--primary) / 0.14);
+  color: hsl(var(--primary));
+  font-size: 0.72rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  text-transform: uppercase;
+}
+
+.planner-chat-bubble {
+  flex: 1;
+  min-width: 0;
+  background: hsl(var(--card));
+  border: 1px solid hsl(var(--border));
+  border-radius: 12px;
+  padding: 9px 12px;
+}
+
+.planner-chat-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-size: 0.78rem;
+}
+
+.planner-chat-meta strong {
+  color: hsl(var(--foreground));
+}
+
+.planner-chat-meta span {
+  color: hsl(var(--muted-foreground));
+}
+
+.planner-chat-bubble p {
+  margin: 0;
+  font-size: 0.88rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.45;
+}
+
+.planner-chat-composer {
+  display: flex;
+  gap: 8px;
+  padding: 12px 14px;
+  border-top: 1px solid hsl(var(--border));
+  background: hsl(var(--card));
+}
+
+.planner-chat-composer textarea {
+  flex: 1;
+  min-height: 40px;
+  max-height: 110px;
+  resize: vertical;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 0.88rem;
+}
+
+.planner-chat-composer button {
+  align-self: flex-end;
+  padding: 9px 12px;
+}
+
+.planner-checklist {
+  border: 1px solid hsl(var(--border));
+  border-radius: 12px;
+  padding: 14px 16px;
+  background: hsl(var(--muted) / 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.planner-checklist-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.planner-checklist-header h4 {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.94rem;
+}
+
+.planner-checklist-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.planner-checklist-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: hsl(var(--card));
+  border: 1px solid hsl(var(--border) / 0.7);
+}
+
+.planner-checklist-toggle {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  color: hsl(var(--muted-foreground));
+}
+
+.planner-checklist-toggle.done {
+  color: #16a34a;
+}
+
+.planner-checklist-text {
+  flex: 1;
+  font-size: 0.9rem;
+  word-break: break-word;
+}
+
+.planner-checklist-text.done {
+  text-decoration: line-through;
+  color: hsl(var(--muted-foreground));
+}
+
+.planner-checklist-add {
+  display: flex;
+  gap: 8px;
+}
+
+.planner-checklist-add input {
+  flex: 1;
+}
+
+.kanban-checklist-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.76rem;
+  color: hsl(var(--muted-foreground));
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: hsl(var(--muted) / 0.55);
+}
+
+@media (max-width: 860px) {
+  .planner-modal-backdrop {
+    padding: 8px;
+  }
+  .planner-modal {
+    max-height: calc(100dvh - 16px);
+  }
+  .planner-modal-body {
+    grid-template-columns: 1fr;
+    overflow-y: auto;
+  }
+  .planner-modal-main {
+    overflow-y: visible;
+  }
+  .planner-modal-chat {
+    border-left: 0;
+    border-top: 1px solid hsl(var(--border));
+    min-height: 280px;
+  }
+}

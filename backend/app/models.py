@@ -173,6 +173,7 @@ class Task(Base):
     work_type: Mapped[str] = mapped_column(String(30), default="task", server_default="task")
     parent_id: Mapped[int | None] = mapped_column(ForeignKey("tasks.id"), nullable=True, index=True)
     labels: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
+    checklist: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
     status: Mapped[str] = mapped_column(String, default="backlog", index=True)
     resolution: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
     board_origin_status: Mapped[str | None] = mapped_column(String, nullable=True)

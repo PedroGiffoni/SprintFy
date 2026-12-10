@@ -29,6 +29,11 @@ export interface TaskLabel {
   text: string;
   color: string;
 }
+export interface ChecklistItem {
+  id: string;
+  text: string;
+  done: boolean;
+}
 export interface Task {
   id: number;
   activity_number?: number;
@@ -48,6 +53,7 @@ export interface Task {
   component_ids?: number[];
   links?: { id: number; task_id: number; activity_number?: number | null; direction: "incoming" | "outgoing"; type: string }[];
   labels?: TaskLabel[];
+  checklist?: ChecklistItem[];
   status: string;
   status_title?: string;
   resolution?: "Done" | "Fixed" | "Duplicate" | "Won't Do" | "Cannot Reproduce" | "Other" | null;
