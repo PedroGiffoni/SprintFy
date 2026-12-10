@@ -109,6 +109,7 @@ from .schemas import (
     TaskCreate,
     TaskEdit,
     ChecklistUpdate,
+    TaskSprintsUpdate,
     Move,
     HoursInput,
     Decision,
@@ -3602,6 +3603,65 @@ def update_task_checklist(
     return task_payload(db, user, row)
 
 
+@app.put(PREFIX + "/tasks/{identity}/sprints")
+def update_task_sprints(
+    identity: int,
+    data: TaskSprintsUpdate,
+    user=Depends(current_user),
+    db=Depends(get_db),
+):
+    row = get_task(db, user, identity, True, for_update=True)
+    if row.status == "done":
+        fail("Reabra a atividade antes de alterar as sprints.", 409)
+    previous_sids = list(row.sprint_ids or ([row.sprint_id] if row.sprint_id else []))
+    cleaned_sids = list(dict.fromkeys(int(sid) for sid in data.sprint_ids if sid and sid > 0))
+    if row.status in {"backlog_sprint", "todo"} and not cleaned_sids:
+        fail("Atividades em Backlog Sprint ou A fazer precisam ter ao menos uma sprint vinculada.")
+    if cleaned_sids:
+        valid = list(
+            db.scalars(
+                select(Sprint)
+                .execution_options(skip_board_scope=True)
+                .where(Sprint.id.in_(cleaned_sids), Sprint.archived.is_(False))
+            )
+        )
+        if len(valid) != len(cleaned_sids):
+            fail("Uma ou mais sprints selecionadas não foram encontradas.")
+        primary_sid = cleaned_sids[-1]
+        row.sprint_ids = cleaned_sids
+        row.sprint_id = primary_sid
+        existing_links = list(db.scalars(select(SprintTask).where(SprintTask.task_id == row.id)))
+        existing_by_sprint = {link.sprint_id: link for link in existing_links}
+        for link in existing_links:
+            if link.sprint_id not in cleaned_sids:
+                db.delete(link)
+            elif link.sprint_id != primary_sid and link.active_key is not None:
+                link.active_key = None
+        db.flush()
+        if primary_sid in existing_by_sprint:
+            existing_by_sprint[primary_sid].active_key = "active"
+        for sid in cleaned_sids:
+            if sid not in existing_by_sprint:
+                db.add(SprintTask(task_id=row.id, sprint_id=sid, active_key="active" if sid == primary_sid else None))
+    else:
+        row.sprint_ids = []
+        row.sprint_id = None
+        for link in db.scalars(select(SprintTask).where(SprintTask.task_id == row.id)):
+            db.delete(link)
+    row.version += 1
+    audit(
+        db,
+        user,
+        "task",
+        row.id,
+        "sprints_updated",
+        previous_sprint_ids=previous_sids,
+        sprint_ids=cleaned_sids,
+    )
+    db.commit()
+    return task_payload(db, user, row)
+
+
 @app.put(PREFIX + "/tasks/{identity}")
 def update_task(identity: int, data: TaskEdit, user=Depends(current_user), db=Depends(get_db)):
     require(user, "create_tasks")
@@ -3621,6 +3681,7 @@ def update_task(identity: int, data: TaskEdit, user=Depends(current_user), db=De
             "work_type",
             "parent_id",
             "labels",
+            "sprint_ids",
             "priority",
             "due",
             "supplier_id",

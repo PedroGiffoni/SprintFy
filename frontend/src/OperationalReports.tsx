@@ -196,6 +196,7 @@ const eventNames: Record<string, string> = {
   supplier_changed: "Profissional alterado",
   comment_added: "Comentário adicionado",
   attachment_added: "Anexo adicionado",
+  sprints_updated: "Sprints atualizadas",
 };
 const deadlineNames: Record<string, string> = {
   no_due: "Sem prazo",
@@ -273,6 +274,7 @@ const actionLabels: Record<string, string> = {
   supplier_changed: "alterou o profissional",
   comment_added: "comentou no card",
   attachment_added: "adicionou um anexo",
+  sprints_updated: "atualizou as sprints",
 };
 function displayDate(value: string) {
   return new Date(`${value.slice(0, 10)}T12:00:00`).toLocaleDateString("pt-BR", {

@@ -524,6 +524,10 @@ function CreateTaskForm({ suppliers, selfAssigned, initialStatus, pendingMessage
   } />;
 }
 
+function taskSprintIds(item: Task): number[] {
+  return item.sprint_ids?.length ? item.sprint_ids : item.sprint_id ? [item.sprint_id] : [];
+}
+
 function TaskForm(props: TaskFormProps) {
   const catalog = useWorkCatalog();
   if (catalog.isPending) return <p role="status">Carregando O.S. e projetos…</p>;
@@ -632,7 +636,7 @@ function TaskFormFields({ suppliers, selfAssigned, task, initialStatus, submit, 
           </select>
         </Label>
       </div>
-      <Label title={sprintRequiredForColumn ? "Sprints (selecione ao menos uma para esta coluna)" : "Sprints (selecione uma ou mais · opcional no Backlog)"}>
+      <Label title={sprintRequiredForColumn ? "Sprints (selecione ao menos uma para esta coluna)" : task ? `Sprints vinculadas (${selectedSprintIds.length}) — clique para incluir ou remover quantas sprints precisar` : "Sprints (selecione uma ou mais · opcional no Backlog)"}>
         <div className="os-chip-picker">
           {creationSprints.data?.length ? (
             creationSprints.data.map((sprint) => {
@@ -1806,6 +1810,13 @@ export function TaskDetail({
     queryKey: ["task-watch", identity],
     queryFn: () => api<{ watching: boolean }>(`/tasks/${identity}/watch`),
   });
+  const sprintOptionsQuery = useQuery({
+    queryKey: ["sprint-creation-options"],
+    queryFn: () =>
+      api<{ id: number; name: string; starts: string; ends: string; state: string }[]>(
+        "/sprints/creation-options",
+      ),
+  });
   const [tab, setTab] = useState("activity");
   const [archiveError, setArchiveError] = useState("");
   const [pendingCompletion, setPendingCompletion] = useState(false);
@@ -1827,6 +1838,17 @@ export function TaskDetail({
   const canConfigure =
     account.permissions.includes("configure_cards") ||
     account.permissions.includes("create_tasks");
+  const allSprints = sprintOptionsQuery.data ?? [];
+  const currentSprintIds = taskSprintIds(task);
+  const sprintById = new Map(allSprints.map((s) => [s.id, s]));
+  const availableToAdd = allSprints.filter((s) => !currentSprintIds.includes(s.id));
+  const canEditSprints = task.status !== "done";
+  const requiresAtLeastOne = task.status === "backlog_sprint" || task.status === "todo";
+  const saveSprints = (nextIds: number[]) =>
+    void run(async () => {
+      await api(`/tasks/${identity}/sprints`, "PUT", { sprint_ids: nextIds });
+      await detail.refetch();
+    });
   return (
     <div
       className="planner-modal-backdrop"
@@ -1883,6 +1905,55 @@ export function TaskDetail({
         <div className="planner-modal-body">
           <div className="planner-modal-main">
         <h2>{task.title}</h2>
+        <div className="planner-sprints-bar" aria-label="Sprints vinculadas ao card">
+          <span className="planner-sprints-label">
+            <CalendarDays size={14} aria-hidden="true" /> Sprints
+          </span>
+          {currentSprintIds.length === 0 && (
+            <span className="muted">Sem sprint vinculada</span>
+          )}
+          {currentSprintIds.map((sid) => {
+            const sprint = sprintById.get(sid);
+            const label = sprint ? sprint.name : `Sprint #${sid}`;
+            const title = sprint ? `${sprint.name} (${sprint.starts} a ${sprint.ends})` : label;
+            const allowRemove = canEditSprints && (!requiresAtLeastOne || currentSprintIds.length > 1);
+            return (
+              <span key={sid} className="planner-sprint-chip" title={title}>
+                <span>{label}</span>
+                {allowRemove && (
+                  <button
+                    type="button"
+                    className="planner-sprint-chip-remove"
+                    aria-label={`Remover ${label}`}
+                    title={`Remover ${label}`}
+                    onClick={() => saveSprints(currentSprintIds.filter((id) => id !== sid))}
+                  >
+                    <X size={13} aria-hidden="true" />
+                  </button>
+                )}
+              </span>
+            );
+          })}
+          {canEditSprints && availableToAdd.length > 0 && (
+            <select
+              className="planner-sprint-add-select"
+              aria-label="Incluir nova sprint no card"
+              value=""
+              onChange={(event) => {
+                const nextId = Number(event.target.value);
+                if (!nextId) return;
+                saveSprints([...currentSprintIds, nextId]);
+              }}
+            >
+              <option value="">+ Incluir sprint</option>
+              {availableToAdd.map((sprint) => (
+                <option key={sprint.id} value={sprint.id}>
+                  {sprint.name} ({sprint.starts} → {sprint.ends})
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
         {archiveError && <p className="rejection" role="alert">{archiveError}</p>}
         {task.resolution && <p className="muted">Resolução: {{ "Done": "Concluído", "Fixed": "Corrigido", "Duplicate": "Duplicado", "Won't Do": "Não será feito", "Cannot Reproduce": "Não reproduzido", "Other": "Outro" }[task.resolution]}</p>}
         <div className="tabs">

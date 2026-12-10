@@ -168,9 +168,13 @@ class ChecklistUpdate(Input):
     checklist: list[ChecklistItem] = Field(default_factory=list, max_length=50)
 
 
+class TaskSprintsUpdate(Input):
+    sprint_ids: list[StrictInt] = Field(default_factory=list, max_length=50)
+
+
 class TaskCreate(TaskInput):
     sprint_id: StrictInt | None = Field(default=None, gt=0)
-    sprint_ids: list[StrictInt] = Field(default_factory=list, max_length=20)
+    sprint_ids: list[StrictInt] = Field(default_factory=list, max_length=50)
     checklist: list[ChecklistItem] = Field(default_factory=list, max_length=50)
     status: str | None = Field(default=None, max_length=60)
     estimate_policy: Literal["absent", "optional", "required"] = "absent"
@@ -179,7 +183,7 @@ class TaskCreate(TaskInput):
 class TaskEdit(TaskInput):
     version: StrictInt = Field(gt=0)
     sprint_id: StrictInt | None = Field(default=None, gt=0)
-    sprint_ids: list[StrictInt] | None = Field(default=None, max_length=20)
+    sprint_ids: list[StrictInt] | None = Field(default=None, max_length=50)
     checklist: list[ChecklistItem] | None = Field(default=None, max_length=50)
 
 
@@ -187,7 +191,7 @@ class Move(Version):
     status: str
     priority: StrictInt = 0
     sprint_id: StrictInt | None = Field(default=None, gt=0)
-    sprint_ids: list[StrictInt] | None = Field(default=None, max_length=20)
+    sprint_ids: list[StrictInt] | None = Field(default=None, max_length=50)
     reason: str = Field(default="", max_length=1000)
     resolution: Literal["Done", "Fixed", "Duplicate", "Won't Do", "Cannot Reproduce", "Other"] = "Done"
 

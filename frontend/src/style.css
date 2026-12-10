@@ -3133,3 +3133,68 @@ summary {
 .calendar-sprint-label.end {
   text-align: right;
 }
+
+.planner-sprints-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 14px;
+  padding: 10px 12px;
+  background: hsl(var(--muted) / 0.2);
+  border: 1px solid hsl(var(--border) / 0.7);
+  border-radius: 10px;
+}
+
+.planner-sprints-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: hsl(var(--muted-foreground));
+}
+
+.planner-sprint-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #dcfce7;
+  color: #166534;
+  border: 1px solid #86efac;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.planner-sprint-chip-remove {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.planner-sprint-chip-remove:hover {
+  color: #b91c1c;
+  background: rgba(185, 28, 28, 0.12);
+}
+
+.planner-sprint-add-select {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  border: 1px dashed #16a34a;
+  background: hsl(var(--card));
+  color: #15803d;
+  cursor: pointer;
+}
