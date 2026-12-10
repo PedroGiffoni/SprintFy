@@ -210,10 +210,13 @@ def catalogue(db, user, rows):
                 if available and value is not None:
                     values.add(int(value))
             model = {"supplier": Supplier, "user": User, "sprint": Sprint}[kind]
+            q = select(model).where(model.id.in_(values))
+            if kind == "sprint":
+                q = q.execution_options(skip_board_scope=True)
             names = (
                 {
                     value.id: (value.username if kind == "user" else value.name)
-                    for value in db.scalars(select(model).where(model.id.in_(values)))
+                    for value in db.scalars(q)
                 }
                 if values
                 else {}

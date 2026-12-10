@@ -202,7 +202,7 @@ const taskSchema = z.object({
   report_service: z.string().trim().min(1).max(200),
   supplier_id: z.string().min(1),
   assignee_user_id: z.string(),
-  sprint_tag: z.string().trim().max(40).optional(),
+  sprint_id: z.string().optional(),
   due: z.string(),
   priority: z.coerce.number().int(),
   work_type: z.enum(["epic", "story", "task", "bug", "subtask"]),
@@ -302,9 +302,10 @@ function TaskFormFields({ suppliers, selfAssigned, task, submit, catalog }: Task
     ?? projects.find((project) => project.order_id === existingOrder?.id && project.name === task?.report_project);
   const [estimatePolicy, setEstimatePolicy] = useState("absent");
   const [labels, setLabels] = useState<TaskLabel[]>(task?.labels ?? []);
-  const initialSprintLabel = task?.labels?.find(
-    (label) => label.color.toUpperCase() === "#16A34A" || /^sprint\b/i.test(label.text.trim()),
-  );
+  const creationSprints = useQuery({
+    queryKey: ["sprint-creation-options"],
+    queryFn: () => api<{ id: number; name: string; starts: string; ends: string; state: string }[]>("/sprints/creation-options"),
+  });
   const canEditInternalAssignee = Boolean(task) && !selfAssigned;
   const assignees = useQuery({ queryKey: ["task-assignees"], enabled: canEditInternalAssignee, queryFn: () => api<{ id: number; username: string; role: string }[]>("/directory/assignees") });
   useEffect(() => setLabels(task?.labels ?? []), [task?.id, task?.version]);
@@ -324,7 +325,7 @@ function TaskFormFields({ suppliers, selfAssigned, task, submit, catalog }: Task
       report_service: task?.report_service ?? "",
       supplier_id: task?.supplier_id?.toString() ?? (selfAssigned ? String(suppliers[0]?.id ?? "") : ""),
       assignee_user_id: task?.assignee_user_id?.toString() ?? "",
-      sprint_tag: initialSprintLabel?.text ?? "",
+      sprint_id: task?.sprint_id ? String(task.sprint_id) : "",
       due: task?.due ?? "",
       priority: task ? normalizePriority(task.priority) : 3,
       work_type: task?.work_type ?? "task",
@@ -339,16 +340,10 @@ function TaskFormFields({ suppliers, selfAssigned, task, submit, catalog }: Task
   return (
     <form
       className="card-editor"
-      onSubmit={handleSubmit(({ orderId: selectedOrderId, projectId, assignee_user_id, sprint_tag, ...values }) => {
+      onSubmit={handleSubmit(({ orderId: selectedOrderId, projectId, assignee_user_id, sprint_id, ...values }) => {
         const order = orders.find((item) => String(item.id) === selectedOrderId);
         const project = projects.find((item) => String(item.id) === projectId && item.order_id === order?.id);
         if (!order || !project) return;
-        const cleanSprint = (sprint_tag ?? "").trim();
-        if (!task && !cleanSprint) return;
-        const baseLabels = labels.filter((label) => !initialSprintLabel || label.text !== initialSprintLabel.text);
-        const finalLabels = cleanSprint && !baseLabels.some((label) => label.text.trim().toLowerCase() === cleanSprint.toLowerCase())
-          ? [{ text: cleanSprint, color: "#16A34A" }, ...baseLabels].slice(0, 8)
-          : baseLabels;
         return submit({
           ...values,
           report_os: order.code,
@@ -357,10 +352,10 @@ function TaskFormFields({ suppliers, selfAssigned, task, submit, catalog }: Task
           supplier_id: selfAssigned ? (suppliers[0]?.id ?? Number(values.supplier_id)) : Number(values.supplier_id),
           due: values.due || null,
           parent_id: values.parent_id ? Number(values.parent_id) : null,
-          labels: finalLabels,
+          labels,
           ...(task
             ? { version: task.version, assignee_user_id: assignee_user_id ? Number(assignee_user_id) : null }
-            : { estimate_policy: estimatePolicy, sprint_id: null }),
+            : { estimate_policy: estimatePolicy, sprint_id: sprint_id ? Number(sprint_id) : null }),
         });
       })}
     >
@@ -386,14 +381,18 @@ function TaskFormFields({ suppliers, selfAssigned, task, submit, catalog }: Task
         </Label>
       </div>
       <div className="card-form-grid">
-        <Label title="Sprint">
-          <input
-            {...register("sprint_tag")}
-            required={!task}
-            maxLength={40}
-            placeholder="Ex.: Sprint 12 - 01/12 a 15/12"
-          />
-        </Label>
+        {!task && (
+          <Label title="Sprint (opcional no Backlog)">
+            <select {...register("sprint_id")}>
+              <option value="">Sem sprint · Backlog</option>
+              {creationSprints.data?.map((sprint) => (
+                <option key={sprint.id} value={sprint.id}>
+                  {sprint.name} ({sprint.starts} a {sprint.ends})
+                </option>
+              ))}
+            </select>
+          </Label>
+        )}
         <Label title="Urgência / Prioridade">
           <select {...register("priority")}>
             {PRIORITIES.map((item) => (
@@ -923,13 +922,8 @@ export function Board({
   const [creating, setCreating] = useState(false);
   const [creatingColumn, setCreatingColumn] = useState<string | null>(null);
   const eligibleSprints = sprints.filter((sprint) => sprint.state !== "closed");
-  const defaultSprintId = eligibleSprints.find((sprint) => sprint.state === "active")?.id ?? eligibleSprints[0]?.id ?? null;
-  const [targetSprintId, setTargetSprintId] = useState<number | null>(defaultSprintId);
-  useEffect(() => {
-    if (targetSprintId == null || !eligibleSprints.some((sprint) => sprint.id === targetSprintId)) {
-      setTargetSprintId(defaultSprintId);
-    }
-  }, [defaultSprintId, eligibleSprints, targetSprintId]);
+  const [pendingSprintMove, setPendingSprintMove] = useState<{ task: Task; status: string } | null>(null);
+  const [modalSprintId, setModalSprintId] = useState<string>("");
   const [advancedQuery, setAdvancedQuery] = useState("");
   const [appliedAdvancedQuery, setAppliedAdvancedQuery] = useState("");
   useEffect(() => {
@@ -1035,14 +1029,17 @@ export function Board({
       );
     } else {
       const nextStatus = target?.status ?? String(event.over!.id);
+      if ((nextStatus === "backlog_sprint" || nextStatus === "todo") && !task.sprint_id) {
+        const first = eligibleSprints.find((s) => s.state === "active") ?? eligibleSprints[0];
+        setModalSprintId(first ? String(first.id) : "");
+        setPendingSprintMove({ task, status: nextStatus });
+        return;
+      }
       run(() =>
         api(`/tasks/${task.id}/move`, "POST", {
           version: task.version,
           status: nextStatus,
           priority: task.priority,
-          ...(nextStatus === "backlog_sprint" && !task.sprint_id && targetSprintId
-            ? { sprint_id: targetSprintId }
-            : {}),
         }),
       );
     }
@@ -1173,22 +1170,6 @@ export function Board({
           <h2 id="kanban-heading">{boardName ?? "Quadro Kanban"}</h2>
         </div>
         <div className="plan-header-actions">
-          {eligibleSprints.length > 0 && (
-            <label className="plan-sprint-picker">
-              <span>Sprint padrão</span>
-              <select
-                value={targetSprintId ?? ""}
-                onChange={(event) => setTargetSprintId(event.target.value ? Number(event.target.value) : null)}
-                aria-label="Sprint padrão para Backlog Sprint"
-              >
-                {eligibleSprints.map((sprint) => (
-                  <option key={sprint.id} value={sprint.id}>
-                    {sprint.name} ({sprint.state === "active" ? "ativa" : "planejada"})
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
           {onShareBoard && (
             <button type="button" className="primary" onClick={onShareBoard}>
               <Share2 size={15} aria-hidden="true" /> Compartilhar
@@ -1381,6 +1362,73 @@ export function Board({
           </DragOverlay>
         </DndContext>}
         </>
+      )}
+      {pendingSprintMove && (
+        <div className="dialog-backdrop" role="dialog" aria-modal="true" aria-label="Vincular Sprint">
+          <div className="dialog">
+            <div className="section-title">
+              <h3>Vincular Sprint obrigatória</h3>
+              <button type="button" className="icon-button" aria-label="Fechar" onClick={() => setPendingSprintMove(null)}>
+                <X size={18} />
+              </button>
+            </div>
+            <p className="muted">
+              Para mover <strong>{pendingSprintMove.task.title}</strong> para{" "}
+              <strong>{columns.find((col) => col.key === pendingSprintMove.status)?.title ?? pendingSprintMove.status}</strong>, selecione uma sprint:
+            </p>
+            {eligibleSprints.length > 0 ? (
+              <>
+                <Label title="Sprint">
+                  <select value={modalSprintId} onChange={(event) => setModalSprintId(event.target.value)} required>
+                    <option value="">Selecione uma sprint…</option>
+                    {eligibleSprints.map((sprint) => (
+                      <option key={sprint.id} value={sprint.id}>
+                        {sprint.name} ({sprint.starts} a {sprint.ends})
+                      </option>
+                    ))}
+                  </select>
+                </Label>
+                <div className="actions">
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={!modalSprintId}
+                    onClick={() => {
+                      const moveReq = pendingSprintMove;
+                      const chosenId = Number(modalSprintId);
+                      setPendingSprintMove(null);
+                      void run(() =>
+                        api(`/tasks/${moveReq.task.id}/move`, "POST", {
+                          version: moveReq.task.version,
+                          status: moveReq.status,
+                          priority: moveReq.task.priority,
+                          sprint_id: chosenId,
+                        }),
+                      );
+                    }}
+                  >
+                    Vincular e mover
+                  </button>
+                  <button type="button" onClick={() => setPendingSprintMove(null)}>
+                    Cancelar
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p>Nenhuma sprint ativa ou planejada encontrada.</p>
+                <div className="actions">
+                  <Link className="primary" to="/sprints" onClick={() => setPendingSprintMove(null)}>
+                    Ir para Configuração de Sprints
+                  </Link>
+                  <button type="button" onClick={() => setPendingSprintMove(null)}>
+                    Fechar
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
       )}
     </>
   );

@@ -56,7 +56,10 @@ export function Sprints({
   return (
     <section className="panel">
       <div className="section-title">
-        <h2>Sprints</h2>
+        <div>
+          <h2>Configuração de Sprints</h2>
+          <p className="muted">Crie, edite e exclua sprints com nome e período. Elas ficam disponíveis na criação de atividades, filtros e relatórios.</p>
+        </div>
         {canCreateAndDelete && (
           <button
             className="primary"
@@ -75,18 +78,11 @@ export function Sprints({
           className="inline-form"
           onSubmit={submit}
         >
-          <Label title="Nome">
-            <input name="name" defaultValue={editing?.name} required />
-          </Label>
-          <Label title="Objetivo">
-            <textarea
-              name="objective"
-              defaultValue={editing?.objective}
-              required
-            />
+          <Label title="Nome da sprint">
+            <input name="name" defaultValue={editing?.name} placeholder="Ex.: Sprint 12" required />
           </Label>
           <div className="form-grid">
-            <Label title="Início">
+            <Label title="Data de início">
               <input
                 type="date"
                 name="starts"
@@ -94,7 +90,7 @@ export function Sprints({
                 required
               />
             </Label>
-            <Label title="Término">
+            <Label title="Data de fim">
               <input
                 type="date"
                 name="ends"
@@ -103,9 +99,21 @@ export function Sprints({
               />
             </Label>
           </div>
-          <button className="primary">
-            {editing ? "Salvar sprint" : "Criar sprint"}
-          </button>
+          <Label title="Objetivo (opcional)">
+            <textarea
+              name="objective"
+              defaultValue={editing?.objective ?? ""}
+              placeholder="Resumo do foco desta sprint (opcional)"
+            />
+          </Label>
+          <div className="actions">
+            <button className="primary">
+              {editing ? "Salvar sprint" : "Criar sprint"}
+            </button>
+            <button type="button" onClick={() => { setCreating(false); setEditing(null); }}>
+              Cancelar
+            </button>
+          </div>
         </form>
       )}
       {rows.map((row) => (
@@ -140,7 +148,7 @@ export function Sprints({
                   Adicionar do backlog
                 </button>
               )}
-              {row.state === "planned" && (
+              {row.state !== "closed" && (
                 <>
                   <button
                     onClick={() => {

@@ -164,6 +164,7 @@ class TaskCreate(TaskInput):
 
 class TaskEdit(TaskInput):
     version: StrictInt = Field(gt=0)
+    sprint_id: StrictInt | None = Field(default=None, gt=0)
 
 
 class Move(Version):
@@ -771,7 +772,7 @@ class Decision(Version):
 
 class SprintInput(Input):
     name: str = Field(min_length=1, max_length=160)
-    objective: str = Field(max_length=5000)
+    objective: str = Field(default="", max_length=5000)
     starts: date
     ends: date
 

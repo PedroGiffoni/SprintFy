@@ -3247,8 +3247,7 @@ def update_task_schedule(
 
 
 def eligible_creation_sprints(user):
-    return select(Sprint).where(
-        Sprint.board_id == user.active_board_id,
+    return select(Sprint).execution_options(skip_board_scope=True).where(
         Sprint.archived.is_(False),
         Sprint.state.in_(("planned", "active")),
     )
@@ -3256,10 +3255,8 @@ def eligible_creation_sprints(user):
 
 @app.get(PREFIX + "/sprints/creation-options")
 def sprint_creation_options(user=Depends(current_user), db=Depends(get_db)):
-    if user.role != "supplier":
-        require(user, "create_tasks")
     rows = db.scalars(eligible_creation_sprints(user).order_by(Sprint.starts.desc(), Sprint.id.desc()))
-    return [{"id": row.id, "name": row.name, "state": row.state} for row in rows]
+    return [{"id": row.id, "name": row.name, "starts": row.starts, "ends": row.ends, "state": row.state} for row in rows]
 
 
 def link_task_to_sprint(db, user, task, sprint):
@@ -3757,9 +3754,7 @@ def update_values(identity: int, data: FieldValues, user=Depends(current_user), 
 
 @app.get(PREFIX + "/sprints")
 def sprints(user=Depends(current_user), db=Depends(get_db)):
-    query = select(Sprint).where(Sprint.archived.is_(False))
-    if user.role == "supplier":
-        query = query.where(Sprint.id.in_(scoped_tasks(db, user).with_only_columns(Task.sprint_id)))
+    query = select(Sprint).execution_options(skip_board_scope=True).where(Sprint.archived.is_(False))
     return [
         {
             "id": row.id,
@@ -3771,7 +3766,7 @@ def sprints(user=Depends(current_user), db=Depends(get_db)):
             "owner_id": row.owner_id,
             "version": row.version,
         }
-        for row in db.scalars(query.order_by(Sprint.id.desc()))
+        for row in db.scalars(query.order_by(Sprint.starts.desc(), Sprint.id.desc()))
     ]
 
 
@@ -4708,12 +4703,12 @@ def update_sprint(
     db=Depends(get_db),
 ):
     require(user, "manage_sprints")
-    row = db.get(Sprint, identity, with_for_update=True)
+    row = db.scalar(select(Sprint).execution_options(skip_board_scope=True).where(Sprint.id == identity).with_for_update())
     if not row or row.archived:
         fail("Sprint não encontrada.", 404)
     version(row, expected_version)
-    if row.state != "planned":
-        fail("Somente sprint planejada pode ter seus dados alterados.", 409)
+    if row.state == "closed":
+        fail("Sprint encerrada não pode ter seus dados alterados.", 409)
     if data.ends < data.starts:
         fail("Período inválido.")
     row.name, row.objective, row.starts, row.ends = (
@@ -4732,14 +4727,14 @@ def archive_sprint(
     identity: int, expected_version: int, user=Depends(current_user), db=Depends(get_db)
 ):
     internal_manager(user)
-    row = db.get(Sprint, identity, with_for_update=True)
+    row = db.scalar(select(Sprint).execution_options(skip_board_scope=True).where(Sprint.id == identity).with_for_update())
     if not row or row.archived:
         fail("Sprint não encontrada.", 404)
     version(row, expected_version)
     tasks = {
         task.id: task
         for task in db.scalars(
-            select(Task).where(Task.sprint_id == identity).order_by(Task.id).with_for_update()
+            select(Task).execution_options(skip_board_scope=True).where(Task.sprint_id == identity).order_by(Task.id).with_for_update()
         )
     }
     for link in db.scalars(select(SprintTask).where(SprintTask.sprint_id == identity)):

@@ -505,20 +505,17 @@ def move_task(db, user, task, data):
                 link.active_key = None
             task.sprint_id = None
             audit(db, user, "task", task.id, "removed_from_sprint", sprint_id=previous_sprint_id)
-        elif data.status == "backlog_sprint":
+        elif data.status in {"backlog_sprint", "todo"}:
             requested_sprint_id = getattr(data, "sprint_id", None)
             target_sprint = None
             if requested_sprint_id is not None:
-                target_sprint = db.get(Sprint, requested_sprint_id)
+                target_sprint = db.scalar(
+                    select(Sprint).execution_options(skip_board_scope=True).where(Sprint.id == requested_sprint_id)
+                )
                 if not target_sprint or target_sprint.archived or target_sprint.state == "closed":
                     fail("Selecione uma sprint ativa ou planejada válida.")
             elif task.sprint_id is None:
-                target_sprint = db.scalar(
-                    select(Sprint)
-                    .where(Sprint.archived.is_(False), Sprint.state.in_(["active", "planned"]))
-                    .order_by(Sprint.state.asc(), Sprint.id.desc())
-                    .limit(1)
-                )
+                fail("Selecione uma sprint para mover esta atividade para Backlog Sprint ou A fazer.")
             if target_sprint and task.sprint_id != target_sprint.id:
                 if task.sprint_id is not None:
                     for link in db.scalars(

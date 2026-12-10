@@ -4,6 +4,7 @@ import { NavLink, useLocation } from "react-router-dom";
 import {
   LayoutDashboard,
   ListTodo,
+  CalendarRange,
   Columns3,
   UsersRound,
   ChartNoAxesCombined,
@@ -81,6 +82,13 @@ function Navigation({
       to: "/",
       label: "Visão geral",
       icon: LayoutDashboard,
+      group: "Operação",
+      visible: true,
+    },
+    {
+      to: "/sprints",
+      label: "Configuração de Sprints",
+      icon: CalendarRange,
       group: "Operação",
       visible: true,
     },

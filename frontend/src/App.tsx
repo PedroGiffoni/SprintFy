@@ -32,7 +32,7 @@ import {
 } from "./types";
 import { TaskList, Board, TaskDetail } from "./Tasks";
 import { PlansView } from "./Plans";
-import { Suppliers, Professionals, Administration, BoardAdministration } from "./Management";
+import { Sprints, Suppliers, Professionals, Administration, BoardAdministration } from "./Management";
 import { Planning } from "./Planning";
 import { FilterSubscriptions } from "./FilterSubscriptions";
 const Dashboard = lazy(() => import("./Analytics").then(({ Dashboard }) => ({ default: Dashboard })));
@@ -228,7 +228,7 @@ export default function App() {
   });
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const isRegistryPage = /^\/(os|projetos|profissionais(?:\/tarifas)?|catalogo-de-servicos|planos)\/?$/i.test(pathname);
+  const isRegistryPage = /^\/(os|projetos|profissionais(?:\/tarifas)?|catalogo-de-servicos|planos|sprints)\/?$/i.test(pathname);
   const isPlanWorkspace = /^\/(planos\/|kanban)/i.test(pathname);
   const session = useQuery({
     queryKey: ["session"],
@@ -674,7 +674,18 @@ export default function App() {
                 />
               }
             />
-            <Route path="/sprints" element={<Navigate to="/planos" replace />} />
+            <Route
+              path="/sprints"
+              element={
+                <Sprints
+                  rows={sprints.data ?? []}
+                  canManage={can("manage_sprints")}
+                  canCreateAndDelete={account.role === "admin" || account.role === "manager"}
+                  canReopen={can("reopen_sprints")}
+                  run={run}
+                />
+              }
+            />
             <Route path="/planejamento" element={<Planning suppliers={suppliers.data ?? []} canPlan={account.role !== "supplier"} canCapacity={account.role !== "supplier"} canWorkflow={account.role !== "supplier"} canAutomation={account.role !== "supplier"} run={run} />} />
             <Route path="/filtros-salvos" element={<FilterSubscriptions run={run} />} />
             <Route
