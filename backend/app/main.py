@@ -3288,10 +3288,10 @@ def link_task_to_sprint(db, user, task, sprint):
 def create_task(data: TaskCreate, user=Depends(current_user), db=Depends(get_db)):
     if user.role == "supplier":
         professional = supplier_for(db, user)
-        if not professional or data.supplier_id != professional.id or data.assignee_user_id is not None:
-            fail("O profissional só pode criar cards para si.", 403)
-    else:
-        require(user, "create_tasks")
+        if not professional:
+            fail("Perfil profissional não vinculado.", 403)
+        if data.assignee_user_id is not None:
+            fail("O profissional não pode definir responsável interno.", 403)
     sprint = None
     if data.sprint_id is not None:
         sprint = db.scalar(

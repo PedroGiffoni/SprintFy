@@ -519,8 +519,6 @@ def move_task(db, user, task, data):
                     .order_by(Sprint.state.asc(), Sprint.id.desc())
                     .limit(1)
                 )
-                if not target_sprint:
-                    fail("Crie uma sprint antes de mover atividades para Backlog Sprint.")
             if target_sprint and task.sprint_id != target_sprint.id:
                 if task.sprint_id is not None:
                     for link in db.scalars(

@@ -202,7 +202,7 @@ const taskSchema = z.object({
   report_service: z.string().trim().min(1).max(200),
   supplier_id: z.string().min(1),
   assignee_user_id: z.string(),
-  sprint_id: z.string().optional(),
+  sprint_tag: z.string().trim().max(40).optional(),
   due: z.string(),
   priority: z.coerce.number().int(),
   work_type: z.enum(["epic", "story", "task", "bug", "subtask"]),
@@ -302,11 +302,9 @@ function TaskFormFields({ suppliers, selfAssigned, task, submit, catalog }: Task
     ?? projects.find((project) => project.order_id === existingOrder?.id && project.name === task?.report_project);
   const [estimatePolicy, setEstimatePolicy] = useState("absent");
   const [labels, setLabels] = useState<TaskLabel[]>(task?.labels ?? []);
-  const creationSprints = useQuery({
-    queryKey: ["sprint-creation-options"],
-    queryFn: () => api<Pick<Sprint, "id" | "name" | "state">[]>("/sprints/creation-options"),
-    enabled: !task,
-  });
+  const initialSprintLabel = task?.labels?.find(
+    (label) => label.color.toUpperCase() === "#16A34A" || /^sprint\b/i.test(label.text.trim()),
+  );
   const canEditInternalAssignee = Boolean(task) && !selfAssigned;
   const assignees = useQuery({ queryKey: ["task-assignees"], enabled: canEditInternalAssignee, queryFn: () => api<{ id: number; username: string; role: string }[]>("/directory/assignees") });
   useEffect(() => setLabels(task?.labels ?? []), [task?.id, task?.version]);
@@ -326,7 +324,7 @@ function TaskFormFields({ suppliers, selfAssigned, task, submit, catalog }: Task
       report_service: task?.report_service ?? "",
       supplier_id: task?.supplier_id?.toString() ?? (selfAssigned ? String(suppliers[0]?.id ?? "") : ""),
       assignee_user_id: task?.assignee_user_id?.toString() ?? "",
-      sprint_id: "",
+      sprint_tag: initialSprintLabel?.text ?? "",
       due: task?.due ?? "",
       priority: task ? normalizePriority(task.priority) : 3,
       work_type: task?.work_type ?? "task",
@@ -341,22 +339,28 @@ function TaskFormFields({ suppliers, selfAssigned, task, submit, catalog }: Task
   return (
     <form
       className="card-editor"
-      onSubmit={handleSubmit(({ orderId: selectedOrderId, projectId, assignee_user_id, sprint_id, ...values }) => {
+      onSubmit={handleSubmit(({ orderId: selectedOrderId, projectId, assignee_user_id, sprint_tag, ...values }) => {
         const order = orders.find((item) => String(item.id) === selectedOrderId);
         const project = projects.find((item) => String(item.id) === projectId && item.order_id === order?.id);
         if (!order || !project) return;
+        const cleanSprint = (sprint_tag ?? "").trim();
+        if (!task && !cleanSprint) return;
+        const baseLabels = labels.filter((label) => !initialSprintLabel || label.text !== initialSprintLabel.text);
+        const finalLabels = cleanSprint && !baseLabels.some((label) => label.text.trim().toLowerCase() === cleanSprint.toLowerCase())
+          ? [{ text: cleanSprint, color: "#16A34A" }, ...baseLabels].slice(0, 8)
+          : baseLabels;
         return submit({
           ...values,
           report_os: order.code,
           report_project: project.name,
           project_id: project.id,
-          supplier_id: selfAssigned ? suppliers[0].id : Number(values.supplier_id),
+          supplier_id: selfAssigned ? (suppliers[0]?.id ?? Number(values.supplier_id)) : Number(values.supplier_id),
           due: values.due || null,
           parent_id: values.parent_id ? Number(values.parent_id) : null,
-          labels,
+          labels: finalLabels,
           ...(task
             ? { version: task.version, assignee_user_id: assignee_user_id ? Number(assignee_user_id) : null }
-            : { estimate_policy: estimatePolicy, sprint_id: sprint_id ? Number(sprint_id) : null }),
+            : { estimate_policy: estimatePolicy, sprint_id: null }),
         });
       })}
     >
@@ -381,20 +385,25 @@ function TaskFormFields({ suppliers, selfAssigned, task, submit, catalog }: Task
           </select>
         </Label>
       </div>
-      {!task && <Label title="Sprint (opcional)">
-        <select {...register("sprint_id")}>
-          <option value="">Sem sprint · Backlog</option>
-          {creationSprints.data?.map((sprint) => (
-            <option key={sprint.id} value={sprint.id}>
-              {sprint.name} · {sprint.state === "active" ? "Ativa" : "Planejada"}
-            </option>
-          ))}
-        </select>
-        {creationSprints.isPending && <small role="status">Carregando sprints…</small>}
-        {creationSprints.isError && <button type="button" className="link" onClick={() => void creationSprints.refetch()}>
-          Recarregar sprints
-        </button>}
-      </Label>}
+      <div className="card-form-grid">
+        <Label title="Sprint">
+          <input
+            {...register("sprint_tag")}
+            required={!task}
+            maxLength={40}
+            placeholder="Ex.: Sprint 12 - 01/12 a 15/12"
+          />
+        </Label>
+        <Label title="Urgência / Prioridade">
+          <select {...register("priority")}>
+            {PRIORITIES.map((item) => (
+              <option key={item.value} value={item.value}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+        </Label>
+      </div>
       <div className="card-form-grid">
         <Label title="Serviço do catálogo">
           <select {...register("report_service")} required>
@@ -566,15 +575,6 @@ function TaskFormFields({ suppliers, selfAssigned, task, submit, catalog }: Task
             </Label>}
             <Label title="Prazo">
               <input type="date" {...register("due")} />
-            </Label>
-            <Label title="Urgência / Prioridade">
-              <select {...register("priority")}>
-                {PRIORITIES.map((item) => (
-                  <option key={item.value} value={item.value}>
-                    {item.label}
-                  </option>
-                ))}
-              </select>
             </Label>
           </div>
         </div>
@@ -1162,7 +1162,7 @@ export function Board({
   ];
   const displayedFields = visibleFields.length ? visibleFields : availableFields.slice(0, 8).map((field) => field.key);
   const saveSchedule = (task: Task, planned_start: string, due: string) => run(() => api(`/tasks/${task.id}/schedule`, "PUT", { version: task.version, planned_start: planned_start || null, due: due || null }));
-  const canCreateCard = account.permissions.includes("create_tasks") || (account.role === "supplier" && suppliers[0]?.active);
+  const canCreateCard = true;
   const sprintNameById = new Map(sprints.map((sprint) => [sprint.id, sprint.name]));
   return (
     <>
