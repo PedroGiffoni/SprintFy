@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { X } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "./api";
 import { Label } from "./App";
@@ -66,23 +67,90 @@ export function WorkCatalog({ kind, canManage }: { kind: "orders" | "projects"; 
       </div>
       {catalog.isPending && <p role="status">Carregando cadastro…</p>}
       {catalog.isError && <p role="alert">{catalog.error.message}</p>}
-      {error && <p className="rejection" role="alert">{error}</p>}
+      {error && !editing && <p className="rejection" role="alert">{error}</p>}
       {canManage && editing && (
-        <form key={currentId ?? "new"} className="inline-form" onSubmit={save}>
-          <h3>{current ? "Editar cadastro" : isOrder ? "Cadastrar O.S." : "Cadastrar projeto"}</h3>
-          <div className="form-grid">
-            {isOrder ? <Label title="Código"><input name="code" defaultValue={current && "code" in current ? current.code : ""} required maxLength={100} /></Label>
-              : <Label title="O.S."><select name="order_id" defaultValue={current && "order_id" in current ? current.order_id : ""} required>
-                  <option value="">Selecione uma O.S.</option>
-                  {orders.map((order) => <option key={order.id} value={order.id}>{orderName(order.id)}</option>)}
-                </select></Label>}
-            <Label title="Nome"><input name="name" defaultValue={current?.name ?? ""} required maxLength={isOrder ? 160 : 200} /></Label>
-          </div>
-          <div className="actions">
-            <button className="primary" disabled={busy}>Salvar</button>
-            <button type="button" disabled={busy} onClick={() => { setEditing(null); setError(""); }}>Cancelar</button>
-          </div>
-        </form>
+        <div
+          className="planner-modal-backdrop"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !busy) {
+              setEditing(null);
+              setError("");
+            }
+          }}
+        >
+          <section
+            className="planner-modal"
+            style={{ width: "min(580px, 100%)" }}
+            role="dialog"
+            aria-modal="true"
+            aria-label={current ? (isOrder ? "Editar O.S." : "Editar projeto") : isOrder ? "Cadastrar O.S." : "Cadastrar projeto"}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && !busy) {
+                setEditing(null);
+                setError("");
+              }
+            }}
+          >
+            <div className="planner-modal-topbar">
+              <div className="planner-modal-topbar-left">
+                <span className="eyebrow">{isOrder ? "ORDENS DE SERVIÇO" : "PROJETOS"}</span>
+                <strong>{current ? (isOrder ? "Editar O.S." : "Editar projeto") : isOrder ? "Cadastrar O.S." : "Cadastrar projeto"}</strong>
+              </div>
+              <button
+                type="button"
+                aria-label="Fechar"
+                disabled={busy}
+                onClick={() => {
+                  setEditing(null);
+                  setError("");
+                }}
+              >
+                <X size={18} aria-hidden="true" /> Fechar
+              </button>
+            </div>
+            <div style={{ padding: "22px 24px", overflowY: "auto" }}>
+              {error && <p className="rejection" role="alert" style={{ marginBottom: "12px" }}>{error}</p>}
+              <form key={currentId ?? "new"} className="card-editor" onSubmit={save}>
+                <div className="form-grid" style={{ gridTemplateColumns: "1fr" }}>
+                  {isOrder ? (
+                    <Label title="Código">
+                      <input name="code" defaultValue={current && "code" in current ? current.code : ""} required maxLength={100} autoFocus />
+                    </Label>
+                  ) : (
+                    <Label title="O.S.">
+                      <select name="order_id" defaultValue={current && "order_id" in current ? current.order_id : ""} required autoFocus>
+                        <option value="">Selecione uma O.S.</option>
+                        {orders.map((order) => (
+                          <option key={order.id} value={order.id}>
+                            {orderName(order.id)}
+                          </option>
+                        ))}
+                      </select>
+                    </Label>
+                  )}
+                  <Label title="Nome">
+                    <input name="name" defaultValue={current?.name ?? ""} required maxLength={isOrder ? 160 : 200} />
+                  </Label>
+                </div>
+                <div className="actions" style={{ justifyContent: "flex-end", marginTop: "8px" }}>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setEditing(null);
+                      setError("");
+                    }}
+                  >
+                    Cancelar
+                  </button>
+                  <button className="primary" disabled={busy}>
+                    {busy ? "Salvando…" : "Salvar"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </section>
+        </div>
       )}
       {catalog.data && (rows.length === 0 ? <p>Nenhum cadastro disponível.{!isOrder && orders.length === 0 && " Cadastre uma O.S. primeiro."}</p>
         : <div className="table-wrap"><table>
