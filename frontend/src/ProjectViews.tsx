@@ -240,7 +240,7 @@ export function filterBoardTasks(
             const hasSprint = (task.sprint_ids?.length ?? 0) > 0 || task.sprint_id !== null;
             matched = value === "supplier" ? task.supplier_id === null : value === "sprint" ? !hasSprint : value === "label" ? !task.labels?.length : value === "due" ? !task.due : task.values?.[value] == null || task.values?.[value] === ""; break;
           }
-          case "is": matched = value === "closed" ? task.status === "done" : value === "open" ? task.status !== "done" : value === "overdue" ? !!task.due && task.due < new Date().toISOString().slice(0, 10) && task.status !== "done" : false; break;
+          case "is": matched = value === "closed" ? task.status === "done" : value === "open" ? task.status !== "done" : value === "overdue" ? !!task.due && task.due < localDate(new Date()) && task.status !== "done" : false; break;
           default:
             matched = key.startsWith("field.")
               ? any(task.values?.[key.slice(6)])
@@ -645,7 +645,7 @@ export function PlanChartsView({
   columns: ProjectColumn[];
   suppliers: { id: number; name: string }[];
 }) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDate(new Date());
   const categoryOf = (task: Task): "not_started" | "in_progress" | "overdue" | "done" => {
     if (task.status === "done") return "done";
     if (task.due && task.due < today) return "overdue";

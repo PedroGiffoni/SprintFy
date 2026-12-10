@@ -1,10 +1,36 @@
 from decimal import Decimal, ROUND_HALF_UP
 from sqlalchemy import select
-from .models import CatalogOrder, CatalogProject, Sprint, SprintTask, Audit, SchemaVersion, KanbanColumn, Task
+from .models import Board, BoardMember, CatalogOrder, CatalogProject, Sprint, SprintTask, Audit, SchemaVersion, KanbanColumn, Task
 from .repositories import filtered_tasks
 from .security import allowed
 from .services import task_payloads_batch, cost_cents
 from .settings import local_today, timestamp_date
+
+
+def resolve_report_board_ids(db, user, order_id=None):
+    """Return authorized active board IDs for reporting, optionally scoped to one O.S."""
+    if user.role == "admin":
+        accessible_boards = list(db.scalars(select(Board).where(Board.active.is_(True))))
+    else:
+        accessible_boards = list(
+            db.scalars(
+                select(Board).where(
+                    Board.active.is_(True),
+                    Board.id.in_(select(BoardMember.board_id).where(BoardMember.user_id == user.id)),
+                )
+            )
+        )
+    if order_id is None:
+        return [b.id for b in accessible_boards]
+    order_row = db.get(CatalogOrder, order_id)
+    if not order_row:
+        return []
+    code_lower = order_row.code.strip().lower()
+    return [
+        b.id
+        for b in accessible_boards
+        if b.order_code and b.order_code.strip().lower() == code_lower
+    ]
 
 
 def records(
@@ -50,7 +76,7 @@ def records(
     rows = list(
         db.scalars(task_query)
     )
-    sprint = db.get(Sprint, sprint_id) if sprint_id else None
+    sprint = db.scalar(select(Sprint).execution_options(skip_board_scope=True).where(Sprint.id == sprint_id)) if sprint_id else None
     links = (
         {
             link.task_id: link
@@ -77,10 +103,12 @@ def records(
             payload["report_os"], payload["report_project"] = projects[task.project_id]
         if sprint_id is not None and financial:
             payload["cost_cents"] = cost_cents(db, task, sprint_id)
-        if sprint and sprint.state == "closed" and links[task.id].snapshot:
-            snapshot = links[task.id].snapshot
+        link = links.get(task.id)
+        if sprint and sprint.state == "closed" and link and link.snapshot:
+            snapshot = link.snapshot
             closed_event = db.scalar(
                 select(Audit)
+                .execution_options(skip_board_scope=True)
                 .where(
                     Audit.entity == "sprint", Audit.entity_id == sprint_id, Audit.action == "close"
                 )
@@ -138,20 +166,33 @@ def records(
 
 
 def indicators(db, rows):
-    status_titles = {column.key: column.title for column in db.scalars(select(KanbanColumn))}
+    status_titles = {}
+    for column in db.scalars(
+        select(KanbanColumn)
+        .execution_options(skip_board_scope=True)
+        .order_by((KanbanColumn.board_id == 1).desc(), KanbanColumn.board_id, KanbanColumn.view_order)
+    ):
+        status_titles.setdefault(column.key, column.title)
     done = sum(row["status"] == "done" for row in rows)
     with_due = [row for row in rows if row["status"] == "done" and row["due"]]
-    on_time = 0
-    for row in with_due:
-        completed = db.scalar(
+    due_ids = [row["id"] for row in with_due]
+    latest_status_audit = {}
+    if due_ids:
+        for ev in db.scalars(
             select(Audit)
+            .execution_options(skip_board_scope=True)
             .where(
                 Audit.entity == "task",
-                Audit.entity_id == row["id"],
+                Audit.entity_id.in_(due_ids),
                 Audit.action == "status_changed",
             )
-            .order_by(Audit.id.desc())
-        )
+            .order_by(Audit.entity_id, Audit.id.desc())
+        ):
+            if ev.entity_id not in latest_status_audit:
+                latest_status_audit[ev.entity_id] = ev
+    on_time = 0
+    for row in with_due:
+        completed = latest_status_audit.get(row["id"])
         if (
             completed
             and completed.details.get("destination") == "done"

@@ -232,7 +232,7 @@ table.t{width:100%;border-collapse:collapse;font-size:13px}
 .osb-b{padding:4px 18px 16px}
 .osb h4{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--n500);margin:16px 0 8px}
 .os-controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.os-ctrl-btn{appearance:none;border:1px solid var(--n200);background:#fff;color:var(--atl);font:700 12.5px var(--fb);padding:6px 12px;border-radius:999px;cursor:pointer;transition:all .2s ease}
+.os-ctrl-btn{appearance:none;border:1px solid var(--n200);background:#fff;color:var(--atl);font:700 12.5px var(--f);padding:6px 12px;border-radius:999px;cursor:pointer;transition:all .2s ease}
 .os-ctrl-btn:hover{border-color:var(--azul);background:var(--azul-50);color:var(--azul-7);transform:translateY(-1px)}
 .pf-acc{border:1px solid var(--n200);border-radius:10px;margin-bottom:10px;overflow:hidden;background:#fff;transition:border-color .2s ease,box-shadow .2s ease}
 .pf-acc:hover{border-color:var(--azul-100);box-shadow:0 4px 14px rgba(26,46,115,.06)}
@@ -1077,8 +1077,11 @@ addEventListener('beforeprint', prepPrint);
 addEventListener('afterprint', () => { document.body.classList.remove('pr'); const g = $('#v-rel .pg1'); if (g) g.style.zoom = ''; });
 function printNow(){ fecharM(); setMode('rel'); setTimeout(() => window.print(), 250); }
 function imprimir(){
-  const p = pend(); if (!p.total || S.exemplo) return printNow();
-  $('#mp-body').innerHTML = `<p>Há pendências no preenchimento:</p><ul>${p.inc ? `<li><b>${p.inc}</b> atividade(s) incompleta(s)${p.semCat ? ` (${p.semCat} sem serviço do catálogo)` : ''}.</li>` : ''}${p.semVh.length ? `<li><b>${p.semVh.length}</b> profissional(is) com horas e sem valor-hora: ${p.semVh.map(x => esc(x.nome || '(sem nome)')).join(', ')}.</li>` : ''}</ul><p>No PDF, escolha “Salvar como PDF” e mantenha ativada a opção de gráficos de segundo plano.</p>`;
+  const showFin = S.financial !== false;
+  const p = pend();
+  const warnCount = p.inc + (showFin ? p.semVh.length : 0);
+  if (!warnCount || S.exemplo) return printNow();
+  $('#mp-body').innerHTML = `<p>Há pendências no preenchimento:</p><ul>${p.inc ? `<li><b>${p.inc}</b> atividade(s) incompleta(s)${p.semCat ? ` (${p.semCat} sem serviço do catálogo)` : ''}.</li>` : ''}${showFin && p.semVh.length ? `<li><b>${p.semVh.length}</b> profissional(is) com horas e sem valor-hora: ${p.semVh.map(x => esc(x.nome || '(sem nome)')).join(', ')}.</li>` : ''}</ul><p>No PDF, escolha “Salvar como PDF” e mantenha ativada a opção de gráficos de segundo plano.</p>`;
   abrirM('m-pdf');
 }
 $('#btn-pdf').addEventListener('click', imprimir);

@@ -413,7 +413,7 @@ def provision_board_columns(db, board_id):
 @app.post(PREFIX + "/boards", status_code=201)
 def create_board(data: BoardInput, user=Depends(current_user), db=Depends(get_db)):
     internal_manager(user)
-    member_ids = list(data.user_ids)
+    member_ids = list(dict.fromkeys(data.user_ids))
     if user.role == "manager" and user.id not in member_ids:
         member_ids.append(user.id)
     validate_board_members(db, member_ids)
@@ -426,9 +426,13 @@ def create_board(data: BoardInput, user=Depends(current_user), db=Depends(get_db
     for identity in member_ids:
         db.add(BoardMember(board_id=row.id, user_id=identity, granted_by=user.id))
     provision_board_columns(db, row.id)
+    previous_board = db.info.get("board_id")
     db.info["board_id"] = row.id
-    audit(db, user, "board", row.id, "created", name=row.name, members=member_ids)
-    db.commit()
+    try:
+        audit(db, user, "board", row.id, "created", name=row.name, members=member_ids)
+        db.commit()
+    finally:
+        db.info["board_id"] = previous_board
     return next(board for board in board_list_payload(db, user) if board["id"] == row.id)
 
 
@@ -442,7 +446,7 @@ def update_board(identity: int, data: BoardInput, user=Depends(current_user), db
         is_member = db.scalar(select(BoardMember.board_id).where(BoardMember.board_id == identity, BoardMember.user_id == user.id))
         if not is_member:
             fail("Quadro não encontrado.", 404, "NOT_FOUND")
-    member_ids = list(data.user_ids)
+    member_ids = list(dict.fromkeys(data.user_ids))
     if user.role == "manager" and user.id not in member_ids:
         member_ids.append(user.id)
     validate_board_members(db, member_ids)
@@ -469,6 +473,7 @@ def update_board(identity: int, data: BoardInput, user=Depends(current_user), db
                 sup.order_codes = [c for c in current_codes if not (c and c.strip().lower() == target_lower)]
                 if sup.user_id and sup.user_id in member_ids:
                     member_ids = [uid for uid in member_ids if uid != sup.user_id]
+        member_ids = list(dict.fromkeys(member_ids))
         validate_board_members(db, member_ids)
     db.query(BoardMember).filter(BoardMember.board_id == identity).delete(synchronize_session=False)
     for member_id in member_ids:
@@ -3661,10 +3666,11 @@ def update_task(identity: int, data: TaskEdit, user=Depends(current_user), db=De
             for link in existing_links:
                 if link.sprint_id not in cleaned_sids:
                     db.delete(link)
-                elif link.sprint_id == primary_sid:
-                    link.active_key = "active"
-                else:
+                elif link.sprint_id != primary_sid and link.active_key is not None:
                     link.active_key = None
+            db.flush()
+            if primary_sid in existing_by_sprint:
+                existing_by_sprint[primary_sid].active_key = "active"
             for sid in cleaned_sids:
                 if sid not in existing_by_sprint:
                     db.add(SprintTask(task_id=row.id, sprint_id=sid, active_key="active" if sid == primary_sid else None))
@@ -4908,19 +4914,19 @@ def agile_sprint_report(
             )
         )
 
+    accessible_board_ids = [b.id for b in accessible_boards]
     order_code = None
+    order_board_ids = None
     if order_id is not None:
         order_row = db.get(CatalogOrder, order_id)
         if not order_row:
             fail("O.S. não encontrada.", 404, "NOT_FOUND")
         order_code = order_row.code
-        board_ids = [
+        order_board_ids = [
             b.id
             for b in accessible_boards
             if b.order_code and b.order_code.strip().lower() == order_code.strip().lower()
         ]
-    else:
-        board_ids = [b.id for b in accessible_boards]
 
     from .agile_reporting import sprint_agile_report
 
@@ -4933,7 +4939,8 @@ def agile_sprint_report(
         allow_configuration_history=user.role == "admin",
         actor_user_id=user.id,
         actor_role=user.role,
-        board_ids=board_ids,
+        board_ids=accessible_board_ids,
+        order_board_ids=order_board_ids,
         order_code=order_code,
         starts=starts,
         ends=ends,
@@ -4996,14 +5003,26 @@ def export(
             fail("Exportação financeira restrita.", 403)
     if format not in {"xlsx", "pdf", "html"}:
         fail("Formato indisponível.", 404)
-    from .reporting import records, indicators
+    from .reporting import records, indicators, resolve_report_board_ids
     from .exports import build_export
 
     from .report_filters import filter_context
 
-    context = filter_context(db, user, field_filters, sprint_id)
+    board_ids = resolve_report_board_ids(db, user, order_id)
+    context = filter_context(db, user, field_filters, sprint_id, board_ids=board_ids)
     rows = records(
-        db, user, status, sprint_id, supplier_id, starts, ends, context, jql=jql, order_id=order_id, project_id=project_id
+        db,
+        user,
+        status,
+        sprint_id,
+        supplier_id,
+        starts,
+        ends,
+        context,
+        jql=jql,
+        order_id=order_id,
+        project_id=project_id,
+        board_ids=board_ids,
     )
     from .report_filters import filter_summary
 
@@ -5129,6 +5148,15 @@ def archive_sprint(
             .with_for_update()
         )
     }
+    for task in db.scalars(
+        select(Task)
+        .execution_options(skip_board_scope=True)
+        .where(Task.archived.is_(False), Task.sprint_ids.is_not(None))
+        .order_by(Task.id)
+        .with_for_update()
+    ):
+        if task.id not in tasks and any(int(sid) == identity for sid in (task.sprint_ids or [])):
+            tasks[task.id] = task
     for link in db.scalars(select(SprintTask).where(SprintTask.sprint_id == identity)):
         task = tasks.get(link.task_id)
         if link.active_key is not None:
@@ -5136,16 +5164,20 @@ def archive_sprint(
                 link.final_status = task.status
             link.active_key = None
     db.info["allow_cross_board_sprint_cleanup"] = True
+    previous_board = db.info.get("board_id")
     try:
         for task in tasks.values():
             remaining_ids = [int(sid) for sid in (task.sprint_ids or []) if int(sid) != identity]
             task.sprint_ids = remaining_ids
             task.sprint_id = remaining_ids[-1] if remaining_ids else None
+            db.info["board_id"] = task.board_id
             audit(db, user, "task", task.id, "removed_from_sprint", sprint_id=identity)
+        db.info["board_id"] = previous_board
         row.archived = True
         audit(db, user, "sprint", identity, "archived", detached_task_ids=list(tasks))
         db.commit()
     finally:
+        db.info["board_id"] = previous_board
         db.info.pop("allow_cross_board_sprint_cleanup", None)
     return {"ok": True}
 

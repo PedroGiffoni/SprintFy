@@ -28,20 +28,25 @@ const operators: Record<string, string> = {
 };
 export function ReportFilters({
   sprintId,
+  orderId,
   onApply,
 }: {
   sprintId: string | null;
+  orderId?: string;
   onApply: (conditions: ReportCondition[]) => void;
 }) {
   const [conditions, setConditions] = useState<
     (ReportCondition & { id: string })[]
   >([]);
   const catalogue = useQuery({
-    queryKey: ["report-fields", sprintId],
-    queryFn: () =>
-      api<Definition[]>(
-        "/reports/fields" + (sprintId ? `?sprint_id=${sprintId}` : ""),
-      ),
+    queryKey: ["report-fields", sprintId, orderId ?? ""],
+    queryFn: () => {
+      const qs = new URLSearchParams();
+      if (sprintId) qs.set("sprint_id", sprintId);
+      if (orderId) qs.set("order_id", orderId);
+      const query = qs.toString();
+      return api<Definition[]>("/reports/fields" + (query ? `?${query}` : ""));
+    },
   });
   function update(id: string, patch: Partial<ReportCondition>) {
     setConditions((current) =>

@@ -315,17 +315,24 @@ def task_payloads_batch(db, user, tasks):
     if not tasks:
         return []
     if len(tasks) == 1:
-        return [task_payload(db, user, tasks[0])]
+        single_board = tasks[0].board_id == db.info.get("board_id")
+        if single_board:
+            return [task_payload(db, user, tasks[0])]
 
     task_ids = [t.id for t in tasks]
     is_supplier = user.role == "supplier"
     can_view_financial = allowed(user, "view_financial") and user.role in {"admin", "manager"}
+    multi_board = len({t.board_id for t in tasks}) > 1 or any(
+        t.board_id != db.info.get("board_id") for t in tasks
+    )
 
     # 1. Parent activity numbers
     parent_ids = {t.parent_id for t in tasks if t.parent_id}
     parent_numbers = {}
     if parent_ids:
         parent_query = scoped_tasks(db, user) if is_supplier else select(Task)
+        if multi_board:
+            parent_query = parent_query.execution_options(skip_board_scope=True)
         parent_numbers = dict(
             db.execute(
                 parent_query.with_only_columns(Task.id, Task.activity_number).where(Task.id.in_(parent_ids))
@@ -361,9 +368,14 @@ def task_payloads_batch(db, user, tasks):
         )
 
     # 3. Kanban column titles
-    columns_by_key = {
-        col.key: col.title for col in db.scalars(select(KanbanColumn))
-    }
+    col_query = select(KanbanColumn)
+    if multi_board:
+        col_query = col_query.execution_options(skip_board_scope=True)
+    columns_by_board_key: dict[tuple[int, str], str] = {}
+    columns_by_key: dict[str, str] = {}
+    for col in db.scalars(col_query):
+        columns_by_board_key[(col.board_id, col.key)] = col.title
+        columns_by_key.setdefault(col.key, col.title)
 
     # 4. Releases & Components
     releases_by_task: dict[int, list[int]] = {tid: [] for tid in task_ids}
@@ -401,11 +413,10 @@ def task_payloads_batch(db, user, tasks):
                 )
                 linked_task_ids.add(link.source_task_id)
         if linked_task_ids:
-            linked_numbers = dict(
-                db.execute(
-                    select(Task.id, Task.activity_number).where(Task.id.in_(linked_task_ids))
-                ).all()
-            )
+            linked_stmt = select(Task.id, Task.activity_number).where(Task.id.in_(linked_task_ids))
+            if multi_board:
+                linked_stmt = linked_stmt.execution_options(skip_board_scope=True)
+            linked_numbers = dict(db.execute(linked_stmt).all())
             for entries in links_by_task.values():
                 for entry in entries:
                     entry["activity_number"] = linked_numbers.get(entry["task_id"])
@@ -505,7 +516,10 @@ def task_payloads_batch(db, user, tasks):
         )
         if photo_version is not None:
             result["responsible_photo_url"] = f"/api/v1/tasks/{task.id}/responsible-photo?v={photo_version}"
-        result["status_title"] = columns_by_key.get(task.status, task.status)
+        result["status_title"] = columns_by_board_key.get(
+            (task.board_id, task.status),
+            columns_by_key.get(task.status, task.status),
+        )
         result["release_ids"] = releases_by_task[task.id]
         result["component_ids"] = components_by_task[task.id]
         if not is_supplier:
@@ -768,10 +782,11 @@ def move_task(db, user, task, data):
                 )
                 existing_by_sprint = {link.sprint_id: link for link in existing_links}
                 for link in existing_links:
-                    if link.sprint_id == primary_sprint_id:
-                        link.active_key = "active"
-                    else:
+                    if link.sprint_id != primary_sprint_id and link.active_key is not None:
                         link.active_key = None
+                db.flush()
+                if primary_sprint_id in existing_by_sprint:
+                    existing_by_sprint[primary_sprint_id].active_key = "active"
                 for sid in final_ids:
                     if sid not in existing_by_sprint:
                         db.add(

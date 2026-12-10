@@ -361,6 +361,7 @@ export function Reports({
       />
       <ReportFilters
         sprintId={params.get("sprint_id")}
+        orderId={selectedOrderId}
         onApply={setConditions}
       />
       <OperationalReports

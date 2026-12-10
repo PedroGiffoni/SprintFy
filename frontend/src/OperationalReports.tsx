@@ -29,7 +29,7 @@ import {
   YAxis,
 } from "recharts";
 import { api, download } from "./api";
-import { activityLabel, stages, approvals, money, formatTimestamp, type Field } from "./types";
+import { activityLabel, stages, approvals, money, formatTimestamp, priorityMeta, type Field } from "./types";
 import { Label, Empty, type Run } from "./App";
 
 type Passage = {
@@ -252,6 +252,7 @@ function Stat({
 }
 const statusColors: Record<string, string> = {
   backlog: "#758195",
+  backlog_sprint: "#6366f1",
   todo: "#4f7de8",
   production: "#1367b1",
   review: "#e3a329",
@@ -293,9 +294,14 @@ function ReportOverview({
     ...item,
     name: stages[item.status] ?? item.status,
   }));
-  const priorityData = overview.priority_counts.map((item) => ({
-    name: `Prioridade ${item.priority}`,
-    count: item.count,
+  const priorityTotals = new Map<string, number>();
+  for (const item of overview.priority_counts) {
+    const label = priorityMeta(item.priority).label;
+    priorityTotals.set(label, (priorityTotals.get(label) ?? 0) + item.count);
+  }
+  const priorityData = Array.from(priorityTotals.entries()).map(([name, count]) => ({
+    name,
+    count,
   }));
   return (
     <div className="report-overview" aria-label="Resumo dos cards filtrados">

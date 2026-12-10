@@ -5,7 +5,7 @@ from .db import get_db
 from .security import current_user, require
 from .monthly_reports import build_monthly_report
 from .services import fail
-from .reporting import records
+from .reporting import records, resolve_report_board_ids
 from .report_filters import catalogue, filter_context, filter_summary
 
 
@@ -20,8 +20,14 @@ router = APIRouter(
 
 
 @router.get("/fields")
-def report_fields(sprint_id: int | None = None, user=Depends(current_user), db=Depends(get_db)):
-    return catalogue(db, user, records(db, user, sprint_id=sprint_id))
+def report_fields(
+    sprint_id: int | None = None,
+    order_id: int | None = None,
+    user=Depends(current_user),
+    db=Depends(get_db),
+):
+    board_ids = resolve_report_board_ids(db, user, order_id)
+    return catalogue(db, user, records(db, user, sprint_id=sprint_id, order_id=order_id, board_ids=board_ids))
 
 
 @router.get("/preview")
@@ -40,9 +46,10 @@ def preview(
     user=Depends(current_user),
     db=Depends(get_db),
 ):
-    context = filter_context(db, user, field_filters, sprint_id)
+    board_ids = resolve_report_board_ids(db, user, order_id)
+    context = filter_context(db, user, field_filters, sprint_id, board_ids=board_ids)
     rows = records(
-        db, user, status, sprint_id, supplier_id, starts, ends, context, jql=jql, order_id=order_id, project_id=project_id
+        db, user, status, sprint_id, supplier_id, starts, ends, context, jql=jql, order_id=order_id, project_id=project_id, board_ids=board_ids
     )
     keys = [
         "id",

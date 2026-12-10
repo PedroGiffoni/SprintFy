@@ -100,6 +100,7 @@ def sprint_agile_report(
     actor_user_id=None,
     actor_role=None,
     board_ids=None,
+    order_board_ids=None,
     order_code=None,
     starts=None,
     ends=None,
@@ -115,12 +116,12 @@ def sprint_agile_report(
     def _scope_task_query(stmt):
         if board_ids is not None:
             stmt = stmt.execution_options(skip_board_scope=True)
-            if not board_ids and not order_code:
+            if not board_ids:
                 return stmt.where(Task.id == -1)
-            if board_ids and order_code:
-                stmt = stmt.where(or_(Task.board_id.in_(board_ids), Task.report_os == order_code))
-            elif board_ids:
-                stmt = stmt.where(Task.board_id.in_(board_ids))
+            stmt = stmt.where(Task.board_id.in_(board_ids))
+        if order_code:
+            if order_board_ids:
+                stmt = stmt.where(or_(Task.board_id.in_(order_board_ids), Task.report_os == order_code))
             else:
                 stmt = stmt.where(Task.report_os == order_code)
         if starts:
@@ -132,9 +133,19 @@ def sprint_agile_report(
     links = list(db.scalars(select(SprintTask).where(SprintTask.sprint_id == identity)))
     link_by_task_id = {link.task_id: link for link in links}
     direct_tasks = list(
-        db.scalars(_scope_task_query(select(Task).where(Task.sprint_id == identity)))
+        db.scalars(
+            _scope_task_query(
+                select(Task).where(
+                    Task.archived.is_(False),
+                    or_(Task.sprint_id == identity, Task.sprint_ids.is_not(None)),
+                )
+            )
+        )
     )
     for dt in direct_tasks:
+        dt_sprint_ids = [int(sid) for sid in (dt.sprint_ids or []) if sid]
+        if dt.sprint_id != identity and identity not in dt_sprint_ids:
+            continue
         if dt.id not in link_by_task_id:
             synthetic = SprintTask(task_id=dt.id, sprint_id=identity, active_key=None, final_status=None, snapshot={})
             links.append(synthetic)
@@ -416,8 +427,16 @@ def sprint_agile_report(
         )
         seen = {t.id for _, t in linked_rows}
         for dt in db.scalars(
-            _scope_task_query(select(Task).where(Task.sprint_id == target_sprint_id, Task.archived.is_(False)))
+            _scope_task_query(
+                select(Task).where(
+                    Task.archived.is_(False),
+                    or_(Task.sprint_id == target_sprint_id, Task.sprint_ids.is_not(None)),
+                )
+            )
         ):
+            dt_sprint_ids = [int(sid) for sid in (dt.sprint_ids or []) if sid]
+            if dt.sprint_id != target_sprint_id and target_sprint_id not in dt_sprint_ids:
+                continue
             if dt.id not in seen:
                 linked_rows.append((SprintTask(task_id=dt.id, sprint_id=target_sprint_id, snapshot={}), dt))
                 seen.add(dt.id)

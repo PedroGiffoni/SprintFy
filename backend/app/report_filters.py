@@ -186,10 +186,20 @@ def catalogue(db, user, rows):
         kind = item["type"]
         key = item["key"]
         if key == "native:status":
-            status_options = list(db.scalars(select(KanbanColumn).order_by(KanbanColumn.view_order)))
-            item["options"] = [
-                {"value": column.key, "label": column.title} for column in status_options
-            ]
+            status_options = list(
+                db.scalars(
+                    select(KanbanColumn)
+                    .execution_options(skip_board_scope=True)
+                    .order_by((KanbanColumn.board_id == 1).desc(), KanbanColumn.board_id, KanbanColumn.view_order)
+                )
+            )
+            seen_keys = set()
+            unique_status_options = []
+            for column in status_options:
+                if column.key not in seen_keys:
+                    seen_keys.add(column.key)
+                    unique_status_options.append({"value": column.key, "label": column.title})
+            item["options"] = unique_status_options
         elif key == "native:priority":
             item["options"] = [
                 {"value": value, "label": label} for value, label in PRIORITIES.items()
@@ -206,9 +216,15 @@ def catalogue(db, user, rows):
         elif kind in {"supplier", "user", "sprint"}:
             values = set()
             for row in rows:
-                value, available = field_value(row, item)
-                if available and value is not None:
-                    values.add(int(value))
+                if key == "native:sprint_id":
+                    row_sprints = row.get("sprint_ids") or ([row["sprint_id"]] if row.get("sprint_id") else [])
+                    for sid in row_sprints:
+                        if sid is not None:
+                            values.add(int(sid))
+                else:
+                    value, available = field_value(row, item)
+                    if available and value is not None:
+                        values.add(int(value))
             model = {"supplier": Supplier, "user": User, "sprint": Sprint}[kind]
             q = select(model).where(model.id.in_(values))
             if kind == "sprint":
@@ -277,6 +293,17 @@ def apply_filters(db, rows, filters, definitions):
 
     def matches(row, item):
         definition = indexed[item.field]
+        if definition["key"] == "native:sprint_id":
+            task_sprints = [
+                str(int(s))
+                for s in (row.get("sprint_ids") or ([row["sprint_id"]] if row.get("sprint_id") else []))
+                if s is not None
+            ]
+            if item.op == "empty":
+                return not task_sprints
+            if item.op == "not_empty":
+                return bool(task_sprints)
+            return item.value.strip() in task_sprints
         value, available = field_value(row, definition)
         if not available:
             return False
@@ -325,12 +352,12 @@ def apply_filters(db, rows, filters, definitions):
     return [row for row in rows if all(matches(row, item) for item in filters)]
 
 
-def filter_context(db, user, raw, sprint_id=None):
+def filter_context(db, user, raw, sprint_id=None, *, board_ids=None):
     from .reporting import records
 
     if not raw or raw == "[]":
         return [], []
-    definitions = catalogue(db, user, records(db, user, sprint_id=sprint_id))
+    definitions = catalogue(db, user, records(db, user, sprint_id=sprint_id, board_ids=board_ids))
     return parse_filters(raw, definitions), definitions
 
 

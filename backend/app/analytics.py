@@ -4,9 +4,10 @@ from collections import defaultdict
 from datetime import datetime, timezone, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from sqlalchemy import select
-from .models import Audit, Board, BoardMember, CatalogOrder, Hours, Approval, Sprint, SprintTask, User, Supplier
-from .services import STATUSES, get_task, fail
-from .reporting import records
+from .models import Audit, Hours, Approval, Sprint, SprintTask, Task, User, Supplier
+from .security import list_visible_boards
+from .services import STATUSES, fail, supplier_for
+from .reporting import records, resolve_report_board_ids
 from .report_filters import filter_context, filter_summary
 from .settings import timestamp_date
 
@@ -46,7 +47,7 @@ def transition(event):
     if event.action == "status_changed":
         return details.get("origin"), details.get("destination")
     if event.action == "included_in_sprint":
-        return details.get("origin", "backlog"), "todo"
+        return details.get("origin", "backlog"), details.get("destination", "backlog_sprint")
     if event.action == "returned_to_backlog":
         return details.get("previous_status"), "backlog"
     return None
@@ -352,7 +353,7 @@ def build_cards(db, rows, reference):
         if not ids:
             continue
         query = (
-            select(model).where(model.entity == "task", model.entity_id.in_(ids))
+            select(model).execution_options(skip_board_scope=True).where(model.entity == "task", model.entity_id.in_(ids))
             if model is Audit
             else select(model).where(model.task_id.in_(ids))
         )
@@ -461,17 +462,30 @@ def summary(cards, idle_days):
     }
 
 
-def sprint_summaries(db, user, selected_ids, criteria, reference, context):
+def sprint_summaries(db, user, selected_ids, criteria, reference, context, *, board_ids=None):
     if not selected_ids:
         return []
     ids = set(db.scalars(select(SprintTask.sprint_id).where(SprintTask.task_id.in_(selected_ids))))
+    for task_sprint_id, task_sprint_ids in db.execute(
+        select(Task.sprint_id, Task.sprint_ids)
+        .execution_options(skip_board_scope=True)
+        .where(Task.id.in_(selected_ids))
+    ):
+        if task_sprint_id:
+            ids.add(task_sprint_id)
+        for sid in task_sprint_ids or []:
+            if sid:
+                ids.add(int(sid))
     if criteria.get("sprint_id") is not None:
         ids &= {criteria["sprint_id"]}
     result = []
-    for sprint in db.scalars(select(Sprint).where(Sprint.id.in_(ids)).order_by(Sprint.id)):
+    for sprint in db.scalars(
+        select(Sprint).execution_options(skip_board_scope=True).where(Sprint.id.in_(ids)).order_by(Sprint.id)
+    ):
         events = list(
             db.scalars(
                 select(Audit)
+                .execution_options(skip_board_scope=True)
                 .where(Audit.entity == "sprint", Audit.entity_id == sprint.id)
                 .order_by(Audit.created_at, Audit.id)
             )
@@ -497,6 +511,9 @@ def sprint_summaries(db, user, selected_ids, criteria, reference, context):
                 criteria.get("ends"),
                 row_context,
                 jql=criteria.get("jql", ""),
+                order_id=criteria.get("order_id"),
+                project_id=criteria.get("project_id"),
+                board_ids=board_ids,
             )
             if row["id"] in selected_ids
         ]
@@ -505,7 +522,9 @@ def sprint_summaries(db, user, selected_ids, criteria, reference, context):
         task_events = (
             list(
                 db.scalars(
-                    select(Audit).where(
+                    select(Audit)
+                    .execution_options(skip_board_scope=True)
+                    .where(
                         Audit.entity == "task", Audit.entity_id.in_([row["id"] for row in rows])
                     )
                 )
@@ -588,34 +607,15 @@ def sprint_summaries(db, user, selected_ids, criteria, reference, context):
 
 def report(db, user, criteria, *, idle_days=7, reference=None):
     reference = reference or datetime.now(timezone.utc)
-    if user.role == "admin":
-        accessible_boards = list(db.scalars(select(Board).where(Board.active.is_(True))))
-    else:
-        accessible_boards = list(
-            db.scalars(
-                select(Board).where(
-                    Board.active.is_(True),
-                    Board.id.in_(select(BoardMember.board_id).where(BoardMember.user_id == user.id)),
-                )
-            )
-        )
     order_id = criteria.get("order_id")
-    if order_id is not None:
-        order_row = db.get(CatalogOrder, order_id)
-        if order_row:
-            code_lower = order_row.code.strip().lower()
-            board_ids = [
-                b.id
-                for b in accessible_boards
-                if b.order_code and b.order_code.strip().lower() == code_lower
-            ]
-        else:
-            board_ids = []
-    else:
-        board_ids = [b.id for b in accessible_boards]
+    board_ids = resolve_report_board_ids(db, user, order_id)
 
     context = filter_context(
-        db, user, criteria.get("field_filters", "[]"), criteria.get("sprint_id")
+        db,
+        user,
+        criteria.get("field_filters", "[]"),
+        criteria.get("sprint_id"),
+        board_ids=board_ids,
     )
     rows = records(
         db,
@@ -629,7 +629,7 @@ def report(db, user, criteria, *, idle_days=7, reference=None):
         jql=criteria.get("jql", ""),
         order_id=order_id,
         project_id=criteria.get("project_id"),
-        board_ids=board_ids if board_ids else None,
+        board_ids=board_ids,
     )
     cards = build_cards(db, rows, reference)
     minimum = criteria.get("min_phase_hours")
@@ -758,7 +758,7 @@ def report(db, user, criteria, *, idle_days=7, reference=None):
         "summary": totals,
         "overview": overview,
         "sprints": sprint_summaries(
-            db, user, {card["id"] for card in cards}, criteria, reference, context
+            db, user, {card["id"] for card in cards}, criteria, reference, context, board_ids=board_ids
         ),
         "backlog_oldest": [
             {
@@ -787,8 +787,23 @@ def report(db, user, criteria, *, idle_days=7, reference=None):
 
 
 def card_detail(db, user, identity, sprint_id=None):
-    get_task(db, user, identity)
-    rows = [row for row in records(db, user, sprint_id=sprint_id) if row["id"] == identity]
+    task = db.scalar(
+        select(Task)
+        .execution_options(skip_board_scope=True)
+        .where(Task.id == identity, Task.archived.is_(False))
+    )
+    visible_ids = {b.id for b in list_visible_boards(db, user)}
+    if not task or task.board_id not in visible_ids:
+        fail("Atividade não encontrada.", 404, "NOT_FOUND")
+    if user.role == "supplier":
+        supplier = supplier_for(db, user)
+        if not supplier or task.supplier_id != supplier.id:
+            fail("Atividade não encontrada.", 404, "NOT_FOUND")
+    rows = [
+        row
+        for row in records(db, user, sprint_id=sprint_id, board_ids=[task.board_id])
+        if row["id"] == identity
+    ]
     if not rows:
         fail("Atividade não encontrada neste recorte.", 404)
     return build_cards(db, rows, datetime.now(timezone.utc))[0]

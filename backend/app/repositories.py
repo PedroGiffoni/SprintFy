@@ -1,5 +1,5 @@
 from datetime import timedelta
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from .models import CatalogProject, Task, SprintTask
 from .services import scoped_tasks, fail
 
@@ -42,7 +42,10 @@ def filtered_tasks(
         query = query.where(Task.supplier_id == supplier_id)
     if sprint_id is not None:
         query = query.where(
-            Task.id.in_(select(SprintTask.task_id).where(SprintTask.sprint_id == sprint_id))
+            or_(
+                Task.sprint_id == sprint_id,
+                Task.id.in_(select(SprintTask.task_id).where(SprintTask.sprint_id == sprint_id)),
+            )
         )
     if starts:
         query = query.where(Task.created_at >= starts.isoformat())
