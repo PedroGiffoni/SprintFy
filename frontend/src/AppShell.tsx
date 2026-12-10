@@ -160,7 +160,7 @@ function Navigation({
       label: "Planos e acessos",
       icon: PanelsTopLeft,
       group: "Configuração",
-      visible: account.role === "admin",
+      visible: account.role === "admin" || account.role === "manager",
     },
   ].filter(
     (item) =>

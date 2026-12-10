@@ -768,7 +768,7 @@ export default function App() {
                 )
               }
             />
-            <Route path="/quadros" element={account.role === "admin" ? <BoardAdministration run={run} activeBoardId={account.active_board_id} /> : <Empty>Acesso restrito a administradores.</Empty>} />
+            <Route path="/quadros" element={account.role === "admin" || account.role === "manager" ? <BoardAdministration run={run} activeBoardId={account.active_board_id} currentUserId={account.id} currentUserRole={account.role} /> : <Empty>Acesso restrito a administradores e gestores.</Empty>} />
             <Route path="*" element={<Empty>Página não encontrada.</Empty>} />
           </Routes>
         </main>

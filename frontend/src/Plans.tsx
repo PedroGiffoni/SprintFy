@@ -72,8 +72,8 @@ export function PlansView({
   });
 
   const users = useQuery({
-    queryKey: ["plan-users"],
-    queryFn: () => api<UserOption[]>("/users"),
+    queryKey: ["plan-eligible-members"],
+    queryFn: () => api<(UserOption & { professional_name?: string | null })[]>("/boards/eligible-members"),
     enabled: canManage,
   });
 

@@ -85,9 +85,9 @@ def assign_active_board(session, _flush_context, _instances):
         if hasattr(type(row), "board_id"):
             # Membership rows are managed only by administrator-only board routes;
             # they must be writable for any board, independently of the selected one.
-            if type(row).__name__ == "BoardMember" and session.info.get("user_role") == "admin":
+            if type(row).__name__ == "BoardMember" and session.info.get("user_role") in {"admin", "manager"}:
                 continue
-            if type(row).__name__ == "Audit" and getattr(row, "entity", None) == "board" and session.info.get("user_role") == "admin":
+            if type(row).__name__ == "Audit" and getattr(row, "entity", None) == "board" and session.info.get("user_role") in {"admin", "manager"}:
                 continue
             if getattr(row, "board_id", None) is None:
                 row.board_id = board_id

@@ -642,7 +642,8 @@ export function Administration({ run, adminId, activeBoardId }: { run: Run; admi
   );
 }
 
-type ManagedBoard = { id: number; name: string; description: string; active: boolean; members: { id: number; username: string; role: string; active: boolean }[] };
+type ManagedBoard = { id: number; name: string; description: string; order_code?: string | null; active: boolean; members: { id: number; username: string; role: string; active: boolean }[] };
+type EligibleBoardMember = { id: number; username: string; role: string; active: boolean; professional_name?: string | null };
 const roleLabels: Record<string, string> = {
   admin: "Administrador", manager: "Gestor", internal: "Usuário interno", supplier: "Profissional",
 };
@@ -870,13 +871,26 @@ export function Professionals({ run }: { run: Run }) {
   </section>;
 }
 
-export function BoardAdministration({ run, activeBoardId }: { run: Run; activeBoardId: number }) {
+export function BoardAdministration({
+  run,
+  activeBoardId,
+  currentUserId,
+  currentUserRole,
+}: {
+  run: Run;
+  activeBoardId: number;
+  currentUserId?: number;
+  currentUserRole?: string;
+}) {
   const boards = useQuery({ queryKey: ["boards"], queryFn: () => api<ManagedBoard[]>("/boards") });
-  const users = useQuery({ queryKey: ["users"], queryFn: () => api<ManagedUser[]>("/users") });
-  const professionals = useQuery({ queryKey: ["professionals"], queryFn: () => api<Professional[]>("/professionals") });
-  const eligibleUsers = (users.data ?? []).filter((user) => user.active && (
-    user.role !== "supplier" || professionals.data?.some((person) => person.active && person.user_id === user.id)
-  ));
+  const membersQuery = useQuery({
+    queryKey: ["board-eligible-members"],
+    queryFn: () => api<EligibleBoardMember[]>("/boards/eligible-members"),
+  });
+  const eligibleUsers = membersQuery.data ?? [];
+  const memberNameById = new Map(
+    eligibleUsers.map((item) => [item.id, item.professional_name ? `${item.professional_name} (${item.username})` : item.username]),
+  );
   const [editing, setEditing] = useState<ManagedBoard | null>(null);
   const [creating, setCreating] = useState(false);
   const [selected, setSelected] = useState<number[]>([]);
@@ -891,9 +905,20 @@ export function BoardAdministration({ run, activeBoardId }: { run: Run; activeBo
       await api(editing ? `/boards/${editing.id}` : "/boards", editing ? "PUT" : "POST", {
         name: String(values.get("name") ?? "").trim(),
         description: String(values.get("description") ?? "").trim(),
+        order_code: editing?.order_code ?? null,
         user_ids: selected,
       });
       setEditing(null); setCreating(false); setSelected([]);
+    });
+  };
+  const removeMemberAccess = (board: ManagedBoard, member: { id: number; username: string }) => {
+    const label = memberNameById.get(member.id) ?? member.username;
+    if (!window.confirm(`Remover o acesso de ${label} ao plano “${board.name}”? O cadastro do profissional será mantido.`)) return;
+    void run(async () => {
+      await api(`/boards/${board.id}/members/${member.id}`, "DELETE");
+      if (editing?.id === board.id) {
+        setSelected((current) => current.filter((id) => id !== member.id));
+      }
     });
   };
   const removeBoard = (board: ManagedBoard) => {
@@ -914,7 +939,7 @@ export function BoardAdministration({ run, activeBoardId }: { run: Run; activeBo
   const open = creating || editing !== null;
   return <section className="panel board-administration">
     <div className="section-title">
-      <div><span className="eyebrow">CONFIGURAÇÃO DO ESPAÇO</span><h2>Planos e acessos</h2><p className="muted">Cada plano tem cards, sprints, colunas e configurações isolados. Somente administradores podem criar planos ou alterar seus membros.</p></div>
+      <div><span className="eyebrow">CONFIGURAÇÃO DO ESPAÇO</span><h2>Planos e acessos</h2><p className="muted">Profissionais vinculados a uma O.S. recebem acesso imediato ao plano correspondente. Administradores e gestores podem remover acessos de um plano sem excluir o profissional.</p></div>
       {!open && <button className="primary" onClick={startCreate}>+ Criar quadro</button>}
     </div>
     {open && <form className="inline-form" onSubmit={submit}>
@@ -924,18 +949,47 @@ export function BoardAdministration({ run, activeBoardId }: { run: Run; activeBo
         <Label title="Descrição"><input name="description" maxLength={1000} defaultValue={editing?.description} placeholder="Finalidade ou equipe responsável" /></Label>
       </div>
       <fieldset className="board-member-picker"><legend>Pessoas autorizadas</legend>
-        <p className="muted">Profissionais também precisam estar selecionados aqui e continuarão vendo apenas os cards atribuídos a eles.</p>
+        <p className="muted">Desmarque qualquer pessoa para remover apenas o acesso a este plano, mantendo o cadastro do profissional intacto.</p>
         <div className="board-member-list">{eligibleUsers.map((member) => <label key={member.id}>
-          <input type="checkbox" checked={selected.includes(member.id)} onChange={(event) => setSelected((current) => event.target.checked ? [...current, member.id] : current.filter((id) => id !== member.id))} />
-          <span><strong>{member.username}</strong><small>{({ admin: "Administrador · acesso global", manager: "Gestor", internal: "Usuário interno", supplier: "Profissional · somente cards atribuídos" } as Record<string, string>)[member.role] ?? member.role}</small></span>
+          <input type="checkbox" checked={selected.includes(member.id)} disabled={currentUserRole === "manager" && member.id === currentUserId} onChange={(event) => setSelected((current) => event.target.checked ? [...current, member.id] : current.filter((id) => id !== member.id))} />
+          <span><strong>{member.professional_name ? `${member.professional_name} (${member.username})` : member.username}</strong><small>{({ admin: "Administrador · acesso global", manager: "Gestor", internal: "Usuário interno", supplier: "Profissional · somente cards atribuídos" } as Record<string, string>)[member.role] ?? member.role}</small></span>
         </label>)}</div>
       </fieldset>
-      <div className="actions"><button className="primary" disabled={!users.data || !professionals.data}>{editing ? "Salvar quadro e acessos" : "Criar quadro"}</button><button type="button" onClick={() => { setEditing(null); setCreating(false); setSelected([]); }}>Cancelar</button></div>
+      <div className="actions"><button className="primary" disabled={!membersQuery.data}>{editing ? "Salvar quadro e acessos" : "Criar quadro"}</button><button type="button" onClick={() => { setEditing(null); setCreating(false); setSelected([]); }}>Cancelar</button></div>
     </form>}
     {boards.isPending ? <Empty>Carregando quadros…</Empty> : boards.isError ? <Empty>Não foi possível carregar os quadros.</Empty> : <div className="board-admin-list">{(boards.data ?? []).map((board) => <article className="board-admin-card" key={board.id}>
-      <div><span className="badge">{board.id === 1 ? "Principal" : "Quadro"}</span><h3>{board.name}</h3><p>{board.description || "Sem descrição."}</p><small>{board.members.length} pessoa(s) com acesso direto</small></div>
+      <div>
+        <span className="badge">{board.order_code ? board.order_code : board.id === 1 ? "Principal" : "Quadro"}</span>
+        <h3>{board.name}</h3>
+        <p>{board.description || "Sem descrição."}</p>
+        <small>{board.members.length} pessoa(s) com acesso direto</small>
+        {board.members.length > 0 && (
+          <div className="os-chip-picker" style={{ marginTop: "0.5rem" }}>
+            {board.members.map((member) => {
+              const cannotRemoveSelf = currentUserRole === "manager" && member.id === currentUserId;
+              const label = memberNameById.get(member.id) ?? member.username;
+              return (
+                <span key={member.id} className="os-chip active" style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
+                  <span>{label}</span>
+                  {!cannotRemoveSelf && (
+                    <button
+                      type="button"
+                      aria-label={`Remover acesso de ${label} ao plano ${board.name}`}
+                      title="Remover acesso a este plano (mantém o profissional cadastrado)"
+                      onClick={() => removeMemberAccess(board, member)}
+                      style={{ background: "transparent", border: 0, color: "inherit", cursor: "pointer", padding: 0, fontWeight: 700, lineHeight: 1 }}
+                    >
+                      ×
+                    </button>
+                  )}
+                </span>
+              );
+            })}
+          </div>
+        )}
+      </div>
       <div className="actions">
-        <button disabled={!users.data || !professionals.data} onClick={() => startEdit(board)}>Gerenciar acessos</button>
+        <button disabled={!membersQuery.data} onClick={() => startEdit(board)}>Gerenciar acessos</button>
         {board.id !== 1 && <button className="danger" aria-label={`Excluir quadro ${board.name}`} onClick={() => removeBoard(board)}>Excluir quadro</button>}
       </div>
     </article>)}</div>}
