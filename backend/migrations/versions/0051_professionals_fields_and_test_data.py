@@ -184,7 +184,29 @@ def upgrade():
                     "id": existing_id,
                 },
             )
-        supplier_ids[name] = (existing_id, rate_cents)
+        rate_id = bind.execute(
+            sa.text("SELECT id FROM supplier_hourly_rates WHERE supplier_id = :supplier_id ORDER BY id DESC LIMIT 1"),
+            {"supplier_id": existing_id},
+        ).scalar()
+        if rate_id is None:
+            bind.execute(
+                sa.text(
+                    "INSERT INTO supplier_hourly_rates (supplier_id, cents, created_at, author_id, reason) "
+                    "VALUES (:supplier_id, :cents, :created_at, :author_id, :reason)"
+                ),
+                {
+                    "supplier_id": existing_id,
+                    "cents": rate_cents,
+                    "created_at": now_iso,
+                    "author_id": admin_id,
+                    "reason": "Tabela ARP 027/2025 (carga inicial de teste)",
+                },
+            )
+            rate_id = bind.execute(
+                sa.text("SELECT id FROM supplier_hourly_rates WHERE supplier_id = :supplier_id ORDER BY id DESC LIMIT 1"),
+                {"supplier_id": existing_id},
+            ).scalar()
+        supplier_ids[name] = (existing_id, rate_id, rate_cents)
 
     # 2. Ensure OS 06 has a project ("Gestão da Estratégia" / "Farol Estratégico") if needed
     os_map = {
@@ -232,7 +254,7 @@ def upgrade():
         ).scalar()
         if already is not None:
             continue
-        supplier_id, rate_cents = supplier_ids[prof_name]
+        supplier_id, rate_id, rate_cents = supplier_ids[prof_name]
         project_id = projects_by_os_name.get((os_code, proj_name))
         resolved_project_name = proj_name
         if project_id is None and os_code in first_project_by_os:
@@ -287,17 +309,18 @@ def upgrade():
             sa.text("SELECT id FROM tasks WHERE board_id = :board_id AND activity_number = :num LIMIT 1"),
             {"board_id": board_id, "num": next_num},
         ).scalar()
-        if task_id is not None:
+        if task_id is not None and rate_id is not None:
             bind.execute(
                 sa.text(
-                    "INSERT INTO assignments (task_id, supplier_id, rate_cents, started_at, ended_at) "
-                    "VALUES (:task_id, :supplier_id, :rate_cents, :started_at, NULL)"
+                    "INSERT INTO task_assignments (task_id, supplier_id, rate_id, rate_cents, active_key, created_at) "
+                    "VALUES (:task_id, :supplier_id, :rate_id, :rate_cents, 'active', :created_at)"
                 ),
                 {
                     "task_id": task_id,
                     "supplier_id": supplier_id,
+                    "rate_id": rate_id,
                     "rate_cents": rate_cents,
-                    "started_at": now_iso,
+                    "created_at": now_iso,
                 },
             )
         has_counter = bind.execute(
