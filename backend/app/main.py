@@ -405,6 +405,7 @@ def provision_board_columns(db, board_id):
                 workflow_order=max((column.workflow_order for column in defaults), default=0) + 100,
                 view_order=max((column.view_order for column in defaults), default=-1) + 1,
             ))
+        db.flush()
     finally:
         db.info["board_id"] = previous_board
 

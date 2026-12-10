@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { X } from "lucide-react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 import { Label } from "./App";
 
@@ -17,6 +17,7 @@ export function useWorkCatalog(enabled = true) {
 }
 
 export function WorkCatalog({ kind, canManage }: { kind: "orders" | "projects"; canManage: boolean }) {
+  const queryClient = useQueryClient();
   const catalog = useWorkCatalog();
   const [editing, setEditing] = useState<WorkOrder | WorkProject | "new" | null>(null);
   const [error, setError] = useState("");
@@ -39,6 +40,10 @@ export function WorkCatalog({ kind, canManage }: { kind: "orders" | "projects"; 
     try {
       await api(`/catalog/${kind}${identity === undefined ? "" : `/${identity}`}`, method, data);
       await catalog.refetch();
+      if (isOrder) {
+        await queryClient.invalidateQueries({ queryKey: ["boards"] });
+        await queryClient.invalidateQueries({ queryKey: ["professionals"] });
+      }
       setEditing(null);
     } catch (failure) {
       setError((failure as Error).message);
@@ -114,7 +119,7 @@ export function WorkCatalog({ kind, canManage }: { kind: "orders" | "projects"; 
                 <div className="form-grid" style={{ gridTemplateColumns: "1fr" }}>
                   {isOrder ? (
                     <Label title="Código">
-                      <input name="code" defaultValue={current && "code" in current ? current.code : ""} required maxLength={100} autoFocus />
+                      <input name="code" defaultValue={current && "code" in current ? current.code : ""} required maxLength={80} autoFocus />
                     </Label>
                   ) : (
                     <Label title="O.S.">

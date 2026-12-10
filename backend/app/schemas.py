@@ -126,7 +126,7 @@ class TaskLabel(Input):
 
 
 class CatalogOrderInput(Input):
-    code: str = Field(min_length=1, max_length=100)
+    code: str = Field(min_length=1, max_length=80)
     name: str = Field(min_length=1, max_length=160)
 
 
