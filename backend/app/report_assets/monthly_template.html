@@ -912,7 +912,7 @@ function renderRel(){
     `</div></header>`;
   const showFin = S.financial !== false;
   const osCods = [...S.oss.map(o => o.cod)]; Object.keys(C.byOS).forEach(k => { if (!osCods.includes(k) && (C.byOS[k].n || k)) osCods.push(k); });
-  const nav = `<nav class="nav" aria-label="Seções do relatório"><div class="wrap"><a href="#visao" class="on">Visão geral</a><a href="#dashboard">Dashboard</a>${showFin ? '<a href="#faturamento">Faturamento</a>' : ''}<a href="#por-os">Atividades por O.S.</a><span class="sp"></span><button type="button" class="btn pri" data-print><svg class="i"><use href="#i-pdf"/></svg>Exportar PDF</button></div></nav>`;
+  const nav = `<nav class="nav" aria-label="Seções do relatório"><div class="wrap"><a href="#visao" class="on">Visão geral</a><a href="#dashboard">Dashboard</a>${showFin ? '<a href="#faturamento">Faturamento</a>' : ''}<a href="#por-os">Atividades por O.S.</a><a href="#por-prof">Atividades por profissional</a><span class="sp"></span><button type="button" class="btn pri" data-print><svg class="i"><use href="#i-pdf"/></svg>Exportar PDF</button></div></nav>`;
   const kpis = showFin
     ? `<section id="visao"><div class="kpis"><div class="kpi anim-in" style="animation-delay:.2s"><small>Horas executadas</small><b data-count="${C.h}" data-fmt="h" data-final="${fh(C.h)} h">${fh(C.h)} h</b><span>no mês</span></div>` +
       `<div class="kpi anim-in" style="animation-delay:.28s"><small>Valor bruto</small><b data-count="${C.v}" data-fmt="m" data-final="${fm(C.v)}">${fm(C.v)}</b><span>horas × valor-hora</span></div>` +
@@ -968,8 +968,22 @@ function renderRel(){
     }
     blocos.push(`<article class="osb is-collapsed mg-reveal"><div class="osb-h" role="button" tabindex="0" aria-expanded="false"><span class="cod">${esc(c || SEM.os)}</span><h3>${esc(osObj(c)?.nome || '')}</h3><div class="res"><span>${fh(o.h)} h</span>${showFin ? `<span>${fm(o.v)}</span>` : ''}<span>${o.n} atividade(s)</span><span class="osb-chev">${chevSvg}</span></div></div><div class="osb-b-wrap"><div class="osb-b-inner"><div class="osb-b">${eq}${at}</div></div></div></article>`);
   });
-  const porOS = `<section id="por-os" class="sec mg-reveal"><div class="sec-h"><div><h2>Atividades por O.S.</h2><p>Clique em qualquer O.S. ou profissional para expandir os detalhes. Na exportação em PDF tudo é aberto automaticamente.</p></div>${blocos.length ? `<div class="os-controls"><button type="button" class="os-ctrl-btn" data-expand-all>Expandir tudo</button><button type="button" class="os-ctrl-btn" data-collapse-all>Recolher tudo</button></div>` : ''}</div>` +
+  const porOS = `<section id="por-os" class="sec mg-reveal"><div class="sec-h"><div><h2>Atividades por O.S.</h2><p>Clique em qualquer O.S. ou profissional para expandir os detalhes. Na exportação em PDF tudo é aberto automaticamente.</p></div>${blocos.length ? `<div class="os-controls"><button type="button" class="os-ctrl-btn" data-expand-sec="#por-os">Expandir tudo</button><button type="button" class="os-ctrl-btn" data-collapse-sec="#por-os">Recolher tudo</button></div>` : ''}</div>` +
     (blocos.join('') || '<div class="card"><p class="vazio" style="margin:0">Nenhuma atividade lançada.</p></div>') + (vazias.length ? `<p class="semexec"><b>Sem execução no período:</b> ${vazias.map(esc).join(' · ')}.</p>` : '') + `</section>`;
+
+  const iniciais = nome => { const p = String(nome || '').trim().split(/\s+/).filter(Boolean); return !p.length ? 'PR' : p.length === 1 ? p[0].slice(0, 2).toUpperCase() : (p[0][0] + p[p.length - 1][0]).toUpperCase(); };
+  const allPids = [...new Set(A.map(a => a.prof))].filter(Boolean).sort((a, b) => nomeP(a).localeCompare(nomeP(b), 'pt'));
+  const profBlocos = allPids.map(id => {
+    const acts = A.filter(a => a.prof === id).sort((a, b) => (a.data || '').localeCompare(b.data || ''));
+    const th = acts.reduce((s, a) => s + (+a.horas || 0), 0);
+    const valProf = r2(th * vh(id));
+    const perfil = prof(id)?.perfil || '';
+    const rowsHtml = acts.map(a => `<tr><td class="d">${dBR(a.data)}<small>${a.data ? DOW[dt(a.data).getDay()] : ''}</small></td><td><b>${esc(a.os || SEM.os)}</b></td><td class="c">${esc(a.sprint || '—')}</td><td class="pj">${esc(val(a, 'projeto'))}</td><td><span class="ct" style="--c:${cor(val(a, 'cat'))}"><i></i>${esc(val(a, 'cat'))}</span></td><td>${esc(a.desc || '—')}</td><td class="num"><b>${fh(a.horas)}</b></td></tr>`).join('');
+    const bodyHtml = `<h4>Descritivo de atividades realizadas${perfil ? ` · ${esc(perfil)}` : ''}</h4><table class="t at"><colgroup><col style="width:11%"><col style="width:8%"><col style="width:6%"><col style="width:15%"><col style="width:20%"><col><col style="width:8%"></colgroup><thead><tr><th>Data</th><th>O.S.</th><th class="c">Sprint</th><th>Projeto</th><th>Serviço do catálogo</th><th>Atividade</th><th class="num">Horas</th></tr></thead><tbody>${rowsHtml}</tbody></table><div class="osb-total-bar"><span>Total de horas · ${esc(nomeP(id))} · ${acts.length} atividade(s)</span><span>${fh(th)} h${showFin && vh(id) ? ` · ${fm(valProf)}` : ''}</span></div>`;
+    return `<article class="osb is-collapsed mg-reveal"><div class="osb-h" role="button" tabindex="0" aria-expanded="false"><span class="cod">${esc(iniciais(nomeP(id)))}</span><h3>${esc(nomeP(id))}</h3><div class="res"><span>${fh(th)} h</span>${showFin && vh(id) ? `<span>${fm(valProf)}</span>` : ''}<span>${acts.length} atividade(s)</span><span class="osb-chev">${chevSvg}</span></div></div><div class="osb-b-wrap"><div class="osb-b-inner"><div class="osb-b">${bodyHtml}</div></div></div></article>`;
+  });
+  const porProf = `<section id="por-prof" class="sec mg-reveal"><div class="sec-h"><div><h2>Atividades por profissional</h2><p>Clique em qualquer profissional para expandir o descritivo das atividades realizadas. Na exportação em PDF tudo é aberto automaticamente.</p></div>${profBlocos.length ? `<div class="os-controls"><button type="button" class="os-ctrl-btn" data-expand-sec="#por-prof">Expandir tudo</button><button type="button" class="os-ctrl-btn" data-collapse-sec="#por-prof">Recolher tudo</button></div>` : ''}</div>` +
+    (profBlocos.join('') || '<div class="card"><p class="vazio" style="margin:0">Nenhuma atividade lançada.</p></div>') + `</section>`;
 
 
   const L = [['Mês de referência', mesTxt(M.mes)], ['Data de emissão', isoOk(M.emissao) && dBR(M.emissao)], ['Contrato nº', M.contrato], ['Ata de Registro de Preços nº', M.arp],
@@ -977,7 +991,7 @@ function renderRel(){
     ['Gestor do contrato', M.gestor], ['Responsável técnico', M.respTecnico], ['Preposto', M.preposto], ['Líder técnico', M.liderTecnico]];
   const ident = `<section id="identificacao" class="sec mg-reveal"><div class="sec-h"><div><h2>Identificação</h2><p>Contrato, partes e responsáveis.</p></div></div><div class="card"><dl class="idg">${L.map(([k, v, c]) => `<div${c ? ` class="${c}"` : ''}><dt>${k}</dt><dd>${esc(v || '—')}</dd></div>`).join('')}</dl></div></section>`;
   const foot = `<footer class="rf"><div class="wrap"><img data-logo="c" alt="Sebrae"><span>Serviço de Apoio às Micro e Pequenas Empresas do Estado do Ceará · Av. Monsenhor Tabosa, 777 · Praia de Iracema · Fortaleza/CE</span></div></footer>`;
-  $('#v-rel').innerHTML = `<div class="scroll-progress" aria-hidden="true"><i></i></div>` + nav + `<div class="pg1">${hero}<div class="wrap">${kpis}${ident}${dash}${fat}</div></div><main class="wrap">${porOS}</main>` + foot;
+  $('#v-rel').innerHTML = `<div class="scroll-progress" aria-hidden="true"><i></i></div>` + nav + `<div class="pg1">${hero}<div class="wrap">${kpis}${ident}${dash}${fat}</div></div><main class="wrap">${porOS}${porProf}</main>` + foot;
   $$('#v-rel img[data-logo]').forEach(i => i.src = i.dataset.logo === 'w' ? LOGO_W : LOGO_C);
   $$('#v-rel [data-print]').forEach(b => b.addEventListener('click', imprimir));
   const links = $$('#v-rel .nav a');
@@ -998,16 +1012,15 @@ function renderRel(){
   };
   bindToggle('.osb-h', '.osb');
   bindToggle('.pf-acc-h', '.pf-acc');
-  const setAllAccordions = open => {
-    $$('#v-rel .osb, #v-rel .pf-acc').forEach(el => {
+  const setSectionAccordions = (secSel, open) => {
+    $$('#v-rel ' + secSel + ' .osb, #v-rel ' + secSel + ' .pf-acc').forEach(el => {
       el.classList.toggle('is-collapsed', !open);
       const h = el.querySelector('.osb-h, .pf-acc-h');
       if (h) h.setAttribute('aria-expanded', String(open));
     });
   };
-  const expBtn = $('#v-rel [data-expand-all]'), colBtn = $('#v-rel [data-collapse-all]');
-  if (expBtn) expBtn.addEventListener('click', () => setAllAccordions(true));
-  if (colBtn) colBtn.addEventListener('click', () => setAllAccordions(false));
+  $$('#v-rel [data-expand-sec]').forEach(btn => btn.addEventListener('click', () => setSectionAccordions(btn.dataset.expandSec, true)));
+  $$('#v-rel [data-collapse-sec]').forEach(btn => btn.addEventListener('click', () => setSectionAccordions(btn.dataset.collapseSec, false)));
 
   // Motion Graphics: Count-Up KPIs + Scroll Reveal + Progress Bar
   const reduceMotion = matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -1041,7 +1054,7 @@ function renderRel(){
   window._mgScrollHandler = () => {
     const max = document.documentElement.scrollHeight - innerHeight;
     if (bar) bar.style.width = (max > 0 ? Math.min(100, Math.max(0, (scrollY / max) * 100)) : 0) + '%';
-    const secs = ['#visao', '#dashboard', '#faturamento', '#por-os'].map(s => $(s)).filter(Boolean);
+    const secs = ['#visao', '#dashboard', '#faturamento', '#por-os', '#por-prof'].map(s => $(s)).filter(Boolean);
     let activeId = '#visao';
     secs.forEach(sec => { if (sec.getBoundingClientRect().top <= 160) activeId = '#' + sec.id; });
     links.forEach(a => a.classList.toggle('on', a.getAttribute('href') === activeId));
