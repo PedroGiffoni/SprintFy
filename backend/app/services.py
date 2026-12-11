@@ -1,3 +1,4 @@
+import re
 from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
 from fastapi import HTTPException
@@ -26,6 +27,48 @@ from .security import active_internal_user, allowed, supplier_for
 from .workflows import apply_transition_actions, conditions_match, transition_policy
 
 STATUSES = ["backlog", "backlog_sprint", "todo", "production", "review", "done"]
+_SPRINT_LABEL_NUM_RE = re.compile(r"^\s*sprint\s*[-#:]?\s*0*(\d+)\b", re.IGNORECASE)
+
+
+def extract_sprint_number(text: str | None) -> str | None:
+    match = _SPRINT_LABEL_NUM_RE.match(str(text or ""))
+    return match.group(1) if match else None
+
+
+def sprint_matches_label(sprint_name: str | None, label_text: str | None) -> bool:
+    s = (sprint_name or "").strip()
+    l = (label_text or "").strip()
+    if not s or not l:
+        return False
+    if s.casefold() == l.casefold():
+        return True
+    sn = extract_sprint_number(s)
+    ln = extract_sprint_number(l)
+    return bool(sn and ln and sn == ln)
+
+
+def resolve_sprint_ids_from_labels(db, labels) -> list[int]:
+    texts = []
+    for lbl in labels or []:
+        text = lbl.get("text") if isinstance(lbl, dict) else getattr(lbl, "text", None)
+        if isinstance(text, str) and text.strip():
+            texts.append(text.strip())
+    if not texts:
+        return []
+    sprints = list(
+        db.scalars(
+            select(Sprint)
+            .execution_options(skip_board_scope=True)
+            .where(Sprint.archived.is_(False))
+            .order_by(Sprint.starts, Sprint.id)
+        )
+    )
+    matched: list[int] = []
+    for sprint in sprints:
+        if any(sprint_matches_label(sprint.name, text) for text in texts):
+            if sprint.id not in matched:
+                matched.append(sprint.id)
+    return matched
 
 
 def fail(message, status=422, code="BUSINESS_RULE"):

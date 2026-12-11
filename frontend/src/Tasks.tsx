@@ -528,6 +528,18 @@ function taskSprintIds(item: Task): number[] {
   return item.sprint_ids?.length ? item.sprint_ids : item.sprint_id ? [item.sprint_id] : [];
 }
 
+function isDuplicateSprintLabel(labelText: string, sprintNames: string[]): boolean {
+  const cleaned = labelText.trim().toLowerCase();
+  if (!cleaned || !sprintNames.length) return false;
+  const labelNumMatch = cleaned.match(/^sprint\s*[-#:]?\s*0*(\d+)\b/);
+  return sprintNames.some((name) => {
+    const sn = name.trim().toLowerCase();
+    if (sn === cleaned) return true;
+    const snMatch = sn.match(/^sprint\s*[-#:]?\s*0*(\d+)\b/);
+    return Boolean(labelNumMatch && snMatch && labelNumMatch[1] === snMatch[1]);
+  });
+}
+
 function TaskForm(props: TaskFormProps) {
   const catalog = useWorkCatalog();
   if (catalog.isPending) return <p role="status">Carregando O.S. e projetos…</p>;
@@ -985,7 +997,7 @@ function DraggableTask({
       <small className="card-supplier">
         Profissional responsável: {task.supplier_name ?? suppliers.find((row) => row.id === task.supplier_id)?.name ?? "Não atribuído"}
       </small>
-      <TaskLabels labels={task.labels} />
+      <TaskLabels labels={task.labels?.filter((label) => !isDuplicateSprintLabel(label.text, sprintNames))} />
       <p>{task.description.slice(0, 95)}</p>
       <div className="kanban-card-meta">
         <PriorityQuickMenu
@@ -1689,7 +1701,15 @@ export function Board({
                 <small className="card-supplier">
                   Profissional responsável: {suppliers.find((row) => row.id === activeTask.supplier_id)?.name ?? "Não atribuído"}
                 </small>
-                <TaskLabels labels={activeTask.labels} />
+                <TaskLabels
+                  labels={activeTask.labels?.filter(
+                    (label) =>
+                      !isDuplicateSprintLabel(
+                        label.text,
+                        getTaskSprintIds(activeTask).map((id) => sprintNameById.get(id) ?? `Sprint #${id}`),
+                      ),
+                  )}
+                />
                 <p>{activeTask.description.slice(0, 95)}</p>
                 <div>
                   {activeTask.fields.some((field) => field.native_key === "estimated_minutes") && (
@@ -2020,7 +2040,7 @@ export function TaskDetail({
               <div><dt>Serviço do catálogo</dt><dd>{task.report_service || "—"}</dd></div>
               {task.parent_id && <div><dt>Card pai</dt><dd>{activityLabel(task.parent_activity_number)}</dd></div>}
             </dl>
-            <TaskLabels labels={task.labels} />
+            <TaskLabels labels={task.labels?.filter((label) => !isDuplicateSprintLabel(label.text, sprintNames))} />
             <p className={task.approval === "rejected" ? "rejection" : "muted"}>
               {approvals[task.approval]}{" "}
               {task.approval_reason && "— " + task.approval_reason}

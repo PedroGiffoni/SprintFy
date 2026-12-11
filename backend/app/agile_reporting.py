@@ -7,7 +7,7 @@ from statistics import median
 from sqlalchemy import and_, or_, select
 
 from .models import Audit, Sprint, SprintTask, Task
-from .services import fail
+from .services import fail, sprint_matches_label
 
 
 def _instant(value):
@@ -134,17 +134,16 @@ def sprint_agile_report(
     link_by_task_id = {link.task_id: link for link in links}
     direct_tasks = list(
         db.scalars(
-            _scope_task_query(
-                select(Task).where(
-                    Task.archived.is_(False),
-                    or_(Task.sprint_id == identity, Task.sprint_ids.is_not(None)),
-                )
-            )
+            _scope_task_query(select(Task).where(Task.archived.is_(False)))
         )
     )
     for dt in direct_tasks:
         dt_sprint_ids = [int(sid) for sid in (dt.sprint_ids or []) if sid]
-        if dt.sprint_id != identity and identity not in dt_sprint_ids:
+        label_matched = any(
+            isinstance(lbl, dict) and sprint_matches_label(sprint.name, lbl.get("text"))
+            for lbl in (dt.labels or [])
+        )
+        if dt.sprint_id != identity and identity not in dt_sprint_ids and not label_matched:
             continue
         if dt.id not in link_by_task_id:
             synthetic = SprintTask(task_id=dt.id, sprint_id=identity, active_key=None, final_status=None, snapshot={})
@@ -415,7 +414,8 @@ def sprint_agile_report(
             )
         )
 
-    def _sprint_scoped_tasks(target_sprint_id):
+    def _sprint_scoped_tasks(target_sprint):
+        target_sprint_id = target_sprint.id
         linked_rows = list(
             db.execute(
                 _scope_task_query(
@@ -427,15 +427,14 @@ def sprint_agile_report(
         )
         seen = {t.id for _, t in linked_rows}
         for dt in db.scalars(
-            _scope_task_query(
-                select(Task).where(
-                    Task.archived.is_(False),
-                    or_(Task.sprint_id == target_sprint_id, Task.sprint_ids.is_not(None)),
-                )
-            )
+            _scope_task_query(select(Task).where(Task.archived.is_(False)))
         ):
             dt_sprint_ids = [int(sid) for sid in (dt.sprint_ids or []) if sid]
-            if dt.sprint_id != target_sprint_id and target_sprint_id not in dt_sprint_ids:
+            label_matched = any(
+                isinstance(lbl, dict) and sprint_matches_label(target_sprint.name, lbl.get("text"))
+                for lbl in (dt.labels or [])
+            )
+            if dt.sprint_id != target_sprint_id and target_sprint_id not in dt_sprint_ids and not label_matched:
                 continue
             if dt.id not in seen:
                 linked_rows.append((SprintTask(task_id=dt.id, sprint_id=target_sprint_id, snapshot={}), dt))
@@ -445,7 +444,7 @@ def sprint_agile_report(
         return linked_rows
 
     for candidate in reversed(recent_sprints):
-        scoped_pairs = _sprint_scoped_tasks(candidate.id)
+        scoped_pairs = _sprint_scoped_tasks(candidate)
         if not scoped_pairs:
             continue
         planned_minutes = sum(_task_minutes(t, lnk.snapshot) for lnk, t in scoped_pairs)
@@ -481,7 +480,7 @@ def sprint_agile_report(
     previous_sprints.reverse()
     historical_completed_minutes = []
     for prev_sprint in previous_sprints:
-        scoped_pairs = _sprint_scoped_tasks(prev_sprint.id)
+        scoped_pairs = _sprint_scoped_tasks(prev_sprint)
         if not scoped_pairs:
             continue
         historical_completed_minutes.append(

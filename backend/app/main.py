@@ -163,6 +163,8 @@ from .services import (
     cost_cents,
     blocking_path_exists,
     get_column,
+    resolve_sprint_ids_from_labels,
+    sprint_matches_label,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -3470,6 +3472,48 @@ def link_task_to_sprint(db, user, task, sprint):
     )
 
 
+def link_labeled_tasks_to_sprint(db, sprint: Sprint):
+    db.info["allow_cross_board_sprint_cleanup"] = True
+    try:
+        candidates = list(
+            db.scalars(
+                select(Task)
+                .execution_options(skip_board_scope=True)
+                .where(Task.archived.is_(False))
+            )
+        )
+        for task in candidates:
+            labels = task.labels or []
+            if not any(
+                isinstance(lbl, dict) and sprint_matches_label(sprint.name, lbl.get("text"))
+                for lbl in labels
+            ):
+                continue
+            existing_sids = list(
+                dict.fromkeys(
+                    [int(sid) for sid in (task.sprint_ids or []) if sid]
+                    + ([int(task.sprint_id)] if task.sprint_id else [])
+                )
+            )
+            if sprint.id not in existing_sids:
+                existing_sids.append(sprint.id)
+                task.sprint_ids = existing_sids
+                task.sprint_id = existing_sids[-1]
+            existing_links = list(db.scalars(select(SprintTask).where(SprintTask.task_id == task.id)))
+            if not any(link.sprint_id == sprint.id for link in existing_links):
+                has_active = any(link.active_key == "active" for link in existing_links)
+                db.add(
+                    SprintTask(
+                        task_id=task.id,
+                        sprint_id=sprint.id,
+                        active_key=None if has_active else "active",
+                    )
+                )
+        db.flush()
+    finally:
+        db.info.pop("allow_cross_board_sprint_cleanup", None)
+
+
 @app.post(PREFIX + "/tasks", status_code=201)
 def create_task(data: TaskCreate, user=Depends(current_user), db=Depends(get_db)):
     if user.role == "supplier":
@@ -3478,9 +3522,11 @@ def create_task(data: TaskCreate, user=Depends(current_user), db=Depends(get_db)
             fail("Perfil profissional não vinculado.", 403)
         if data.assignee_user_id is not None:
             fail("O profissional não pode definir responsável interno.", 403)
+    label_sprint_ids = resolve_sprint_ids_from_labels(db, data.labels or [])
     requested_sprint_ids = list(dict.fromkeys(
         [int(sid) for sid in (data.sprint_ids or []) if sid and sid > 0]
         + ([int(data.sprint_id)] if data.sprint_id is not None else [])
+        + label_sprint_ids
     ))
     primary_sprint = None
     if requested_sprint_ids:
@@ -3581,7 +3627,7 @@ def create_task(data: TaskCreate, user=Depends(current_user), db=Depends(get_db)
         for extra_sid in requested_sprint_ids:
             if extra_sid != primary_sprint.id:
                 db.add(SprintTask(task_id=row.id, sprint_id=extra_sid, active_key=None))
-    if initial_status != "backlog" and row.status != initial_status:
+    if data.status and row.status != initial_status:
         row.status = initial_status
     run_automations(db, user, row, "card_created")
     db.commit()
@@ -3705,8 +3751,14 @@ def update_task(identity: int, data: TaskEdit, user=Depends(current_user), db=De
         row.labels = [label.model_dump() for label in data.labels]
     if data.checklist is not None:
         row.checklist = [item.model_dump() for item in data.checklist]
-    if data.sprint_ids is not None:
-        cleaned_sids = list(dict.fromkeys(int(sid) for sid in data.sprint_ids if sid and sid > 0))
+    label_sprint_ids = resolve_sprint_ids_from_labels(db, row.labels or [])
+    if data.sprint_ids is not None or label_sprint_ids:
+        base_sids = (
+            [int(sid) for sid in (data.sprint_ids or []) if sid and sid > 0]
+            if data.sprint_ids is not None
+            else [int(sid) for sid in (row.sprint_ids or []) if sid] + ([int(row.sprint_id)] if row.sprint_id else [])
+        )
+        cleaned_sids = list(dict.fromkeys([*base_sids, *label_sprint_ids]))
         if row.status in {"backlog_sprint", "todo"} and not cleaned_sids:
             fail("Atividades em Backlog Sprint ou A fazer precisam ter ao menos uma sprint vinculada.")
         if cleaned_sids:
@@ -4109,6 +4161,7 @@ def create_sprint(data: SprintInput, user=Depends(current_user), db=Depends(get_
     )
     db.add(row)
     db.flush()
+    link_labeled_tasks_to_sprint(db, row)
     audit(db, user, "sprint", row.id, "created")
     db.commit()
     return {"id": row.id}
@@ -5184,6 +5237,7 @@ def update_sprint(
         data.starts.isoformat(),
         data.ends.isoformat(),
     )
+    link_labeled_tasks_to_sprint(db, row)
     audit(db, user, "sprint", identity, "edited")
     db.commit()
     return {"ok": True}
