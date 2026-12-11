@@ -3963,7 +3963,7 @@ def put_hours(identity: int, data: HoursInput, user=Depends(current_user), db=De
     if row.status == "done" or row.approval == "approved":
         fail("Horas aprovadas exigem reabertura formal.", 409)
     if row.status not in {"todo", "production", "review"}:
-        fail("Horas previstas podem ser preenchidas em A fazer; horas utilizadas, durante produção ou revisão.")
+        fail("Horas previstas podem ser preenchidas em A fazer; horas utilizadas, durante Fazendo ou Homologação.")
     if (
         row.status in {"todo", "production"}
         and estimate_required(db, row, "production")
@@ -3973,7 +3973,7 @@ def put_hours(identity: int, data: HoursInput, user=Depends(current_user), db=De
     ):
         fail("Horas positivas são obrigatórias nesta etapa.")
     if row.status in {"backlog", "todo"} and data.used_minutes:
-        fail("Horas utilizadas são informadas durante produção ou revisão.")
+        fail("Horas utilizadas são informadas durante Fazendo ou Homologação.")
     before = {"estimated_minutes": row.estimated_minutes, "used_minutes": row.used_minutes}
     previous_hours_version = row.hours_version
     previous_approval = row.approval

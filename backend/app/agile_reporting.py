@@ -21,7 +21,7 @@ def _chart_breakdowns(db, links, tasks, sprint_pairs_by_sprint):
         "doing": "Fazendo",
         "review": "Em revisão",
         "approval": "Aguardando aprovação",
-        "production": "Em produção",
+        "production": "Fazendo",
         "done": "Concluído",
     }
     col_order = {}

@@ -571,7 +571,7 @@ function CardAnalysis({
                   {card.cycles.map((cycle, index) => (
                     <tr key={index}>
                       <td>
-                        {cycle.kind === "reopening" ? "Reabertura" : "Produção"}{" "}
+                        {cycle.kind === "reopening" ? "Reabertura" : "Fazendo"}{" "}
                         {index + 1}
                       </td>
                       <td>{timestamp(cycle.started_at)}</td>
@@ -587,7 +587,7 @@ function CardAnalysis({
               </table>
             </div>
           ) : (
-            <p>Sem ciclo de produção comprovado.</p>
+            <p>Sem ciclo em Fazendo comprovado.</p>
           )}
           <h3>Horas prazo e retrabalho</h3>
           <dl className="totals">
@@ -1075,13 +1075,13 @@ export function OperationalReports({
                       value={data.summary.backlog.idle}
                     />
                     <Stat
-                      label="Sem pendência visível para produção"
+                      label="Sem pendência visível para Fazendo"
                       value={data.summary.backlog.ready}
                     />
                   </div>
                   <p className="formula">
                     Prontidão considera o profissional e os campos visíveis
-                    exigidos para A fazer ou Em produção. A autorização final
+                    exigidos para A fazer ou Fazendo. A autorização final
                     continua validada pelo servidor. Histórico incompleto pode
                     impedir medir inatividade.
                   </p>
@@ -1154,7 +1154,7 @@ export function OperationalReports({
                   <p className="formula">{data.summary.recorded_flow.basis}</p>
                   <dl className="totals">
                     <div>
-                      <dt>Criações / inícios de produção</dt>
+                      <dt>Criações / entradas em Fazendo</dt>
                       <dd>
                         {data.summary.recorded_flow.created} /{" "}
                         {data.summary.recorded_flow.started}

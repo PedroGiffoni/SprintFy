@@ -326,7 +326,7 @@ export function ViewTools({
             </select>
           </label>
           <label className="project-filter-search">Filtros
-            <input value={query} onChange={(event) => onQuery(event.target.value)} placeholder={'Ex.: status:"Em produção" supplier:3 no:due'} />
+            <input value={query} onChange={(event) => onQuery(event.target.value)} placeholder={'Ex.: status:"Fazendo" supplier:3 no:due'} />
           </label>
           <label>Agrupar por
             <select value={groupBy} onChange={(event) => onGroup(event.target.value)}>

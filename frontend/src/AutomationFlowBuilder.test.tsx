@@ -44,7 +44,7 @@ describe("construtor visual de automações", () => {
     fireEvent.click(screen.getByRole("button", { name: "Adicionar ao fluxo" }));
     expect(screen.getByText(/Adicionar comentário/)).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText("Nome da automação"), { target: { value: "Avisar sobre cards em produção" } });
+    fireEvent.change(screen.getByLabelText("Nome da automação"), { target: { value: "Avisar sobre cards em Fazendo" } });
     fireEvent.click(screen.getByRole("button", { name: "Salvar e ativar" }));
     expect(onSave).toHaveBeenCalledOnce();
   });

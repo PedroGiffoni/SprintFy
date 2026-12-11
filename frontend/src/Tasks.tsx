@@ -741,7 +741,7 @@ function TaskFormFields({ suppliers, selfAssigned, task, initialStatus, submit, 
                 <option value="absent">Não incluir</option>
                 <option value="optional">Incluir · resposta opcional</option>
                 <option value="required">
-                  Incluir · obrigatório antes de Em produção
+                  Incluir · obrigatório antes de Fazendo
                 </option>
               </select>
             </Label>
@@ -2515,7 +2515,7 @@ function HoursForm({ task, run }: { task: Task; run: Run }) {
       }}
     >
       <h3>Apontamento do profissional</h3>
-      {!readyForHours && task.status !== "done" && <p className="muted">Informe as horas utilizadas quando o card estiver em produção ou revisão.</p>}
+      {!readyForHours && task.status !== "done" && <p className="muted">Informe as horas utilizadas quando o card estiver em Fazendo ou Homologação.</p>}
       <div className="form-grid">
         <Label title="Horas utilizadas (total)">
           <input

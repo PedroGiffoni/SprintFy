@@ -202,7 +202,7 @@ def build_export(format, data, financial, filters):
             "Idade (s)",
             "Permanência atual (s)",
             "Sem alteração observada (s)",
-            "Pendências visíveis para produção",
+            "Pendências visíveis para Fazendo",
         ],
         [
             [

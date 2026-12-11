@@ -572,7 +572,7 @@ export function FieldBuilder({ task, run }: { task: Task; run: Run }) {
                         />
                         <small>
                           Quando marcado, o profissional deve preencher antes de
-                          Em produção. Desmarcado: resposta opcional.
+                          Fazendo. Desmarcado: resposta opcional.
                         </small>
                       </Label>
                     )}

@@ -124,7 +124,7 @@ describe("filtros das views", () => {
 
 describe("filtros rápidos do quadro", () => {
   it("aceita somente consultas simples permitidas para o quadro", () => {
-    expect(isQuickFilterQueryAllowed('status:"Em produção" no:sprint')).toBe(true);
+    expect(isQuickFilterQueryAllowed('status:"Fazendo" no:sprint')).toBe(true);
     expect(isQuickFilterQueryAllowed('status = "production"')).toBe(false);
     expect(isQuickFilterQueryAllowed("status:review OR status:done")).toBe(false);
     expect(isQuickFilterQueryAllowed("priority:>=4")).toBe(true);

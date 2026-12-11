@@ -75,7 +75,7 @@ const labels: Record<string, string> = {
   backlog: "Backlog",
   backlog_sprint: "Backlog Sprint",
   todo: "A fazer",
-  production: "Em produção",
+  production: "Fazendo",
   review: "Homologação",
   done: "Concluído",
   pending: "Aguardando aprovação",

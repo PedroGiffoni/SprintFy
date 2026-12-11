@@ -852,7 +852,7 @@ def move_task(db, user, task, data):
                     estimated_minutes=task.estimated_minutes,
                 )
         if estimate_required(db, task, data.status) and task.estimated_minutes <= 0:
-            fail("Preencha as horas previstas para mover esta atividade para Em produção.")
+            fail("Preencha as horas previstas para mover esta atividade para Fazendo.")
         if data.status == "review" and task.used_minutes <= 0:
             title = columns_by_key[data.status].title if data.status in columns_by_key else "Homologação"
             fail(f"Preencha as horas utilizadas para mover esta atividade para {title}.")
