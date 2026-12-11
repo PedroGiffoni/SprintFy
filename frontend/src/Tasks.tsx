@@ -2040,7 +2040,15 @@ export function TaskDetail({
               <div><dt>Serviço do catálogo</dt><dd>{task.report_service || "—"}</dd></div>
               {task.parent_id && <div><dt>Card pai</dt><dd>{activityLabel(task.parent_activity_number)}</dd></div>}
             </dl>
-            <TaskLabels labels={task.labels?.filter((label) => !isDuplicateSprintLabel(label.text, sprintNames))} />
+            <TaskLabels
+              labels={task.labels?.filter(
+                (label) =>
+                  !isDuplicateSprintLabel(
+                    label.text,
+                    currentSprintIds.map((id) => sprintById.get(id)?.name ?? ""),
+                  ),
+              )}
+            />
             <p className={task.approval === "rejected" ? "rejection" : "muted"}>
               {approvals[task.approval]}{" "}
               {task.approval_reason && "— " + task.approval_reason}
