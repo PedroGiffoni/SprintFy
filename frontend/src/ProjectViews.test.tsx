@@ -58,9 +58,9 @@ describe("calendário de demandas", () => {
   });
 });
 
-describe("filtros avançados das views", () => {
-  it("expõe a consulta avançada e encaminha a edição", () => {
-    const onAdvancedQuery = vi.fn();
+describe("filtros das views", () => {
+  it("omite consulta avançada e encaminha a edição de filtros", () => {
+    const onQuery = vi.fn();
     render(
       <ViewTools
         views={[]}
@@ -68,7 +68,6 @@ describe("filtros avançados das views", () => {
         currentUserId={1}
         layout="board"
         query=""
-        advancedQuery=""
         groupBy=""
         sortBy=""
         zoom="quarter"
@@ -87,8 +86,7 @@ describe("filtros avançados das views", () => {
         canShare={false}
         onSelect={vi.fn()}
         onLayout={vi.fn()}
-        onQuery={vi.fn()}
-        onAdvancedQuery={onAdvancedQuery}
+        onQuery={onQuery}
         onGroup={vi.fn()}
         onSort={vi.fn()}
         onZoom={vi.fn()}
@@ -111,19 +109,16 @@ describe("filtros avançados das views", () => {
 
     const filtersToggle = screen.getByRole("button", { name: /Visualizações e filtros/ });
     expect(filtersToggle).toHaveAttribute("aria-expanded", "false");
-    expect(screen.getByLabelText("Consulta avançada (servidor)")).not.toBeVisible();
+    expect(screen.queryByLabelText("Consulta avançada (servidor)")).toBeNull();
     fireEvent.click(filtersToggle);
     expect(filtersToggle).toHaveAttribute("aria-expanded", "true");
 
-    const input = screen.getByLabelText("Consulta avançada (servidor)");
+    const input = screen.getByLabelText("Filtros");
     fireEvent.change(input, {
-      target: { value: 'status = "review" ORDER BY due ASC' },
+      target: { value: "status:review no:due" },
     });
 
-    expect(onAdvancedQuery).toHaveBeenCalledWith(
-      'status = "review" ORDER BY due ASC',
-    );
-    expect(screen.getByText(/Use AND\/OR, parênteses/)).toBeInTheDocument();
+    expect(onQuery).toHaveBeenCalledWith("status:review no:due");
   });
 });
 

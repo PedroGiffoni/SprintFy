@@ -1258,6 +1258,7 @@ export function Board({
   const [filterQuery, setFilterQuery] = useState("");
   const [quickFilterIds, setQuickFilterIds] = useState<string[]>([]);
   const [quickFilterDefinitions, setQuickFilterDefinitions] = useState<BoardQuickFilter[]>(boardQuickFilters);
+  const [quickSupplierId, setQuickSupplierId] = useState("");
   const [groupBy, setGroupBy] = useState("");
   const [sortBy, setSortBy] = useState("");
   const [zoom, setZoom] = useState<"month" | "quarter" | "year">("quarter");
@@ -1338,6 +1339,7 @@ export function Board({
       ? config.quickFilterDefinitions.filter((filter: unknown): filter is BoardQuickFilter =>
           typeof filter === "object" && filter !== null &&
           typeof (filter as BoardQuickFilter).id === "string" &&
+          (filter as BoardQuickFilter).id !== "pending-approval" &&
           (filter as BoardQuickFilter).id.length > 0 && (filter as BoardQuickFilter).id.length <= 80 &&
           typeof (filter as BoardQuickFilter).label === "string" &&
           (filter as BoardQuickFilter).label.trim().length > 0 && (filter as BoardQuickFilter).label.length <= 40 &&
@@ -1347,7 +1349,7 @@ export function Board({
         ).slice(0, 20)
       : boardQuickFilters;
     setQuickFilterDefinitions(definitions);
-    setQuickFilterIds(Array.isArray(config.quickFilters) ? config.quickFilters.filter((id: unknown): id is string => typeof id === "string" && definitions.some((item) => item.id === id)) : []);
+    setQuickFilterIds(Array.isArray(config.quickFilters) ? config.quickFilters.filter((id: unknown): id is string => typeof id === "string" && id !== "pending-approval" && definitions.some((item) => item.id === id)) : []);
     setAdvancedQuery(String(config.jql ?? ""));
     setGroupBy(String(config.groupBy ?? ""));
     setSortBy(String(config.sortBy ?? ""));
@@ -1357,7 +1359,7 @@ export function Board({
     setSumBy(config.sumBy === "cost_cents" && !(account.role !== "supplier" && account.permissions.includes("view_financial")) ? "" : String(config.sumBy ?? ""));
     setDescending(Boolean(config.descending));
     setVisibleFields(Array.isArray(config.visibleFields) ? config.visibleFields : []);
-    if (!view) { setQuickFilterIds([]); setSliceBy(""); setSliceValue(""); setSumBy(""); setDescending(false); }
+    if (!view) { setQuickFilterIds([]); setQuickSupplierId(""); setSliceBy(""); setSliceValue(""); setSumBy(""); setDescending(false); }
   };
   const viewConfig = () => ({ query: filterQuery, quickFilters: quickFilterIds, quickFilterDefinitions, jql: advancedQuery, groupBy, sortBy, zoom, visibleFields, sliceBy, sliceValue, sumBy, descending });
   const saveView = (name?: string) => run(async () => {
@@ -1394,7 +1396,7 @@ export function Board({
     if (activeViewId === null || !window.confirm("Excluir esta visualização salva?")) return;
     await api(`/board/views/${activeViewId}`, "DELETE");
     setActiveViewId(null);
-    setLayout("board"); setFilterQuery(""); setQuickFilterIds([]); setQuickFilterDefinitions(boardQuickFilters); setAdvancedQuery(""); setGroupBy(""); setSortBy(""); setSliceBy(""); setSliceValue(""); setSumBy(""); setVisibleFields([]); setDescending(false);
+    setLayout("board"); setFilterQuery(""); setQuickFilterIds([]); setQuickFilterDefinitions(boardQuickFilters); setQuickSupplierId(""); setAdvancedQuery(""); setGroupBy(""); setSortBy(""); setSliceBy(""); setSliceValue(""); setSumBy(""); setVisibleFields([]); setDescending(false);
   });
   const updateColumnOrder = (ordered: ProjectColumn[]) => run(() => api("/board/columns/order", "PUT", { keys: ordered.map((column) => column.key) }));
   const addColumn = () => run(async () => {
@@ -1412,8 +1414,14 @@ export function Board({
   });
   const allTasks = rows.data ?? [];
   const meSupplierId = suppliers.find((supplier) => supplier.user_id === account.id)?.id;
+  const quickFilterSuppliers = [...suppliers]
+    .filter((row) => row.active || allTasks.some((task) => task.supplier_id === row.id))
+    .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
   const quickFilterQuery = quickFilterDefinitions.filter((filter) => quickFilterIds.includes(filter.id)).map((filter) => filter.query).join(" ");
   let filteredTasks = filterBoardTasks(allTasks, [filterQuery, quickFilterQuery].filter(Boolean).join(" "), columns, suppliers, sprints, meSupplierId);
+  if (quickSupplierId) {
+    filteredTasks = filteredTasks.filter((task) => String(task.supplier_id ?? "") === quickSupplierId);
+  }
   if (sliceBy && sliceValue) filteredTasks = filteredTasks.filter((task) => {
     if (sliceBy === "sprint") return getTaskSprintIds(task).some((id) => String(id) === sliceValue);
     const value = sliceBy === "status" ? task.status : sliceBy === "supplier" ? task.supplier_id : sliceBy === "priority" ? normalizePriority(task.priority) : sliceBy === "report_project" ? task.report_project : sliceBy === "approval" ? task.approval : task.labels?.map((label) => label.text).includes(sliceValue) ? sliceValue : null;
@@ -1548,13 +1556,23 @@ export function Board({
           </section>
         </div>
       )}
-      <ViewTools views={viewQuery.data ?? []} activeId={activeViewId} currentUserId={account.id} layout={layout} query={filterQuery} advancedQuery={advancedQuery} groupBy={groupBy} sortBy={sortBy} zoom={zoom} fields={availableFields} visibleFields={displayedFields} sliceBy={sliceBy} sliceValue={sliceValue} sliceOptions={sliceOptions} sumBy={sumBy} descending={descending} financial={account.role !== "supplier" && account.permissions.includes("view_financial")} shared={sharedView} sharedRoles={sharedRoles} sharedGroupIds={sharedGroupIds} groups={shareGroups.data ?? []} canShare={account.permissions.includes("manage_planning")}
-          onSelect={selectView} onLayout={setLayout} onQuery={setFilterQuery} onAdvancedQuery={setAdvancedQuery} onGroup={setGroupBy} onSort={setSortBy} onZoom={setZoom}
+      <ViewTools views={viewQuery.data ?? []} activeId={activeViewId} currentUserId={account.id} layout={layout} query={filterQuery} groupBy={groupBy} sortBy={sortBy} zoom={zoom} fields={availableFields} visibleFields={displayedFields} sliceBy={sliceBy} sliceValue={sliceValue} sliceOptions={sliceOptions} sumBy={sumBy} descending={descending} financial={account.role !== "supplier" && account.permissions.includes("view_financial")} shared={sharedView} sharedRoles={sharedRoles} sharedGroupIds={sharedGroupIds} groups={shareGroups.data ?? []} canShare={account.permissions.includes("manage_planning")}
+          onSelect={selectView} onLayout={setLayout} onQuery={setFilterQuery} onGroup={setGroupBy} onSort={setSortBy} onZoom={setZoom}
           onSliceBy={setSliceBy} onSliceValue={setSliceValue} onSum={setSumBy} onDirection={() => setDescending((current) => !current)} onShared={(value) => { setSharedView(value); setSharedRoles(value ? ["admin", "manager", "internal"] : []); if (!value) setSharedGroupIds([]); }} onSharedRoles={setSharedRoles} onSharedGroupIds={setSharedGroupIds}
           onToggleField={(field) => setVisibleFields(() => displayedFields.includes(field) ? displayedFields.filter((key) => key !== field) : [...displayedFields, field])}
           onMoveField={(field, delta) => setVisibleFields(() => { const next = [...displayedFields]; const from = next.indexOf(field); const to = from + delta; if (to >= 0 && to < next.length) [next[from], next[to]] = [next[to], next[from]]; return next; })}
           onSave={saveView} onDuplicate={duplicateView} onDelete={deleteView} onRename={renameView} onMoveView={moveView} />
-      {layout === "board" && <QuickFilters filters={quickFilterDefinitions} active={quickFilterIds} onChange={setQuickFilterIds} onFiltersChange={setQuickFilterDefinitions} />}
+      {layout === "board" && (
+        <QuickFilters
+          filters={quickFilterDefinitions}
+          active={quickFilterIds}
+          suppliers={quickFilterSuppliers}
+          selectedSupplierId={quickSupplierId}
+          onSupplierChange={setQuickSupplierId}
+          onChange={setQuickFilterIds}
+          onFiltersChange={setQuickFilterDefinitions}
+        />
+      )}
       {rows.isPending ? (
         <Empty>Carregando quadro…</Empty>
       ) : rows.isError ? (

@@ -46,7 +46,6 @@ export const boardQuickFilters: BoardQuickFilter[] = [
   { id: "overdue", label: "Atrasadas", query: "is:overdue" },
   { id: "no-supplier", label: "Sem profissional", query: "no:supplier" },
   { id: "no-sprint", label: "Sem sprint", query: "no:sprint" },
-  { id: "pending-approval", label: "Aprovação pendente", query: "approval:pending" },
 ];
 
 const filterKeys = new Set([
@@ -71,11 +70,17 @@ export function isQuickFilterQueryAllowed(query: string): boolean {
 export function QuickFilters({
   filters,
   active,
+  suppliers,
+  selectedSupplierId,
+  onSupplierChange,
   onChange,
   onFiltersChange,
 }: {
   filters: BoardQuickFilter[];
   active: string[];
+  suppliers?: { id: number; name: string }[];
+  selectedSupplierId?: string;
+  onSupplierChange?: (supplierId: string) => void;
   onChange: (next: string[]) => void;
   onFiltersChange: (next: BoardQuickFilter[]) => void;
 }) {
@@ -102,11 +107,33 @@ export function QuickFilters({
           {filter.label}
         </button>
       ))}
+      {suppliers && suppliers.length > 0 && onSupplierChange && (
+        <select
+          className={"project-quick-filter-select" + (selectedSupplierId ? " active" : "")}
+          aria-label="Filtrar por profissional"
+          value={selectedSupplierId ?? ""}
+          onChange={(event) => onSupplierChange(event.target.value)}
+        >
+          <option value="">Profissional: Todos</option>
+          {suppliers.map((sup) => (
+            <option key={sup.id} value={String(sup.id)}>
+              {sup.name}
+            </option>
+          ))}
+        </select>
+      )}
       <button type="button" onClick={() => { setEditing((value) => !value); setEditingId(null); setLabel(""); setQuery(""); setError(""); }}>
         {editing ? "Fechar configuração" : "Configurar filtros"}
       </button>
-      {active.length > 0 && (
-        <button type="button" className="project-quick-filter-clear" onClick={() => onChange([])}>
+      {(active.length > 0 || Boolean(selectedSupplierId)) && (
+        <button
+          type="button"
+          className="project-quick-filter-clear"
+          onClick={() => {
+            onChange([]);
+            onSupplierChange?.("");
+          }}
+        >
           Limpar
         </button>
       )}
@@ -136,7 +163,7 @@ export function QuickFilters({
           }}>
             <label>Nome<input value={label} onChange={(event) => setLabel(event.target.value)} maxLength={40} /></label>
             <label>Consulta<input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={'Ex.: status:review no:sprint'} maxLength={300} /></label>
-            <small>As condições são combinadas (AND). Exemplos: <code>is:overdue</code>, <code>approval:pending</code>, <code>supplier:@me</code>.</small>
+            <small>As condições são combinadas (AND). Exemplos: <code>is:overdue</code>, <code>no:sprint</code>, <code>supplier:@me</code>.</small>
             {error && <p role="alert">{error}</p>}
             <button type="submit">{editingId ? "Salvar filtro" : "Adicionar filtro"}</button>
             {editingId && <button type="button" onClick={() => { setEditingId(null); setLabel(""); setQuery(""); setError(""); }}>Cancelar edição</button>}
@@ -253,17 +280,17 @@ export function filterBoardTasks(
 }
 
 export function ViewTools({
-  views, activeId, currentUserId, layout, query, advancedQuery, groupBy, sortBy, zoom, fields, visibleFields, sliceBy, sliceValue, sliceOptions, sumBy, descending, financial, shared, sharedRoles, sharedGroupIds, groups, canShare,
-  onSelect, onLayout, onQuery, onAdvancedQuery, onGroup, onSort, onZoom, onToggleField, onMoveField, onSliceBy, onSliceValue, onSum, onDirection, onRename, onMoveView, onShared, onSharedRoles, onSharedGroupIds,
+  views, activeId, currentUserId, layout, query, groupBy, sortBy, zoom, fields, visibleFields, sliceBy, sliceValue, sliceOptions, sumBy, descending, financial, shared, sharedRoles, sharedGroupIds, groups, canShare,
+  onSelect, onLayout, onQuery, onGroup, onSort, onZoom, onToggleField, onMoveField, onSliceBy, onSliceValue, onSum, onDirection, onRename, onMoveView, onShared, onSharedRoles, onSharedGroupIds,
   onSave, onDuplicate, onDelete,
 }: {
-  views: SavedProjectView[]; activeId: number | null; currentUserId: number; layout: ViewLayout; query: string; advancedQuery: string;
+  views: SavedProjectView[]; activeId: number | null; currentUserId: number; layout: ViewLayout; query: string; advancedQuery?: string;
   groupBy: string; sortBy: string; zoom: "month" | "quarter" | "year";
   sliceBy: string; sliceValue: string; sliceOptions: { value: string; label: string }[]; sumBy: string; descending: boolean; financial: boolean; shared: boolean; sharedRoles: string[]; sharedGroupIds: number[]; groups: { id: number; name: string }[]; canShare: boolean;
   fields: { key: string; label: string }[]; visibleFields: string[];
   onMoveField: (key: string, direction: number) => void;
   onSelect: (view: SavedProjectView | null) => void; onLayout: (value: ViewLayout) => void;
-  onQuery: (value: string) => void; onAdvancedQuery: (value: string) => void; onGroup: (value: string) => void; onSort: (value: string) => void;
+  onQuery: (value: string) => void; onAdvancedQuery?: (value: string) => void; onGroup: (value: string) => void; onSort: (value: string) => void;
   onZoom: (value: "month" | "quarter" | "year") => void; onToggleField: (value: string) => void;
   onSliceBy: (value: string) => void; onSliceValue: (value: string) => void; onSum: (value: string) => void; onDirection: () => void;
   onShared: (value: boolean) => void;
@@ -301,10 +328,6 @@ export function ViewTools({
           <label className="project-filter-search">Filtros
             <input value={query} onChange={(event) => onQuery(event.target.value)} placeholder={'Ex.: status:"Em produção" supplier:3 no:due'} />
           </label>
-          <label className="project-filter-search">Consulta avançada (servidor)
-            <input value={advancedQuery} onChange={(event) => onAdvancedQuery(event.target.value)} placeholder={'status = "review" OR (type = bug AND priority <= 5)'} />
-          </label>
-          <small className="project-query-help">Use AND/OR, parênteses, comparações, IN/NOT IN, IS EMPTY e ORDER BY. <code>statusCategory</code> aceita To Do, In Progress e Done; <code>resolutiondate</code> filtra e ordena pela última conclusão auditada, ficando vazio quando o card está reaberto. A busca respeita seu acesso e pode ser salva na visualização.</small>
           <label>Agrupar por
             <select value={groupBy} onChange={(event) => onGroup(event.target.value)}>
               <option value="">Sem agrupamento</option><option value="status">Status</option><option value="supplier">Profissional</option><option value="sprint">Sprint</option><option value="priority">Prioridade</option><option value="approval">Aprovação</option><option value="parent">Card pai</option><option value="work_type">Tipo</option><option value="report_os">O.S.</option><option value="report_project">Projeto</option>
@@ -338,7 +361,7 @@ export function ViewTools({
             {visibleFields.includes(field.key) && <span><button type="button" aria-label={`Mover ${field.label} para antes`} disabled={visibleFields.indexOf(field.key) === 0} onClick={(event) => { event.preventDefault(); event.stopPropagation(); onMoveField(field.key, -1); }}><ArrowLeft size={12} /></button><button type="button" aria-label={`Mover ${field.label} para depois`} disabled={visibleFields.indexOf(field.key) === visibleFields.length - 1} onClick={(event) => { event.preventDefault(); event.stopPropagation(); onMoveField(field.key, 1); }}><ArrowRight size={12} /></button></span>}
           </label>)}</div>
         </details>
-        <p className="project-filter-help">Filtros rápidos: texto livre, status, supplier, sprint, priority, label, approval, due, created, has/no e field.ID. Use vírgulas para opções alternativas e “-” para excluir. A consulta avançada usa JQL reduzida no servidor e pode ser salva em uma visualização compartilhada. Ex.: <code>status:review,-label:urgente,due:2026-11-01..2026-12-31</code></p>
+        <p className="project-filter-help">Filtros rápidos: texto livre, status, supplier, sprint, priority, label, approval, due, created, has/no e field.ID. Use vírgulas para opções alternativas e “-” para excluir. Ex.: <code>status:review,-label:urgente,due:2026-11-01..2026-12-31</code></p>
         <div className="project-view-save">
           <label aria-label="Nome da visualização"><input value={newName} onChange={(event) => setNewName(event.target.value)} placeholder="Nome da nova visualização" /></label>
           {canShare && <div className="share-view-option"><label><input type="checkbox" checked={shared} onChange={(event) => onShared(event.target.checked)} /> Compartilhar visualização</label>{shared && <div className="share-role-options" aria-label="Públicos com acesso"><span>Perfis internos:</span>{(["admin", "manager", "internal"] as const).map((role) => <label key={role}><input type="checkbox" checked={sharedRoles.includes(role)} onChange={(event) => onSharedRoles(event.target.checked ? [...sharedRoles, role] : sharedRoles.filter((item) => item !== role))} />{{admin:"Administradores",manager:"Gestores",internal:"Equipe interna"}[role]}</label>)}{groups.length > 0 && <><span>Grupos:</span>{groups.map((group) => <label key={group.id}><input type="checkbox" checked={sharedGroupIds.includes(group.id)} onChange={(event) => onSharedGroupIds(event.target.checked ? [...sharedGroupIds, group.id] : sharedGroupIds.filter((id) => id !== group.id))} />{group.name}</label>)}</>}</div>}</div>}

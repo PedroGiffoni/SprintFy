@@ -1175,6 +1175,9 @@ table caption {
 .project-quick-filters button:hover { border-color:hsl(var(--primary)); }
 .project-quick-filters button.active { border-color:hsl(var(--primary)); background:hsl(var(--primary) / .1); color:hsl(var(--primary)); font-weight:700; }
 .project-quick-filters .project-quick-filter-clear { border-style:dashed; color:hsl(var(--muted-foreground)); }
+.project-quick-filters .project-quick-filter-select { padding:5px 12px; border:1px solid hsl(var(--border)); border-radius:999px; background:hsl(var(--card)); color:hsl(var(--foreground)); font-size:12px; cursor:pointer; max-width:220px; }
+.project-quick-filters .project-quick-filter-select:hover { border-color:hsl(var(--primary)); }
+.project-quick-filters .project-quick-filter-select.active { border-color:hsl(var(--primary)); background:hsl(var(--primary) / .1); color:hsl(var(--primary)); font-weight:700; }
 .project-quick-filter-editor { flex:1 0 100%; max-width:760px; margin-top:5px; padding:14px; border:1px solid hsl(var(--border)); border-radius:12px; background:hsl(var(--card)); }
 .project-quick-filter-editor h4 { margin:0 0 10px; }
 .project-quick-filter-editor ul { display:grid; gap:6px; margin:0 0 12px; padding:0; list-style:none; }
