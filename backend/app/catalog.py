@@ -205,7 +205,7 @@ def catalog_router(current_user, require_admin):
             board_name = _unique_board_name(db, preferred_name, row.code, row.name)
             board = Board(
                 name=board_name,
-                description=f"Plano dedicado à {row.code} · {row.name}",
+                description=f"Quadro dedicado à {row.code} · {row.name}",
                 order_code=row.code[:80],
                 author_id=user.id,
             )
@@ -248,8 +248,8 @@ def catalog_router(current_user, require_admin):
 
         for linked_board in db.scalars(select(Board).where(func.lower(Board.order_code) == old_code.lower())):
             linked_board.order_code = row.code[:80]
-            if linked_board.description == f"Plano dedicado à {old_code} · {old_name}":
-                linked_board.description = f"Plano dedicado à {row.code} · {row.name}"
+            if linked_board.description in {f"Plano dedicado à {old_code} · {old_name}", f"Quadro dedicado à {old_code} · {old_name}"}:
+                linked_board.description = f"Quadro dedicado à {row.code} · {row.name}"
             if linked_board.name in {old_name[:120], f"{old_code} · {old_name}"[:120]}:
                 linked_board.name = _unique_board_name(db, row.name.strip()[:120], row.code, row.name, exclude_board_id=linked_board.id)
 

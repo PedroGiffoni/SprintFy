@@ -85,6 +85,9 @@ export interface Supplier {
   id: number;
   name: string;
   function: string;
+  email?: string | null;
+  order_codes?: string[];
+  photo_url?: string | null;
   user_id: number | null;
   active: boolean;
   rate_cents?: number | null;

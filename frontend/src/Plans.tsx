@@ -129,7 +129,7 @@ export function PlansView({
     });
 
   const removePlan = (board: PlanBoard) => {
-    if (!window.confirm(`Excluir o plano “${board.name}”?`)) return;
+    if (!window.confirm(`Excluir o quadro “${board.name}”?`)) return;
     void run(async () => {
       await api(`/boards/${board.id}`, "DELETE");
       await queryClient.invalidateQueries({ queryKey: ["boards"] });
@@ -160,18 +160,18 @@ export function PlansView({
     <section className="plans-page">
       <header className="plans-header">
         <div>
-          <h2>Meus planos</h2>
-          <p className="muted">Cada plano representa um quadro Kanban independente, com backlog próprio, sprints e visualizações.</p>
+          <h2>Meus quadros</h2>
+          <p className="muted">Cada quadro representa um Kanban independente, com backlog próprio, sprints e visualizações.</p>
         </div>
         {canManage && (
           <button type="button" className="primary" onClick={openCreate}>
-            <Plus size={16} aria-hidden="true" /> Criar um plano
+            <Plus size={16} aria-hidden="true" /> Criar um quadro
           </button>
         )}
       </header>
 
       <div className="plans-toolbar">
-        <div className="plans-filter-pills" role="tablist" aria-label="Filtrar planos">
+        <div className="plans-filter-pills" role="tablist" aria-label="Filtrar quadros">
           {(
             [
               ["recent", "Recente"],
@@ -197,8 +197,8 @@ export function PlansView({
           <input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Buscar plano ou O.S.…"
-            aria-label="Buscar plano"
+            placeholder="Buscar quadro ou O.S.…"
+            aria-label="Buscar quadro"
           />
         </label>
       </div>
@@ -206,13 +206,13 @@ export function PlansView({
       {creating && (
         <section className="panel plans-modal-panel">
           <div className="section-title">
-            <h3>{editingBoard ? `Compartilhar e editar · ${editingBoard.name}` : "Criar um plano"}</h3>
+            <h3>{editingBoard ? `Compartilhar e editar · ${editingBoard.name}` : "Criar um quadro"}</h3>
             <button type="button" className="icon-button" aria-label="Fechar" onClick={() => setCreating(false)}>
               <X size={18} />
             </button>
           </div>
           <div className="form-grid">
-            <Label title="Nome do plano">
+            <Label title="Nome do quadro">
               <input
                 autoFocus
                 maxLength={120}
@@ -288,7 +288,7 @@ export function PlansView({
               disabled={form.name.trim().length < 2}
               onClick={submitPlan}
             >
-              {editingBoard ? "Salvar alterações" : "Criar plano"}
+              {editingBoard ? "Salvar alterações" : "Criar quadro"}
             </button>
             <button type="button" onClick={() => setCreating(false)}>
               Cancelar
@@ -298,11 +298,11 @@ export function PlansView({
       )}
 
       {isPending ? (
-        <Empty>Carregando planos…</Empty>
+        <Empty>Carregando quadros…</Empty>
       ) : isError ? (
-        <Empty>{errorMessage ?? "Não foi possível carregar os planos."}</Empty>
+        <Empty>{errorMessage ?? "Não foi possível carregar os quadros."}</Empty>
       ) : filtered.length === 0 ? (
-        <Empty>Nenhum plano encontrado neste filtro.</Empty>
+        <Empty>Nenhum quadro encontrado neste filtro.</Empty>
       ) : (
         <div className="panel plans-table-panel">
           <div className="table-wrap">
@@ -375,7 +375,7 @@ export function PlansView({
                               <button
                                 type="button"
                                 className="danger"
-                                aria-label={`Excluir plano ${board.name}`}
+                                aria-label={`Excluir quadro ${board.name}`}
                                 onClick={() => removePlan(board)}
                               >
                                 <Trash2 size={14} aria-hidden="true" />

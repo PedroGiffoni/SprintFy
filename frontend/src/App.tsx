@@ -865,6 +865,9 @@ function PlanBoardRoute({
       account={account}
       run={run}
       boardName={currentBoard?.name ?? "Quadro Kanban"}
+      boardOrderCode={currentBoard?.order_code ?? null}
+      boardMemberUserIds={(currentBoard?.members ?? []).map((member) => member.id)}
+      boardOrderProfessionalIds={(currentBoard?.order_professionals ?? []).map((prof) => prof.id)}
       onShareBoard={canManageAnyBoard ? onShareBoard : undefined}
       onDeleteBoard={onDeleteBoard}
       open={open}

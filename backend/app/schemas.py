@@ -172,6 +172,11 @@ class TaskSprintsUpdate(Input):
     sprint_ids: list[StrictInt] = Field(default_factory=list, max_length=50)
 
 
+class TaskSupplierUpdate(Input):
+    version: StrictInt = Field(ge=1)
+    supplier_id: StrictInt | None = Field(default=None, gt=0)
+
+
 class TaskCreate(TaskInput):
     sprint_id: StrictInt | None = Field(default=None, gt=0)
     sprint_ids: list[StrictInt] = Field(default_factory=list, max_length=50)

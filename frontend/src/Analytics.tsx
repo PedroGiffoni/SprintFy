@@ -205,7 +205,7 @@ export function Dashboard({ query, scopeLabel }: { query: string; scopeLabel?: s
       {d.by_supplier?.length > 0 && (
         <section className="panel">
           <h3>Descritivo de horas por profissional</h3>
-          <p className="muted">Profissionais e horas exatas referentes à O.S. / plano selecionado acima.</p>
+          <p className="muted">Profissionais e horas exatas referentes à O.S. / quadro selecionado acima.</p>
           <div className="table-wrap">
             <table>
               <thead>

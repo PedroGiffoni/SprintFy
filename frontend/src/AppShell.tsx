@@ -94,7 +94,7 @@ function Navigation({
     },
     {
       to: "/planos",
-      label: "Meus planos",
+      label: "Kanban",
       icon: Columns3,
       group: "Operação",
       visible: true,
@@ -157,7 +157,7 @@ function Navigation({
     },
     {
       to: "/quadros",
-      label: "Planos e acessos",
+      label: "Quadros e acessos",
       icon: PanelsTopLeft,
       group: "Configuração",
       visible: account.role === "admin" || account.role === "manager",
@@ -422,6 +422,8 @@ export function AppShell({
       setProfileDraft({ display_name: saved.display_name, contact_email: saved.contact_email, contact_phone: saved.contact_phone });
       setProfileSaved(true);
       void queryClient.invalidateQueries({ queryKey: ["board"] });
+      void queryClient.invalidateQueries({ queryKey: ["tasks"] });
+      void queryClient.invalidateQueries({ queryKey: ["suppliers"] });
     } catch (error) {
       setProfileError(error instanceof Error ? error.message : "Não foi possível atualizar a foto.");
     } finally {
@@ -437,6 +439,8 @@ export function AppShell({
       setProfile(saved);
       setProfileSaved(true);
       void queryClient.invalidateQueries({ queryKey: ["board"] });
+      void queryClient.invalidateQueries({ queryKey: ["tasks"] });
+      void queryClient.invalidateQueries({ queryKey: ["suppliers"] });
     } catch (error) {
       setProfileError(error instanceof Error ? error.message : "Não foi possível remover a foto.");
     } finally {
@@ -543,7 +547,7 @@ export function AppShell({
           </button>
           <div className="profile-menu-container" ref={profileMenu}>
             <button className="header-account-trigger" aria-haspopup="menu" aria-expanded={profileMenuOpen} onClick={() => setProfileMenuOpen((open) => !open)}>
-              {profile?.photo_url ? <img className="avatar-photo" src={profile.photo_url} alt="" /> : <span className="avatar">{(profile?.display_name || profile?.username || account.username).slice(0, 2).toUpperCase()}</span>}
+              {profile?.photo_url ? <img className="avatar-photo" src={profile.photo_url} alt="" /> : <span className="avatar">{((profile?.display_name || profile?.username || account.username).trim()[0] || "?").toUpperCase()}</span>}
               <span className="header-account-text">
                 <strong>{profile?.display_name || profile?.username || account.username}</strong>
                 <small>{profile?.contact_email || roleNames[account.role]}</small>
@@ -552,10 +556,10 @@ export function AppShell({
             </button>
             {profileMenuOpen && <div className="profile-dropdown" role="menu" aria-label="Menu do perfil">
               <div className="profile-dropdown-head">
-                {profile?.photo_url ? <img className="avatar-photo" src={profile.photo_url} alt="" /> : <span className="avatar">{(profile?.display_name || profile?.username || account.username).slice(0, 2).toUpperCase()}</span>}
+                {profile?.photo_url ? <img className="avatar-photo" src={profile.photo_url} alt="" /> : <span className="avatar">{((profile?.display_name || profile?.username || account.username).trim()[0] || "?").toUpperCase()}</span>}
                 <div><strong>{profile?.display_name || profile?.username || account.username}</strong><small>{profile?.contact_email || roleNames[account.role]}</small></div>
               </div>
-              <button role="menuitem" onClick={openProfile}><UserRound size={18} aria-hidden="true" /> Perfil e contatos</button>
+              <button role="menuitem" onClick={openProfile}><UserRound size={18} aria-hidden="true" /> Editar perfil</button>
               <button role="menuitem" onClick={openConfiguration}><Settings2 size={18} aria-hidden="true" /> Opções de configuração</button>
               <button role="menuitem" onClick={toggleTheme}>{dark ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}{dark ? "Tema claro" : "Tema escuro"}</button>
               <hr />
@@ -595,11 +599,11 @@ export function AppShell({
       >
         <form onSubmit={(event) => void saveProfile(event)}>
           <header className="profile-dialog-heading">
-            <div><span className="eyebrow">MINHA CONTA</span><h2 id="profile-dialog-title">Perfil e contatos</h2></div>
+            <div><span className="eyebrow">MINHA CONTA</span><h2 id="profile-dialog-title">Editar perfil</h2></div>
             <button type="button" className="header-icon" aria-label="Fechar perfil" onClick={() => setProfileOpen(false)}><X size={20} aria-hidden="true" /></button>
           </header>
           <section className="profile-photo-editor" aria-label="Foto de perfil">
-            {profile?.photo_url ? <img className="profile-photo-preview" src={profile.photo_url} alt="Foto de perfil atual" /> : <span className="profile-photo-preview profile-photo-placeholder">{(profile?.display_name || profile?.username || account.username).slice(0, 2).toUpperCase()}</span>}
+            {profile?.photo_url ? <img className="profile-photo-preview" src={profile.photo_url} alt="Foto de perfil atual" /> : <span className="profile-photo-preview profile-photo-placeholder">{((profile?.display_name || profile?.username || account.username).trim()[0] || "?").toUpperCase()}</span>}
             <div><strong>{profile?.display_name || profile?.username || account.username}</strong><small>JPG, PNG ou WebP · até 2 MiB</small><div className="profile-photo-actions">
               <button type="button" onClick={() => photoInput.current?.click()} disabled={profileBusy}><Camera size={16} aria-hidden="true" /> Nova foto</button>
               {profile?.photo_url && <button type="button" className="quiet-button" onClick={() => void removeProfilePhoto()} disabled={profileBusy}>Remover foto</button>}

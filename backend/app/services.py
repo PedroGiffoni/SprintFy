@@ -167,9 +167,9 @@ def assignment(db, task):
 def set_supplier(db, user, task, identity):
     if task.supplier_id == identity:
         return
-    if task.status not in {"backlog", "backlog_sprint", "todo"} or task.used_minutes or task.hours_version:
+    if task.status == "done" or task.used_minutes or task.hours_version:
         fail(
-            "Troca de profissional permitida apenas antes de apontamentos e produção.",
+            "Troca de profissional permitida apenas antes de apontamentos e conclusão.",
             409,
         )
     previous = assignment(db, task)

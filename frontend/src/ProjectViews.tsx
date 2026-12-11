@@ -767,7 +767,7 @@ export function PlanChartsView({
   );
 
   return (
-    <section className="plan-charts-grid" aria-label="Gráficos do plano">
+    <section className="plan-charts-grid" aria-label="Gráficos do quadro">
       <article className="panel plan-chart-card">
         <h3>Status</h3>
         <div className="plan-donut-wrap">
@@ -821,7 +821,7 @@ export function PlanChartsView({
 
       <article className="panel plan-chart-card plan-chart-card-wide">
         <h3>Membros</h3>
-        {members.length ? renderBars(members, maxMember) : <p className="muted">Sem tarefas neste plano.</p>}
+        {members.length ? renderBars(members, maxMember) : <p className="muted">Sem tarefas neste quadro.</p>}
       </article>
     </section>
   );

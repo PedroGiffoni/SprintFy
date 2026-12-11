@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { HistoryTimeline } from "./HistoryTimeline";
 import { activityLabel, hourInput } from "./types";
-import { AlertCircle, ArrowDown, ArrowLeft, ArrowRight, BarChart3, BellRing, CalendarDays, CheckCircle2, ChevronRight, Circle, Columns3, Eye, EyeOff, GripVertical, ListChecks, MessageSquare, Plus, Send, Share2, Table2, Trash2, X } from "lucide-react";
+import { AlertCircle, ArrowDown, ArrowLeft, ArrowRight, BarChart3, BellRing, CalendarDays, Check, CheckCircle2, ChevronRight, Circle, Columns3, Eye, EyeOff, GripVertical, ListChecks, MessageSquare, Plus, Send, Share2, Table2, Trash2, UserPlus, UserRound, X } from "lucide-react";
 import { useState, useEffect, useId, useRef } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
@@ -286,11 +286,28 @@ const chatRoleLabels: Record<string, string> = {
   supplier: "Profissional",
 };
 
+const AVATAR_PALETTE = [
+  "#1e3a8a",
+  "#0f766e",
+  "#6d28d9",
+  "#b91c1c",
+  "#0369a1",
+  "#15803d",
+  "#b45309",
+  "#4338ca",
+];
+
 function initialsFor(name: string) {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (!parts.length) return "?";
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+  const first = name.trim()[0];
+  return first ? first.toUpperCase() : "?";
+}
+
+function avatarColorFor(seed: string) {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+  }
+  return AVATAR_PALETTE[hash % AVATAR_PALETTE.length];
 }
 
 function ChecklistEditor({
@@ -954,17 +971,169 @@ function PriorityQuickMenu({
   );
 }
 
+function AssigneeQuickMenu({
+  task,
+  boardSuppliers,
+  allSuppliers,
+  disabled = false,
+  onSelect,
+}: {
+  task: Task;
+  boardSuppliers: Supplier[];
+  allSuppliers: Supplier[];
+  disabled?: boolean;
+  onSelect: (supplierId: number | null) => void;
+}) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const handleOutside = (event: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenuOpen(false);
+    };
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [menuOpen]);
+
+  const assignedSupplier = allSuppliers.find((s) => s.id === task.supplier_id);
+  const assignedName = task.supplier_name ?? assignedSupplier?.name ?? null;
+  const photoUrl = task.responsible_photo_url ?? assignedSupplier?.photo_url ?? null;
+  const lockedByWork = task.status === "done" || task.used_minutes > 0 || task.hours_version > 0;
+  const triggerTitle = assignedName
+    ? lockedByWork
+      ? `Responsável: ${assignedName} (troca bloqueada após apontamento/conclusão)`
+      : `Responsável: ${assignedName}`
+    : "Atribuir profissional";
+
+  const needle = search.trim().toLocaleLowerCase("pt-BR");
+  const filteredSuppliers = boardSuppliers.filter((sup) => {
+    if (!needle) return true;
+    return (
+      sup.name.toLocaleLowerCase("pt-BR").includes(needle) ||
+      (sup.function ?? "").toLocaleLowerCase("pt-BR").includes(needle) ||
+      (sup.email ?? "").toLocaleLowerCase("pt-BR").includes(needle)
+    );
+  });
+
+  return (
+    <div
+      className="assignee-picker"
+      ref={containerRef}
+      onClick={(event) => event.stopPropagation()}
+      onPointerDown={(event) => event.stopPropagation()}
+    >
+      <button
+        type="button"
+        className={`assignee-trigger${assignedName ? "" : " unassigned"}`}
+        title={triggerTitle}
+        aria-label={triggerTitle}
+        aria-expanded={menuOpen}
+        disabled={disabled}
+        onClick={(event) => {
+          event.stopPropagation();
+          setSearch("");
+          setMenuOpen((value) => !value);
+        }}
+      >
+        {photoUrl ? (
+          <img className="assignee-avatar-img" src={photoUrl} alt={assignedName ?? "Responsável"} loading="lazy" />
+        ) : assignedName ? (
+          <span className="assignee-avatar-initial" style={{ background: avatarColorFor(assignedName) }}>
+            {initialsFor(assignedName)}
+          </span>
+        ) : (
+          <UserPlus size={14} aria-hidden="true" />
+        )}
+      </button>
+      {menuOpen && !disabled && (
+        <div className="assignee-menu" role="menu" aria-label="Atribuir profissional">
+          <input
+            type="search"
+            className="assignee-menu-search"
+            placeholder="Buscar profissional…"
+            value={search}
+            autoFocus
+            onChange={(event) => setSearch(event.target.value)}
+          />
+          <div className="assignee-menu-list">
+            <button
+              type="button"
+              role="menuitem"
+              className={`assignee-menu-item${task.supplier_id === null ? " active" : ""}`}
+              onClick={() => {
+                setMenuOpen(false);
+                if (task.supplier_id !== null) onSelect(null);
+              }}
+            >
+              <span className="assignee-menu-avatar-empty">
+                <UserRound size={14} aria-hidden="true" />
+              </span>
+              <span className="assignee-menu-item-text">
+                <strong>Não atribuído</strong>
+              </span>
+              {task.supplier_id === null && <Check size={14} aria-hidden="true" />}
+            </button>
+            {filteredSuppliers.map((sup) => (
+              <button
+                key={sup.id}
+                type="button"
+                role="menuitem"
+                className={`assignee-menu-item${sup.id === task.supplier_id ? " active" : ""}`}
+                onClick={() => {
+                  setMenuOpen(false);
+                  if (sup.id !== task.supplier_id) onSelect(sup.id);
+                }}
+              >
+                {sup.photo_url ? (
+                  <img className="assignee-avatar-img" src={sup.photo_url} alt="" loading="lazy" />
+                ) : (
+                  <span className="assignee-avatar-initial" style={{ background: avatarColorFor(sup.name) }}>
+                    {initialsFor(sup.name)}
+                  </span>
+                )}
+                <span className="assignee-menu-item-text">
+                  <strong>{sup.name}</strong>
+                  {sup.function && <small>{sup.function}</small>}
+                </span>
+                {sup.id === task.supplier_id && <Check size={14} aria-hidden="true" />}
+              </button>
+            ))}
+            {filteredSuppliers.length === 0 && (
+              <small className="assignee-menu-empty">Nenhum profissional disponível.</small>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function DraggableTask({
   task,
   suppliers,
+  boardSuppliers,
   sprintNames = [],
   onPriority,
+  onAssign,
   open,
 }: {
   task: Task;
   suppliers: Supplier[];
+  boardSuppliers: Supplier[];
   sprintNames?: string[];
   onPriority?: (task: Task, priority: number) => void;
+  onAssign?: (task: Task, supplierId: number | null) => void;
   open: (task: Task) => void;
 }) {
   const { attributes, listeners, setNodeRef, transform, isDragging } = useSortable({
@@ -1024,7 +1193,13 @@ function DraggableTask({
       </div>
       <footer className="kanban-card-footer">
         <small>{task.due ? "Prazo " + task.due : "Sem prazo"}</small>
-        {task.responsible_photo_url && <img className="kanban-responsible-photo" src={task.responsible_photo_url} alt="Foto do responsável pela atividade" loading="lazy" />}
+        <AssigneeQuickMenu
+          task={task}
+          boardSuppliers={boardSuppliers}
+          allSuppliers={suppliers}
+          disabled={task.board_read_only || !onAssign || task.status === "done" || task.used_minutes > 0 || task.hours_version > 0}
+          onSelect={(supplierId) => onAssign?.(task, supplierId)}
+        />
       </footer>
     </article>
   );
@@ -1193,6 +1368,9 @@ export function Board({
   account,
   run,
   boardName,
+  boardOrderCode,
+  boardMemberUserIds = [],
+  boardOrderProfessionalIds = [],
   onShareBoard,
   onDeleteBoard,
   open,
@@ -1203,6 +1381,9 @@ export function Board({
   account: Account;
   run: Run;
   boardName?: string;
+  boardOrderCode?: string | null;
+  boardMemberUserIds?: number[];
+  boardOrderProfessionalIds?: number[];
   onShareBoard?: () => void;
   onDeleteBoard?: () => void;
   open: (task: Task) => void;
@@ -1461,11 +1642,26 @@ export function Board({
   const saveSchedule = (task: Task, planned_start: string, due: string) => run(() => api(`/tasks/${task.id}/schedule`, "PUT", { version: task.version, planned_start: planned_start || null, due: due || null }));
   const canCreateCard = true;
   const sprintNameById = new Map(sprints.map((sprint) => [sprint.id, sprint.name]));
+  const activeSuppliers = suppliers.filter((s) => s.active);
+  const memberUserSet = new Set(boardMemberUserIds);
+  const orderProfSet = new Set(boardOrderProfessionalIds);
+  const normalizedOrderCode = boardOrderCode?.trim().toLowerCase() ?? "";
+  const matchedBoardSuppliers = normalizedOrderCode
+    ? activeSuppliers.filter(
+        (sup) =>
+          (sup.order_codes ?? []).some((code) => code && code.trim().toLowerCase() === normalizedOrderCode) ||
+          (sup.user_id != null && memberUserSet.has(sup.user_id)) ||
+          orderProfSet.has(sup.id),
+      )
+    : boardMemberUserIds.length > 0
+      ? activeSuppliers.filter((sup) => sup.user_id != null && memberUserSet.has(sup.user_id))
+      : activeSuppliers;
+  const boardSuppliers = matchedBoardSuppliers.length > 0 ? matchedBoardSuppliers : activeSuppliers;
   return (
     <>
       <div className="plan-board-header">
         <div className="plan-breadcrumb">
-          <Link to="/planos" className="plan-breadcrumb-root">Meus planos</Link>
+          <Link to="/planos" className="plan-breadcrumb-root">Meus quadros</Link>
           <ChevronRight size={15} aria-hidden="true" />
           <h2 id="kanban-heading">{boardName ?? "Quadro Kanban"}</h2>
         </div>
@@ -1475,10 +1671,10 @@ export function Board({
               <Share2 size={15} aria-hidden="true" /> Compartilhar
             </button>
           )}
-          {onDeleteBoard && <button type="button" className="danger" onClick={onDeleteBoard}>Excluir plano</button>}
+          {onDeleteBoard && <button type="button" className="danger" onClick={onDeleteBoard}>Excluir quadro</button>}
         </div>
       </div>
-      <div className="plan-view-pills" role="tablist" aria-label="Visualizações do plano">
+      <div className="plan-view-pills" role="tablist" aria-label="Visualizações do quadro">
         {(
           [
             ["table", "Grade", Table2],
@@ -1525,7 +1721,7 @@ export function Board({
           >
             <div className="planner-modal-topbar">
               <div className="planner-modal-topbar-left">
-                <span className="eyebrow">{boardName ?? "Plano"}</span>
+                <span className="eyebrow">{boardName ?? "Kanban"}</span>
                 <strong>
                   {creatingColumn
                     ? `Nova tarefa em ${columns.find((col) => col.key === creatingColumn)?.title ?? creatingColumn}`
@@ -1664,6 +1860,7 @@ export function Board({
                           key={task.id}
                           task={task}
                           suppliers={suppliers}
+                          boardSuppliers={boardSuppliers}
                           sprintNames={getTaskSprintIds(task).map((id) => sprintNameById.get(id) ?? `Sprint #${id}`)}
                           onPriority={(item, priority) =>
                             run(() =>
@@ -1671,6 +1868,14 @@ export function Board({
                                 version: item.version,
                                 status: item.status,
                                 priority,
+                              }),
+                            )
+                          }
+                          onAssign={(item, supplierId) =>
+                            run(() =>
+                              api(`/tasks/${item.id}/supplier`, "PUT", {
+                                version: item.version,
+                                supplier_id: supplierId,
                               }),
                             )
                           }

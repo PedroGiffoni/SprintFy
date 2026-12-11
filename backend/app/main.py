@@ -112,6 +112,7 @@ from .schemas import (
     TaskEdit,
     ChecklistUpdate,
     TaskSprintsUpdate,
+    TaskSupplierUpdate,
     Move,
     HoursInput,
     Decision,
@@ -536,10 +537,10 @@ def remove_board_member(identity: int, member_user_id: int, user=Depends(current
         if not is_member:
             fail("Quadro não encontrado.", 404, "NOT_FOUND")
         if member_user_id == user.id:
-            fail("Não é permitido remover o próprio acesso ao plano.", 409)
+            fail("Não é permitido remover o próprio acesso ao quadro.", 409)
     membership = db.get(BoardMember, (identity, member_user_id))
     if not membership:
-        fail("Acesso não encontrado neste plano.", 404, "NOT_FOUND")
+        fail("Acesso não encontrado neste quadro.", 404, "NOT_FOUND")
     db.delete(membership)
     if row.order_code:
         code_lower = row.order_code.strip().lower()
@@ -760,6 +761,23 @@ def get_responsible_photo(identity: int, user=Depends(current_user), db=Depends(
     return Response(
         content=row.profile_photo, media_type=row.profile_photo_type,
         headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@app.get(PREFIX + "/suppliers/{identity}/photo")
+def get_supplier_photo(identity: int, user=Depends(current_user), db=Depends(get_db)):
+    supplier = db.get(Supplier, identity)
+    if not supplier or not supplier.user_id:
+        fail("Foto de perfil não encontrada.", 404, "NOT_FOUND")
+    row = db.execute(
+        select(User.profile_photo, User.profile_photo_type).where(User.id == supplier.user_id)
+    ).first()
+    if not row or not row.profile_photo or not row.profile_photo_type:
+        fail("Foto de perfil não encontrada.", 404, "NOT_FOUND")
+    return Response(
+        content=row.profile_photo,
+        media_type=row.profile_photo_type,
+        headers={"Cache-Control": "private, max-age=300", "X-Content-Type-Options": "nosniff"},
     )
 
 
@@ -1105,12 +1123,24 @@ def update_grants(identity: int, grants: list[str], user=Depends(current_user), 
 
 
 def supplier_payload(db, user, row):
+    photo_version = None
+    if row.user_id:
+        photo_version = db.scalar(
+            select(User.profile_photo_version).where(
+                User.id == row.user_id,
+                User.profile_photo.is_not(None),
+                User.profile_photo_type.is_not(None),
+            )
+        )
     result = {
         "id": row.id,
         "name": row.name,
         "function": row.function,
+        "email": row.email,
+        "order_codes": row.order_codes or [],
         "active": row.active,
         "user_id": row.user_id,
+        "photo_url": f"{PREFIX}/suppliers/{row.id}/photo?v={photo_version}" if photo_version is not None else None,
     }
     if user.role in {"admin", "manager"} and allowed(user, "view_financial"):
         rate = db.scalar(select(Rate).where(Rate.supplier_id == row.id).order_by(Rate.id.desc()))
@@ -1146,14 +1176,30 @@ def suppliers(
         ):
             if rate.supplier_id not in rates_by_supplier:
                 rates_by_supplier[rate.supplier_id] = rate.cents
+    user_ids = [row.user_id for row in supplier_rows if row.user_id is not None]
+    photo_versions_by_user: dict[int, int] = {}
+    if user_ids:
+        photo_versions_by_user = dict(
+            db.execute(
+                select(User.id, User.profile_photo_version).where(
+                    User.id.in_(user_ids),
+                    User.profile_photo.is_not(None),
+                    User.profile_photo_type.is_not(None),
+                )
+            ).all()
+        )
     results = []
     for row in supplier_rows:
+        photo_version = photo_versions_by_user.get(row.user_id) if row.user_id is not None else None
         item = {
             "id": row.id,
             "name": row.name,
             "function": row.function,
+            "email": row.email,
+            "order_codes": row.order_codes or [],
             "active": row.active,
             "user_id": row.user_id,
+            "photo_url": f"{PREFIX}/suppliers/{row.id}/photo?v={photo_version}" if photo_version is not None else None,
         }
         if can_view_financial:
             item["rate_cents"] = rates_by_supplier.get(row.id)
@@ -3710,6 +3756,27 @@ def update_task_sprints(
     return task_payload(db, user, row)
 
 
+@app.put(PREFIX + "/tasks/{identity}/supplier")
+def update_task_supplier(
+    identity: int,
+    data: TaskSupplierUpdate,
+    user=Depends(current_user),
+    db=Depends(get_db),
+):
+    require(user, "create_tasks")
+    row = get_task(db, user, identity, True, for_update=True)
+    version(row, data.version)
+    if row.status == "done":
+        fail("Reabra a atividade antes de alterar o profissional.", 409)
+    if user.role == "supplier":
+        own_supplier = supplier_for(db, user)
+        if data.supplier_id is not None and (not own_supplier or data.supplier_id != own_supplier.id):
+            fail("Você só pode atribuir atividades para o seu próprio perfil.", 403)
+    set_supplier(db, user, row, data.supplier_id)
+    db.commit()
+    return task_payload(db, user, row)
+
+
 @app.put(PREFIX + "/tasks/{identity}")
 def update_task(identity: int, data: TaskEdit, user=Depends(current_user), db=Depends(get_db)):
     require(user, "create_tasks")
@@ -4886,7 +4953,7 @@ def dashboard(
         target_board_ids = [b.id for b in accessible_boards]
     elif board_id is not None:
         if board_id not in accessible_by_id:
-            fail("Plano não encontrado.", 404, "NOT_FOUND")
+            fail("Quadro não encontrado.", 404, "NOT_FOUND")
         selected_board = accessible_by_id[board_id]
         target_board_ids = [board_id]
         db.info["board_id"] = board_id

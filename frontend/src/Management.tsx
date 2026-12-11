@@ -963,7 +963,7 @@ export function BoardAdministration({
   };
   const removeMemberAccess = (board: ManagedBoard, member: { id: number; username: string; professional_name?: string | null }) => {
     const label = member.professional_name ?? memberNameById.get(member.id) ?? member.username;
-    if (!window.confirm(`Remover o acesso de ${label} ao plano “${board.name}”? O cadastro do profissional será mantido.`)) return;
+    if (!window.confirm(`Remover o acesso de ${label} ao quadro “${board.name}”? O cadastro do profissional será mantido.`)) return;
     void run(async () => {
       await api(`/boards/${board.id}/members/${member.id}`, "DELETE");
       if (editing?.id === board.id) {
@@ -972,7 +972,7 @@ export function BoardAdministration({
     });
   };
   const removeProfessionalAccess = (board: ManagedBoard, prof: { id: number; name: string; user_id: number | null }) => {
-    if (!window.confirm(`Remover o acesso de ${prof.name} ao plano “${board.name}”? O cadastro do profissional será mantido.`)) return;
+    if (!window.confirm(`Remover o acesso de ${prof.name} ao quadro “${board.name}”? O cadastro do profissional será mantido.`)) return;
     void run(async () => {
       await api(`/boards/${board.id}/professionals/${prof.id}`, "DELETE");
       if (editing?.id === board.id) {
@@ -1002,7 +1002,7 @@ export function BoardAdministration({
   const open = creating || editing !== null;
   return <section className="panel board-administration">
     <div className="section-title">
-      <div><span className="eyebrow">CONFIGURAÇÃO DO ESPAÇO</span><h2>Planos e acessos</h2><p className="muted">Profissionais vinculados a uma O.S. recebem acesso imediato ao plano correspondente. Administradores e gestores podem adicionar ou remover acessos sem excluir o profissional.</p></div>
+      <div><span className="eyebrow">CONFIGURAÇÃO DO ESPAÇO</span><h2>Quadros e acessos</h2><p className="muted">Profissionais vinculados a uma O.S. recebem acesso imediato ao quadro correspondente. Administradores e gestores podem adicionar ou remover acessos sem excluir o profissional.</p></div>
       {!open && <button className="primary" onClick={startCreate}>+ Criar quadro</button>}
     </div>
     {open && <form className="inline-form" onSubmit={submit}>
@@ -1012,7 +1012,7 @@ export function BoardAdministration({
         <Label title="Descrição"><input name="description" maxLength={1000} defaultValue={editing?.description} placeholder="Finalidade ou equipe responsável" /></Label>
       </div>
       <fieldset className="board-member-picker"><legend>Usuários e contas autorizadas</legend>
-        <p className="muted">Marque para adicionar ou desmarque para remover o acesso a este plano.</p>
+        <p className="muted">Marque para adicionar ou desmarque para remover o acesso a este quadro.</p>
         <div className="board-member-list">{eligibleUsers.map((member) => <label key={member.id}>
           <input type="checkbox" checked={selected.includes(member.id)} disabled={currentUserRole === "manager" && member.id === currentUserId} onChange={(event) => setSelected((current) => event.target.checked ? [...current, member.id] : current.filter((id) => id !== member.id))} />
           <span><strong>{member.professional_name ? `${member.professional_name} (${member.username})` : member.username}</strong><small>{({ admin: "Administrador · acesso global", manager: "Gestor", internal: "Usuário interno", supplier: "Profissional · somente cards atribuídos" } as Record<string, string>)[member.role] ?? member.role}</small></span>
@@ -1020,7 +1020,7 @@ export function BoardAdministration({
       </fieldset>
       {editing?.order_code && eligibleProfs.length > 0 && (
         <fieldset className="board-member-picker"><legend>Profissionais vinculados à {editing.order_code}</legend>
-          <p className="muted">Marque para incluir ou desmarque para remover o profissional deste plano (sem excluir o cadastro do profissional).</p>
+          <p className="muted">Marque para incluir ou desmarque para remover o profissional deste quadro (sem excluir o cadastro do profissional).</p>
           <div className="board-member-list">{eligibleProfs.map((prof) => <label key={prof.id}>
             <input type="checkbox" checked={selectedProfs.includes(prof.id)} onChange={(event) => {
               const checked = event.target.checked;
@@ -1056,8 +1056,8 @@ export function BoardAdministration({
                   {!cannotRemoveSelf && (
                     <button
                       type="button"
-                      aria-label={`Remover acesso de ${label} ao plano ${board.name}`}
-                      title="Remover acesso a este plano (mantém o profissional cadastrado)"
+                      aria-label={`Remover acesso de ${label} ao quadro ${board.name}`}
+                      title="Remover acesso a este quadro (mantém o profissional cadastrado)"
                       onClick={() => removeMemberAccess(board, member)}
                       style={{ background: "transparent", border: 0, color: "inherit", cursor: "pointer", padding: 0, fontWeight: 700, lineHeight: 1 }}
                     >
@@ -1072,8 +1072,8 @@ export function BoardAdministration({
                 <span>{prof.name}</span>
                 <button
                   type="button"
-                  aria-label={`Remover acesso de ${prof.name} ao plano ${board.name}`}
-                  title="Remover acesso a este plano (mantém o profissional cadastrado)"
+                  aria-label={`Remover acesso de ${prof.name} ao quadro ${board.name}`}
+                  title="Remover acesso a este quadro (mantém o profissional cadastrado)"
                   onClick={() => removeProfessionalAccess(board, prof)}
                   style={{ background: "transparent", border: 0, color: "inherit", cursor: "pointer", padding: 0, fontWeight: 700, lineHeight: 1 }}
                 >
