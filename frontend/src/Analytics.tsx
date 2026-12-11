@@ -596,6 +596,106 @@ function AgileReports({
           </select>
         </Label>
       </div>
+      {(() => {
+        const data = report.data;
+        if (!data) return null;
+        const groupKeys: SprintCardGroup[] = [
+          "completed",
+          "not_completed",
+          "added_during_sprint",
+          ...(((data.issues.deleted?.length ?? 0) > 0 || cardFilter === "deleted")
+            ? (["deleted"] as SprintCardGroup[])
+            : []),
+        ];
+        const issueGroupChartData = groupKeys.map((key) => {
+          const list = data.issues[key] ?? [];
+          return {
+            key,
+            label: sprintCardGroups[key],
+            cards: list.length,
+            hours: Number(list.reduce((sum, item) => sum + (item.estimated_hours || 0), 0).toFixed(2)),
+          };
+        });
+        const cardMap = new Map<number, SprintCard>();
+        for (const key of cardGroups) {
+          for (const issue of data.issues[key] ?? []) {
+            if (!cardMap.has(issue.task_id)) cardMap.set(issue.task_id, issue);
+          }
+        }
+        const filteredCardHoursData = Array.from(cardMap.values())
+          .sort((a, b) => (b.estimated_hours || 0) - (a.estimated_hours || 0) || a.task_id - b.task_id)
+          .slice(0, 10)
+          .map((issue) => ({
+            task_id: issue.task_id,
+            label: `${activityLabel(issue.activity_number)} · ${issue.title.length > 26 ? `${issue.title.slice(0, 26)}…` : issue.title}`,
+            hours: issue.estimated_hours || 0,
+            status: issue.status,
+          }));
+        if (!issueGroupChartData.some((g) => g.cards > 0)) return null;
+        return (
+          <div className="agile-visual-grid">
+            <article className="panel">
+              <div className="section-title">
+                <h3>Cards e horas por situação</h3>
+                <span className="badge">{issueGroupChartData.reduce((s, g) => s + g.cards, 0)} cards</span>
+              </div>
+              <ResponsiveContainer width="100%" height={230}>
+                <BarChart data={issueGroupChartData} margin={{ top: 8, right: 16, left: 0, bottom: 8 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                  <XAxis dataKey="label" tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }} />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }} />
+                  <Tooltip
+                    contentStyle={{
+                      background: "hsl(var(--card))",
+                      color: "hsl(var(--foreground))",
+                      border: "1px solid hsl(var(--border))",
+                      borderRadius: "8px",
+                    }}
+                  />
+                  <Legend />
+                  <Bar dataKey="cards" name="Cards" fill="#2563eb" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="hours" name="Horas planejadas (h)" fill="#16a34a" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </article>
+            <article className="panel">
+              <div className="section-title">
+                <h3>Horas planejadas por card</h3>
+                <span className="badge">{filteredCardHoursData.length}</span>
+              </div>
+              {filteredCardHoursData.length > 0 ? (
+                <ResponsiveContainer width="100%" height={Math.max(230, Math.min(360, filteredCardHoursData.length * 36))}>
+                  <BarChart data={filteredCardHoursData} layout="vertical" margin={{ left: 12, right: 16 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                    <XAxis type="number" tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }} />
+                    <YAxis
+                      type="category"
+                      dataKey="label"
+                      width={165}
+                      tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
+                    />
+                    <Tooltip
+                      contentStyle={{
+                        background: "hsl(var(--card))",
+                        color: "hsl(var(--foreground))",
+                        border: "1px solid hsl(var(--border))",
+                        borderRadius: "8px",
+                      }}
+                    />
+                    <Bar dataKey="hours" name="Horas planejadas (h)" radius={[0, 4, 4, 0]}>
+                      {filteredCardHoursData.map((entry) => (
+                        <Cell key={entry.task_id} fill={entry.status === "done" ? "#16a34a" : "#2563eb"} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              ) : (
+                <Empty>Nenhum card com horas neste recorte.</Empty>
+              )}
+            </article>
+          </div>
+        );
+      })()}
       <div className="agile-chart-grid agile-issue-groups">
         {cardGroups.map((key) => {
           const issues = report.data.issues[key] ?? [];

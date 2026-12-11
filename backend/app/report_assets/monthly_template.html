@@ -906,7 +906,7 @@ function renderRel(){
   const osKeys = [...new Set(A.map(a => a.os || ''))], corO = k => k === '' ? '#94A3B8' : PAL[osKeys.indexOf(k) % PAL.length];
   document.title = `Relatório Técnico Mensal e de Atividades — Contrato ${M.contrato || ''} — ${mesTxt(M.mes)}`.replace(/\//g, '-');
 
-  const hero = `<header class="hero"><div class="wrap"><div class="hero-top anim-in"><img data-logo="w" alt="Sebrae"><span class="hero-tag">${S.exemplo ? 'Exemplo · dados fictícios' : 'Relatório técnico mensal'}</span></div>` +
+  const hero = `<header class="hero"><div class="wrap"><div class="hero-top anim-in"><img data-logo="w" alt="Sebrae"></div>` +
     `<h1 class="anim-in" style="animation-delay:.1s"><small>Relatório Técnico Mensal e de Atividades</small>${esc(mesTxt(M.mes))}</h1>` +
     `<p class="hero-sub anim-in" style="animation-delay:.2s">${esc(M.objeto || '')}${M.arp ? ` · Ata de Registro de Preços nº ${esc(M.arp)}` : ''} · ${esc(nomeCurto(M.contratante) || 'Sebrae/CE')} × ${esc(nomeCurto(M.fornecedor) || 'Contratada')}</p>` +
     `</div></header>`;
