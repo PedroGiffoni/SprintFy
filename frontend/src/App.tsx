@@ -244,7 +244,7 @@ export default function App() {
           user = await api<Account>("/auth/me");
         }
         setCsrf(user.csrf);
-        setActiveBoardId(user.active_board_id ?? 1);
+        setActiveBoardId(user.active_board_id ?? null);
         setAccount(user);
         return user;
       } catch {
@@ -374,7 +374,7 @@ export default function App() {
       <Login
         onLogin={(user) => {
           setCsrf(user.csrf);
-          setActiveBoardId(user.active_board_id ?? 1);
+          setActiveBoardId(user.active_board_id ?? null);
           setAccount(user);
           client.invalidateQueries();
           navigate("/");

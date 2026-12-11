@@ -88,6 +88,10 @@ def current_user(request: Request, db=Depends(get_db)):
         except ValueError:
             raise HTTPException(403, {"code": "BOARD_ACCESS_DENIED", "message": "Quadro indisponível."})
         board = next((row for row in available if row.id == identity), None)
+        if not board and available:
+            requested_row = db.get(Board, identity)
+            if requested_row is None or not requested_row.active:
+                board = available[0]
     else:
         board = available[0] if available else None
     if not board:

@@ -989,7 +989,7 @@ export function BoardAdministration({
     void run(async () => {
       await api(`/boards/${board.id}`, "DELETE");
       if (activeBoardId === board.id) {
-        setActiveBoardId(1);
+        setActiveBoardId(null);
         window.location.reload();
         return;
       }

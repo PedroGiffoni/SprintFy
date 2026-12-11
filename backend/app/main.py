@@ -586,8 +586,9 @@ def delete_board(identity: int, user=Depends(current_user), db=Depends(get_db)):
     row = db.scalar(query.with_for_update())
     if not row or not row.active:
         fail("Quadro não encontrado.", 404, "NOT_FOUND")
-    if row.id == 1:
-        fail("O quadro principal serve de modelo para novos quadros.", 409, "PRIMARY_BOARD")
+    active_count = db.scalar(select(func.count(Board.id)).where(Board.active.is_(True))) or 0
+    if active_count <= 1:
+        fail("Mantenha ao menos um quadro ativo no sistema.", 409, "LAST_ACTIVE_BOARD")
     row.active = False
     audit(db, user, "board", identity, "deleted", name=row.name)
     db.commit()
