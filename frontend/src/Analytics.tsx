@@ -451,6 +451,7 @@ function AgileReports({
   });
   const [selection, setSelection] = useState("all");
   const [cardFilter, setCardFilter] = useState<SprintCardGroup | "all">("all");
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const cardGroups: SprintCardGroup[] = cardFilter === "all"
     ? ["completed", "not_completed", "added_during_sprint"]
     : [cardFilter];
@@ -700,9 +701,64 @@ function AgileReports({
       <div className="agile-chart-grid agile-issue-groups">
         {cardGroups.map((key) => {
           const issues = report.data.issues[key] ?? [];
-          return <article className="panel" key={key}>
-            <div className="section-title"><h3>{sprintCardGroups[key]}</h3><span className="badge">{issues.length}</span></div>
-            {issues.length ? <ul className="gadget-list">{issues.map((issue) => <li key={issue.task_id}><span><strong>{activityLabel(issue.activity_number)}</strong> · {issue.title}<small className="muted">{key === "deleted" ? "Etapa anterior · " : ""}{stages[issue.status] ?? issue.status} · {issue.used_hours ?? 0}h utilizadas</small></span></li>)}</ul> : <Empty>Nenhum card nesta lista.</Empty>}
+          const isExpanded = Boolean(expandedGroups[key]);
+          const groupHours = Number(issues.reduce((sum, item) => sum + (item.used_hours ?? 0), 0).toFixed(2));
+          return <article className="panel agile-issue-group-card" key={key}>
+            <div className="section-title">
+              <h3>{sprintCardGroups[key]}</h3>
+              <div className="agile-issue-group-actions">
+                <span className="badge">{issues.length}</span>
+                {issues.length > 0 && (
+                  <button
+                    type="button"
+                    className="agile-collapse-btn"
+                    aria-expanded={isExpanded}
+                    onClick={() => setExpandedGroups((prev) => ({ ...prev, [key]: !prev[key] }))}
+                  >
+                    {isExpanded ? "Recolher" : "Ver completo"}
+                  </button>
+                )}
+              </div>
+            </div>
+            {issues.length === 0 ? (
+              <Empty>Nenhum card nesta lista.</Empty>
+            ) : !isExpanded ? (
+              <button
+                type="button"
+                className="agile-collapsed-preview"
+                onClick={() => setExpandedGroups((prev) => ({ ...prev, [key]: true }))}
+              >
+                <span>{issues.length} card(s) · {groupHours}h utilizadas</span>
+                <strong>Clique para abrir lista completa</strong>
+              </button>
+            ) : (
+              <>
+                <ul className="gadget-list">
+                  {issues.map((issue) => (
+                    <li key={issue.task_id}>
+                      <span>
+                        <strong>{activityLabel(issue.activity_number)}</strong> · {issue.title}
+                        <small className="muted">
+                          {key === "deleted" ? "Etapa anterior · " : ""}
+                          {stages[issue.status] ?? issue.status} · {issue.used_hours ?? 0}h utilizadas
+                        </small>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                {issues.length > 5 && (
+                  <div style={{ marginTop: "10px" }}>
+                    <button
+                      type="button"
+                      className="agile-collapse-btn"
+                      onClick={() => setExpandedGroups((prev) => ({ ...prev, [key]: false }))}
+                    >
+                      Recolher lista
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
           </article>;
         })}
       </div>

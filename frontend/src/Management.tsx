@@ -940,6 +940,7 @@ export function BoardAdministration({
   const [creating, setCreating] = useState(false);
   const [selected, setSelected] = useState<number[]>([]);
   const [selectedProfs, setSelectedProfs] = useState<number[]>([]);
+  const [expandedBoards, setExpandedBoards] = useState<Record<number, boolean>>({});
   const startCreate = () => { setEditing(null); setSelected([]); setSelectedProfs([]); setCreating(true); };
   const startEdit = (board: ManagedBoard) => {
     setEditing(board);
@@ -1038,50 +1039,69 @@ export function BoardAdministration({
     {boards.isPending ? <Empty>Carregando quadros…</Empty> : boards.isError ? <Empty>Não foi possível carregar os quadros.</Empty> : <div className="board-admin-list">{(boards.data ?? []).map((board) => {
       const memberIdsSet = new Set(board.members.map((m) => m.id));
       const extraProfs = (board.order_professionals ?? []).filter((p) => !p.user_id || !memberIdsSet.has(p.user_id));
-      const totalPeople = board.members.length + extraProfs.length;
+      const accessEntries = [
+        ...board.members.map((member) => {
+          const cannotRemoveSelf = currentUserRole === "manager" && member.id === currentUserId;
+          const label = member.professional_name ?? memberNameById.get(member.id) ?? member.username;
+          return {
+            key: `u-${member.id}`,
+            label,
+            canRemove: !cannotRemoveSelf,
+            ariaLabel: `Remover acesso de ${label} ao quadro ${board.name}`,
+            onRemove: () => removeMemberAccess(board, member),
+          };
+        }),
+        ...extraProfs.map((prof) => ({
+          key: `p-${prof.id}`,
+          label: prof.name,
+          canRemove: true,
+          ariaLabel: `Remover acesso de ${prof.name} ao quadro ${board.name}`,
+          onRemove: () => removeProfessionalAccess(board, prof),
+        })),
+      ];
+      const totalPeople = accessEntries.length;
+      const COLLAPSE_LIMIT = 8;
+      const isExpanded = Boolean(expandedBoards[board.id]);
+      const hasMore = accessEntries.length > COLLAPSE_LIMIT;
+      const visibleEntries = hasMore && !isExpanded ? accessEntries.slice(0, COLLAPSE_LIMIT) : accessEntries;
+      const descriptionText = (board.description || "Sem descrição.").replace(/^Plano dedicado à /i, "Quadro dedicado à ");
       return <article className="board-admin-card" key={board.id}>
-      <div>
+      <div className="board-admin-card-main">
         <span className="badge">{board.order_code ? board.order_code : board.id === 1 ? "Principal" : "Quadro"}</span>
         <h3>{board.name}</h3>
-        <p>{board.description || "Sem descrição."}</p>
+        <p>{descriptionText}</p>
         <small>{totalPeople} pessoa(s) com acesso direto</small>
         {totalPeople > 0 && (
-          <div className="os-chip-picker" style={{ marginTop: "0.5rem" }}>
-            {board.members.map((member) => {
-              const cannotRemoveSelf = currentUserRole === "manager" && member.id === currentUserId;
-              const label = member.professional_name ?? memberNameById.get(member.id) ?? member.username;
-              return (
-                <span key={`u-${member.id}`} className="os-chip active" style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
-                  <span>{label}</span>
-                  {!cannotRemoveSelf && (
+          <>
+            <div className="board-access-grid">
+              {visibleEntries.map((entry) => (
+                <span key={entry.key} className="board-access-chip">
+                  <span className="board-access-chip-name" title={entry.label}>{entry.label}</span>
+                  {entry.canRemove && (
                     <button
                       type="button"
-                      aria-label={`Remover acesso de ${label} ao quadro ${board.name}`}
+                      className="board-access-chip-remove"
+                      aria-label={entry.ariaLabel}
                       title="Remover acesso a este quadro (mantém o profissional cadastrado)"
-                      onClick={() => removeMemberAccess(board, member)}
-                      style={{ background: "transparent", border: 0, color: "inherit", cursor: "pointer", padding: 0, fontWeight: 700, lineHeight: 1 }}
+                      onClick={entry.onRemove}
                     >
                       ×
                     </button>
                   )}
                 </span>
-              );
-            })}
-            {extraProfs.map((prof) => (
-              <span key={`p-${prof.id}`} className="os-chip active" style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
-                <span>{prof.name}</span>
-                <button
-                  type="button"
-                  aria-label={`Remover acesso de ${prof.name} ao quadro ${board.name}`}
-                  title="Remover acesso a este quadro (mantém o profissional cadastrado)"
-                  onClick={() => removeProfessionalAccess(board, prof)}
-                  style={{ background: "transparent", border: 0, color: "inherit", cursor: "pointer", padding: 0, fontWeight: 700, lineHeight: 1 }}
-                >
-                  ×
-                </button>
-              </span>
-            ))}
-          </div>
+              ))}
+            </div>
+            {hasMore && (
+              <button
+                type="button"
+                className="board-access-toggle"
+                aria-expanded={isExpanded}
+                onClick={() => setExpandedBoards((prev) => ({ ...prev, [board.id]: !prev[board.id] }))}
+              >
+                {isExpanded ? "Recolher lista" : `Ver lista completa (+${accessEntries.length - COLLAPSE_LIMIT})`}
+              </button>
+            )}
+          </>
         )}
       </div>
       <div className="actions">

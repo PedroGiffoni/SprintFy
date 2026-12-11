@@ -3407,3 +3407,115 @@ summary {
   font-size: 12px;
   text-align: center;
 }
+
+.board-admin-card-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.board-access-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 8px;
+}
+
+@media (max-width: 1100px) {
+  .board-access-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .board-access-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.board-access-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  min-height: 28px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+}
+
+.board-access-chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board-access-chip-remove {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  padding: 0 2px;
+  font-weight: 700;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.board-access-toggle,
+.agile-collapse-btn {
+  margin-top: 8px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid hsl(var(--border));
+  background: hsl(var(--muted) / 0.5);
+  color: hsl(var(--primary));
+  cursor: pointer;
+}
+
+.agile-collapse-btn {
+  margin-top: 0;
+}
+
+.board-access-toggle:hover,
+.agile-collapse-btn:hover {
+  background: hsl(var(--accent));
+}
+
+.agile-issue-group-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.agile-collapsed-preview {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px dashed hsl(var(--border));
+  background: hsl(var(--muted) / 0.35);
+  color: hsl(var(--foreground));
+  font-size: 13px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.agile-collapsed-preview:hover {
+  background: hsl(var(--accent));
+  border-color: hsl(var(--primary));
+}
+
+.agile-collapsed-preview strong {
+  color: hsl(var(--primary));
+  font-size: 12px;
+  white-space: nowrap;
+}
