@@ -4994,6 +4994,78 @@ def dashboard(
         db.info["board_id"] = previous_board_id
 
 
+def _resolve_report_board_scope(db, user, order_id: int | None):
+    if user.role == "admin":
+        accessible_boards = list(db.scalars(select(Board).where(Board.active.is_(True))))
+    else:
+        accessible_boards = list(
+            db.scalars(
+                select(Board).where(
+                    Board.active.is_(True),
+                    Board.id.in_(select(BoardMember.board_id).where(BoardMember.user_id == user.id)),
+                )
+            )
+        )
+    accessible_board_ids = [b.id for b in accessible_boards]
+    order_code = None
+    order_board_ids = None
+    if order_id is not None:
+        order_row = db.get(CatalogOrder, order_id)
+        if not order_row:
+            fail("O.S. não encontrada.", 404, "NOT_FOUND")
+        order_code = order_row.code
+        order_board_ids = [
+            b.id
+            for b in accessible_boards
+            if b.order_code and b.order_code.strip().lower() == order_code.strip().lower()
+        ]
+    return accessible_board_ids, order_board_ids, order_code
+
+
+def _validate_cycle_statuses(db, cycle_start_status: str, cycle_end_status: str):
+    status_keys = {row.key for row in db.scalars(select(KanbanColumn))}
+    if (
+        cycle_start_status not in status_keys
+        or cycle_end_status not in status_keys
+        or cycle_start_status == cycle_end_status
+    ):
+        fail("Selecione duas etapas diferentes existentes no quadro.")
+
+
+@app.get(PREFIX + "/reports/agile/all")
+def agile_all_sprints_report(
+    jql: str = "",
+    order_id: int | None = None,
+    starts: date | None = None,
+    ends: date | None = None,
+    cycle_start_status: str = Query(default="production", max_length=60),
+    cycle_end_status: str = Query(default="done", max_length=60),
+    user=Depends(current_user),
+    db=Depends(get_db),
+):
+    if user.role == "supplier":
+        fail("Relatórios disponíveis apenas a usuários internos.", 403)
+    _validate_cycle_statuses(db, cycle_start_status, cycle_end_status)
+    accessible_board_ids, order_board_ids, order_code = _resolve_report_board_scope(db, user, order_id)
+
+    from .agile_reporting import all_sprints_agile_report
+
+    return all_sprints_agile_report(
+        db,
+        jql,
+        cycle_start_status=cycle_start_status,
+        cycle_end_status=cycle_end_status,
+        allow_configuration_history=user.role == "admin",
+        actor_user_id=user.id,
+        actor_role=user.role,
+        board_ids=accessible_board_ids,
+        order_board_ids=order_board_ids,
+        order_code=order_code,
+        starts=starts,
+        ends=ends,
+    )
+
+
 @app.get(PREFIX + "/reports/agile/{sprint_id}")
 def agile_sprint_report(
     sprint_id: int,
@@ -5008,39 +5080,8 @@ def agile_sprint_report(
 ):
     if user.role == "supplier":
         fail("Relatórios disponíveis apenas a usuários internos.", 403)
-    status_keys = {row.key for row in db.scalars(select(KanbanColumn))}
-    if (
-        cycle_start_status not in status_keys
-        or cycle_end_status not in status_keys
-        or cycle_start_status == cycle_end_status
-    ):
-        fail("Selecione duas etapas diferentes existentes no quadro.")
-
-    if user.role == "admin":
-        accessible_boards = list(db.scalars(select(Board).where(Board.active.is_(True))))
-    else:
-        accessible_boards = list(
-            db.scalars(
-                select(Board).where(
-                    Board.active.is_(True),
-                    Board.id.in_(select(BoardMember.board_id).where(BoardMember.user_id == user.id)),
-                )
-            )
-        )
-
-    accessible_board_ids = [b.id for b in accessible_boards]
-    order_code = None
-    order_board_ids = None
-    if order_id is not None:
-        order_row = db.get(CatalogOrder, order_id)
-        if not order_row:
-            fail("O.S. não encontrada.", 404, "NOT_FOUND")
-        order_code = order_row.code
-        order_board_ids = [
-            b.id
-            for b in accessible_boards
-            if b.order_code and b.order_code.strip().lower() == order_code.strip().lower()
-        ]
+    _validate_cycle_statuses(db, cycle_start_status, cycle_end_status)
+    accessible_board_ids, order_board_ids, order_code = _resolve_report_board_scope(db, user, order_id)
 
     from .agile_reporting import sprint_agile_report
 

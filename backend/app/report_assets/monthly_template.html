@@ -912,7 +912,7 @@ function renderRel(){
     `</div></header>`;
   const showFin = S.financial !== false;
   const osCods = [...S.oss.map(o => o.cod)]; Object.keys(C.byOS).forEach(k => { if (!osCods.includes(k) && (C.byOS[k].n || k)) osCods.push(k); });
-  const nav = `<nav class="nav" aria-label="Seções do relatório"><div class="wrap"><a href="#visao" class="on">Visão geral</a><a href="#dashboard">Dashboard</a>${showFin ? '<a href="#faturamento">Faturamento</a>' : ''}<a href="#por-os">Atividades por O.S.</a><a href="#por-prof">Atividades por profissional</a><span class="sp"></span><button type="button" class="btn pri" data-print><svg class="i"><use href="#i-pdf"/></svg>Exportar PDF</button></div></nav>`;
+  const nav = `<nav class="nav" aria-label="Seções do relatório"><div class="wrap"><a href="#visao" class="on">Visão geral</a><a href="#dashboard">Dashboard</a>${showFin ? '<a href="#faturamento">Faturamento</a>' : ''}<a href="#por-os">Atividades por O.S.</a><a href="#por-prof">Atividades por profissional</a></div></nav>`;
   const kpis = showFin
     ? `<section id="visao"><div class="kpis"><div class="kpi anim-in" style="animation-delay:.2s"><small>Horas executadas</small><b data-count="${C.h}" data-fmt="h" data-final="${fh(C.h)} h">${fh(C.h)} h</b><span>no mês</span></div>` +
       `<div class="kpi anim-in" style="animation-delay:.28s"><small>Valor bruto</small><b data-count="${C.v}" data-fmt="m" data-final="${fm(C.v)}">${fm(C.v)}</b><span>horas × valor-hora</span></div>` +

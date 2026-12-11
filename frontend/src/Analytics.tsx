@@ -13,6 +13,11 @@ import {
   YAxis,
   Tooltip,
   ResponsiveContainer,
+  PieChart,
+  Pie,
+  Cell,
+  CartesianGrid,
+  Legend,
 } from "recharts";
 import { OperationalReports } from "./OperationalReports";
 
@@ -389,6 +394,9 @@ type AgileReportData = {
   filter: { jql: string };
   summary: { committed_cards: number; completed_cards: number; completion_percent: number; planned_hours: number; completed_planned_hours: number };
   issues: Record<Exclude<SprintCardGroup, "deleted">, SprintCard[]> & { deleted?: SprintCard[] };
+  by_status?: { key: string; label: string; count: number; hours: number }[];
+  by_supplier?: { name: string; total: number; completed: number; open: number; hours: number; completed_hours: number }[];
+  by_sprint?: { sprint_id: number; sprint: string; starts: string; ends: string; total: number; completed: number; open: number; planned_hours: number; completed_hours: number }[];
   burndown: { date: string; remaining: number }[];
   effort_burndown: { date: string; remaining_hours: number; scope_hours: number }[];
   burnup: { date: string; completed: number }[];
@@ -412,6 +420,19 @@ type AgileReportData = {
   definitions: Record<string, string>;
 };
 
+const AGILE_STATUS_COLORS: Record<string, string> = {
+  backlog: "#64748b",
+  backlog_sprint: "#8b5cf6",
+  todo: "#2563eb",
+  in_progress: "#d97706",
+  doing: "#d97706",
+  review: "#0ea5e9",
+  approval: "#f59e0b",
+  production: "#06b6d4",
+  done: "#16a34a",
+};
+const AGILE_FALLBACK_COLORS = ["#1e40af", "#16a34a", "#d97706", "#7c3aed", "#0284c7", "#dc2626", "#475569"];
+
 function AgileReports({
   activeBoardId,
   orderId,
@@ -428,16 +449,17 @@ function AgileReports({
     refetchOnMount: "always",
     refetchOnWindowFocus: true,
   });
-  const [selection, setSelection] = useState("");
+  const [selection, setSelection] = useState("all");
   const [cardFilter, setCardFilter] = useState<SprintCardGroup | "all">("all");
   const cardGroups: SprintCardGroup[] = cardFilter === "all"
     ? ["completed", "not_completed", "added_during_sprint"]
     : [cardFilter];
   const available = sprints.data ?? [];
-  const defaultSprint = available[0];
-  const selected = available.some((row) => String(row.id) === selection)
+  const selected = available.length === 0
+    ? ""
+    : selection === "all" || available.some((row) => String(row.id) === selection)
     ? selection
-    : String(defaultSprint?.id ?? "");
+    : "all";
   const report = useQuery({
     queryKey: ["agile-report", activeBoardId, orderId ?? "", starts ?? "", ends ?? "", selected],
     enabled: Boolean(selected),
@@ -446,16 +468,120 @@ function AgileReports({
       if (orderId) params.set("order_id", orderId);
       if (starts) params.set("starts", starts);
       if (ends) params.set("ends", ends);
-      return api<AgileReportData>(`/reports/agile/${selected}?${params.toString()}`);
+      const endpoint = selected === "all" ? "/reports/agile/all" : `/reports/agile/${selected}`;
+      return api<AgileReportData>(`${endpoint}?${params.toString()}`);
     },
   });
   return <section className="panel agile-reports">
     <div className="section-title"><div><span className="eyebrow">ANÁLISES ÁGEIS</span><h2>Relatórios da sprint</h2><p className="muted">Cards e horas referentes à O.S. e ao período filtrados no topo.</p></div>
-      <Label title="Sprint analisada"><select value={selected} onChange={(event) => setSelection(event.target.value)}><option value="">Selecione uma sprint</option>{available.map((row) => <option key={row.id} value={row.id}>{row.name} ({row.starts} → {row.ends})</option>)}</select></Label>
+      <Label title="Sprint analisada"><select value={selected} onChange={(event) => setSelection(event.target.value)}><option value="all">Todas as sprints</option>{available.map((row) => <option key={row.id} value={row.id}>{row.name} ({row.starts} → {row.ends})</option>)}</select></Label>
     </div>
     {sprints.isPending ? <Empty>Carregando sprints…</Empty> : sprints.isError ? <p role="alert" className="rejection">{sprints.error.message}</p> : !selected ? <Empty>Cadastre uma sprint para gerar os relatórios.</Empty> : report.isPending ? <Empty>Carregando análise…</Empty> : report.isError ? <p role="alert" className="rejection">{report.error.message}</p> : report.data && <>
-      <p className="muted">{report.data.sprint.starts} — {report.data.sprint.ends} · Dados filtrados pela O.S. e período selecionados.</p>
+      <p className="muted">{report.data.sprint.name}{report.data.sprint.starts ? ` (${report.data.sprint.starts} — ${report.data.sprint.ends})` : ""} · Dados filtrados pela O.S. e período selecionados.</p>
       <div className="agile-summary-grid"><article><small>Cards comprometidos</small><strong>{report.data.summary.committed_cards}</strong></article><article><small>Cards concluídos</small><strong>{report.data.summary.completed_cards}</strong></article><article><small>Conclusão</small><strong>{report.data.summary.completion_percent}%</strong></article><article><small>Horas planejadas concluídas</small><strong>{report.data.summary.completed_planned_hours}h / {report.data.summary.planned_hours}h</strong></article></div>
+      {((report.data.by_status?.length ?? 0) > 0 || (report.data.by_supplier?.length ?? 0) > 0 || (report.data.by_sprint?.length ?? 0) > 0) && (
+        <div className="agile-visual-grid">
+          <article className="panel">
+            <div className="section-title"><h3>Distribuição por etapa</h3><span className="badge">{report.data.summary.committed_cards}</span></div>
+            {report.data.by_status?.length ? (
+              <div className="agile-donut-wrap">
+                <ResponsiveContainer width="100%" height={220}>
+                  <PieChart>
+                    <Pie
+                      data={report.data.by_status}
+                      dataKey="count"
+                      nameKey="label"
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={48}
+                      outerRadius={78}
+                      paddingAngle={2}
+                    >
+                      {report.data.by_status.map((entry, idx) => (
+                        <Cell
+                          key={entry.key}
+                          fill={AGILE_STATUS_COLORS[entry.key] ?? AGILE_FALLBACK_COLORS[idx % AGILE_FALLBACK_COLORS.length]}
+                        />
+                      ))}
+                    </Pie>
+                    <Tooltip
+                      contentStyle={{
+                        background: "hsl(var(--card))",
+                        color: "hsl(var(--foreground))",
+                        border: "1px solid hsl(var(--border))",
+                        borderRadius: "8px",
+                      }}
+                    />
+                  </PieChart>
+                </ResponsiveContainer>
+                <ul className="agile-donut-legend">
+                  {report.data.by_status.map((entry, idx) => (
+                    <li key={entry.key}>
+                      <span
+                        className="agile-legend-dot"
+                        style={{ background: AGILE_STATUS_COLORS[entry.key] ?? AGILE_FALLBACK_COLORS[idx % AGILE_FALLBACK_COLORS.length] }}
+                      />
+                      <span>{entry.label}</span>
+                      <strong>{entry.count} ({entry.hours}h)</strong>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : <Empty>Sem dados por etapa.</Empty>}
+          </article>
+          <article className="panel">
+            <div className="section-title"><h3>Entregas por profissional</h3><span className="badge">{report.data.by_supplier?.length ?? 0}</span></div>
+            {report.data.by_supplier?.length ? (
+              <ResponsiveContainer width="100%" height={Math.max(220, Math.min(360, report.data.by_supplier.length * 42))}>
+                <BarChart data={report.data.by_supplier.slice(0, 8)} layout="vertical" margin={{ left: 12, right: 16 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                  <XAxis type="number" allowDecimals={false} tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }} />
+                  <YAxis
+                    type="category"
+                    dataKey="name"
+                    width={120}
+                    tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }}
+                  />
+                  <Tooltip
+                    contentStyle={{
+                      background: "hsl(var(--card))",
+                      color: "hsl(var(--foreground))",
+                      border: "1px solid hsl(var(--border))",
+                      borderRadius: "8px",
+                    }}
+                  />
+                  <Legend />
+                  <Bar dataKey="completed" name="Concluídos" stackId="sup" fill="#16a34a" radius={[0, 0, 0, 0]} />
+                  <Bar dataKey="open" name="Em aberto" stackId="sup" fill="#2563eb" radius={[0, 4, 4, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            ) : <Empty>Sem dados por profissional.</Empty>}
+          </article>
+          {(report.data.by_sprint?.length ?? 0) > 0 && (
+            <article className="panel agile-chart-wide">
+              <div className="section-title"><h3>Comparativo por sprint</h3><span className="badge">{report.data.by_sprint?.length ?? 0} sprints</span></div>
+              <ResponsiveContainer width="100%" height={240}>
+                <BarChart data={report.data.by_sprint} margin={{ top: 8, right: 16, left: 0, bottom: 8 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                  <XAxis dataKey="sprint" tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }} />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }} />
+                  <Tooltip
+                    contentStyle={{
+                      background: "hsl(var(--card))",
+                      color: "hsl(var(--foreground))",
+                      border: "1px solid hsl(var(--border))",
+                      borderRadius: "8px",
+                    }}
+                  />
+                  <Legend />
+                  <Bar dataKey="completed" name="Concluídos" fill="#16a34a" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="open" name="Em aberto" fill="#64748b" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </article>
+          )}
+        </div>
+      )}
       <div className="section-title">
         <div className="tabs" role="group" aria-label="Listas de cards da sprint">
           <button type="button" aria-pressed={cardFilter !== "deleted"} onClick={() => setCardFilter("all")}>Cards da sprint</button>
