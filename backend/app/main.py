@@ -48,6 +48,8 @@ from .models import (
     Role,
     Session,
     Supplier,
+    CatalogOrder,
+    CatalogProject,
     Rate,
     Task,
     Sprint,
@@ -5009,6 +5011,7 @@ def _resolve_report_board_scope(db, user, order_id: int | None):
     accessible_board_ids = [b.id for b in accessible_boards]
     order_code = None
     order_board_ids = None
+    order_project_ids = None
     if order_id is not None:
         order_row = db.get(CatalogOrder, order_id)
         if not order_row:
@@ -5019,7 +5022,10 @@ def _resolve_report_board_scope(db, user, order_id: int | None):
             for b in accessible_boards
             if b.order_code and b.order_code.strip().lower() == order_code.strip().lower()
         ]
-    return accessible_board_ids, order_board_ids, order_code
+        order_project_ids = list(
+            db.scalars(select(CatalogProject.id).where(CatalogProject.order_id == order_id))
+        )
+    return accessible_board_ids, order_board_ids, order_code, order_project_ids
 
 
 def _validate_cycle_statuses(db, cycle_start_status: str, cycle_end_status: str):
@@ -5046,7 +5052,7 @@ def agile_all_sprints_report(
     if user.role == "supplier":
         fail("Relatórios disponíveis apenas a usuários internos.", 403)
     _validate_cycle_statuses(db, cycle_start_status, cycle_end_status)
-    accessible_board_ids, order_board_ids, order_code = _resolve_report_board_scope(db, user, order_id)
+    accessible_board_ids, order_board_ids, order_code, order_project_ids = _resolve_report_board_scope(db, user, order_id)
 
     from .agile_reporting import all_sprints_agile_report
 
@@ -5060,6 +5066,7 @@ def agile_all_sprints_report(
         actor_role=user.role,
         board_ids=accessible_board_ids,
         order_board_ids=order_board_ids,
+        order_project_ids=order_project_ids,
         order_code=order_code,
         starts=starts,
         ends=ends,
@@ -5081,7 +5088,7 @@ def agile_sprint_report(
     if user.role == "supplier":
         fail("Relatórios disponíveis apenas a usuários internos.", 403)
     _validate_cycle_statuses(db, cycle_start_status, cycle_end_status)
-    accessible_board_ids, order_board_ids, order_code = _resolve_report_board_scope(db, user, order_id)
+    accessible_board_ids, order_board_ids, order_code, order_project_ids = _resolve_report_board_scope(db, user, order_id)
 
     from .agile_reporting import sprint_agile_report
 
@@ -5096,6 +5103,7 @@ def agile_sprint_report(
         actor_role=user.role,
         board_ids=accessible_board_ids,
         order_board_ids=order_board_ids,
+        order_project_ids=order_project_ids,
         order_code=order_code,
         starts=starts,
         ends=ends,

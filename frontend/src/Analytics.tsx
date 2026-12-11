@@ -387,12 +387,12 @@ const sprintCardGroups = {
 } as const;
 
 type SprintCardGroup = keyof typeof sprintCardGroups;
-type SprintCard = { task_id: number; activity_number?: number; title: string; status: string; estimated_hours: number };
+type SprintCard = { task_id: number; activity_number?: number; title: string; status: string; estimated_hours: number; used_hours?: number };
 
 type AgileReportData = {
   sprint: { id: number; name: string; starts: string; ends: string; state: string };
   filter: { jql: string };
-  summary: { committed_cards: number; completed_cards: number; completion_percent: number; planned_hours: number; completed_planned_hours: number };
+  summary: { committed_cards: number; completed_cards: number; completion_percent: number; planned_hours: number; completed_planned_hours: number; used_hours?: number; completed_used_hours?: number };
   issues: Record<Exclude<SprintCardGroup, "deleted">, SprintCard[]> & { deleted?: SprintCard[] };
   by_status?: { key: string; label: string; count: number; hours: number }[];
   by_supplier?: { name: string; total: number; completed: number; open: number; hours: number; completed_hours: number }[];
@@ -478,7 +478,7 @@ function AgileReports({
     </div>
     {sprints.isPending ? <Empty>Carregando sprints…</Empty> : sprints.isError ? <p role="alert" className="rejection">{sprints.error.message}</p> : !selected ? <Empty>Cadastre uma sprint para gerar os relatórios.</Empty> : report.isPending ? <Empty>Carregando análise…</Empty> : report.isError ? <p role="alert" className="rejection">{report.error.message}</p> : report.data && <>
       <p className="muted">{report.data.sprint.name}{report.data.sprint.starts ? ` (${report.data.sprint.starts} — ${report.data.sprint.ends})` : ""} · Dados filtrados pela O.S. e período selecionados.</p>
-      <div className="agile-summary-grid"><article><small>Cards comprometidos</small><strong>{report.data.summary.committed_cards}</strong></article><article><small>Cards concluídos</small><strong>{report.data.summary.completed_cards}</strong></article><article><small>Conclusão</small><strong>{report.data.summary.completion_percent}%</strong></article><article><small>Horas planejadas concluídas</small><strong>{report.data.summary.completed_planned_hours}h / {report.data.summary.planned_hours}h</strong></article></div>
+      <div className="agile-summary-grid"><article><small>Cards comprometidos</small><strong>{report.data.summary.committed_cards}</strong></article><article><small>Cards concluídos</small><strong>{report.data.summary.completed_cards}</strong></article><article><small>Conclusão</small><strong>{report.data.summary.completion_percent}%</strong></article><article><small>Horas utilizadas</small><strong>{report.data.summary.used_hours ?? 0}h</strong></article></div>
       {((report.data.by_status?.length ?? 0) > 0 || (report.data.by_supplier?.length ?? 0) > 0 || (report.data.by_sprint?.length ?? 0) > 0) && (
         <div className="agile-visual-grid">
           <article className="panel">
@@ -613,7 +613,7 @@ function AgileReports({
             key,
             label: sprintCardGroups[key],
             cards: list.length,
-            hours: Number(list.reduce((sum, item) => sum + (item.estimated_hours || 0), 0).toFixed(2)),
+            hours: Number(list.reduce((sum, item) => sum + (item.used_hours ?? 0), 0).toFixed(2)),
           };
         });
         const cardMap = new Map<number, SprintCard>();
@@ -623,12 +623,13 @@ function AgileReports({
           }
         }
         const filteredCardHoursData = Array.from(cardMap.values())
-          .sort((a, b) => (b.estimated_hours || 0) - (a.estimated_hours || 0) || a.task_id - b.task_id)
+          .filter((issue) => (issue.used_hours ?? 0) > 0)
+          .sort((a, b) => (b.used_hours ?? 0) - (a.used_hours ?? 0) || a.task_id - b.task_id)
           .slice(0, 10)
           .map((issue) => ({
             task_id: issue.task_id,
             label: `${activityLabel(issue.activity_number)} · ${issue.title.length > 26 ? `${issue.title.slice(0, 26)}…` : issue.title}`,
-            hours: issue.estimated_hours || 0,
+            hours: issue.used_hours ?? 0,
             status: issue.status,
           }));
         if (!issueGroupChartData.some((g) => g.cards > 0)) return null;
@@ -636,7 +637,7 @@ function AgileReports({
           <div className="agile-visual-grid">
             <article className="panel">
               <div className="section-title">
-                <h3>Cards e horas por situação</h3>
+                <h3>Cards e horas utilizadas por situação</h3>
                 <span className="badge">{issueGroupChartData.reduce((s, g) => s + g.cards, 0)} cards</span>
               </div>
               <ResponsiveContainer width="100%" height={230}>
@@ -654,13 +655,13 @@ function AgileReports({
                   />
                   <Legend />
                   <Bar dataKey="cards" name="Cards" fill="#2563eb" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="hours" name="Horas planejadas (h)" fill="#16a34a" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="hours" name="Horas utilizadas (h)" fill="#16a34a" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </article>
             <article className="panel">
               <div className="section-title">
-                <h3>Horas planejadas por card</h3>
+                <h3>Horas utilizadas por card</h3>
                 <span className="badge">{filteredCardHoursData.length}</span>
               </div>
               {filteredCardHoursData.length > 0 ? (
@@ -682,7 +683,7 @@ function AgileReports({
                         borderRadius: "8px",
                       }}
                     />
-                    <Bar dataKey="hours" name="Horas planejadas (h)" radius={[0, 4, 4, 0]}>
+                    <Bar dataKey="hours" name="Horas utilizadas (h)" radius={[0, 4, 4, 0]}>
                       {filteredCardHoursData.map((entry) => (
                         <Cell key={entry.task_id} fill={entry.status === "done" ? "#16a34a" : "#2563eb"} />
                       ))}
@@ -690,7 +691,7 @@ function AgileReports({
                   </BarChart>
                 </ResponsiveContainer>
               ) : (
-                <Empty>Nenhum card com horas neste recorte.</Empty>
+                <Empty>Nenhum card com horas utilizadas neste recorte.</Empty>
               )}
             </article>
           </div>
@@ -701,7 +702,7 @@ function AgileReports({
           const issues = report.data.issues[key] ?? [];
           return <article className="panel" key={key}>
             <div className="section-title"><h3>{sprintCardGroups[key]}</h3><span className="badge">{issues.length}</span></div>
-            {issues.length ? <ul className="gadget-list">{issues.map((issue) => <li key={issue.task_id}><span><strong>{activityLabel(issue.activity_number)}</strong> · {issue.title}<small className="muted">{key === "deleted" ? "Etapa anterior · " : ""}{stages[issue.status] ?? issue.status} · {issue.estimated_hours}h planejadas</small></span></li>)}</ul> : <Empty>Nenhum card nesta lista.</Empty>}
+            {issues.length ? <ul className="gadget-list">{issues.map((issue) => <li key={issue.task_id}><span><strong>{activityLabel(issue.activity_number)}</strong> · {issue.title}<small className="muted">{key === "deleted" ? "Etapa anterior · " : ""}{stages[issue.status] ?? issue.status} · {issue.used_hours ?? 0}h utilizadas</small></span></li>)}</ul> : <Empty>Nenhum card nesta lista.</Empty>}
           </article>;
         })}
       </div>

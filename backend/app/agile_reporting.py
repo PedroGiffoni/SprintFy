@@ -4,7 +4,7 @@ from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
 from statistics import median
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 
 from .models import Audit, KanbanColumn, Sprint, SprintTask, Supplier, Task
 from .services import fail, sprint_matches_label
@@ -43,7 +43,7 @@ def _chart_breakdowns(db, links, tasks, sprint_pairs_by_sprint):
             or col_title_fallback.get(status_key)
             or status_key
         )
-        minutes = _task_minutes(task, link.snapshot)
+        minutes = _used_minutes(task, link.snapshot)
         st_entry = status_acc.setdefault(
             status_key, {"key": status_key, "label": status_label, "count": 0, "minutes": 0}
         )
@@ -105,11 +105,17 @@ def _chart_breakdowns(db, links, tasks, sprint_pairs_by_sprint):
         if not dedup_pairs:
             continue
         planned_minutes = sum(_task_minutes(t, lnk.snapshot) for lnk, t in dedup_pairs)
+        used_minutes = sum(_used_minutes(t, lnk.snapshot) for lnk, t in dedup_pairs)
         completed_count = sum(
             1 for lnk, t in dedup_pairs if (lnk.final_status or t.status) == "done"
         )
         done_minutes = sum(
             _task_minutes(t, lnk.snapshot)
+            for lnk, t in dedup_pairs
+            if (lnk.final_status or t.status) == "done"
+        )
+        done_used_minutes = sum(
+            _used_minutes(t, lnk.snapshot)
             for lnk, t in dedup_pairs
             if (lnk.final_status or t.status) == "done"
         )
@@ -125,6 +131,8 @@ def _chart_breakdowns(db, links, tasks, sprint_pairs_by_sprint):
                 "open": total_count - completed_count,
                 "planned_hours": round(planned_minutes / 60, 2),
                 "completed_hours": round(done_minutes / 60, 2),
+                "used_hours": round(used_minutes / 60, 2),
+                "completed_used_hours": round(done_used_minutes / 60, 2),
             }
         )
     return by_status, by_supplier, by_sprint
@@ -165,6 +173,16 @@ def _task_minutes(task, snapshot=None):
             return int(task.estimated_minutes)
         if getattr(task, "used_minutes", 0) > 0:
             return int(task.used_minutes)
+    return 0
+
+
+def _used_minutes(task, snapshot=None):
+    if task is not None and getattr(task, "used_minutes", 0) > 0:
+        return int(task.used_minutes)
+    snap = snapshot or {}
+    used = snap.get("used_minutes")
+    if used is not None and used > 0:
+        return int(used)
     return 0
 
 
@@ -221,6 +239,7 @@ def sprint_agile_report(
     actor_role=None,
     board_ids=None,
     order_board_ids=None,
+    order_project_ids=None,
     order_code=None,
     starts=None,
     ends=None,
@@ -240,10 +259,12 @@ def sprint_agile_report(
                 return stmt.where(Task.id == -1)
             stmt = stmt.where(Task.board_id.in_(board_ids))
         if order_code:
+            order_predicates = [func.lower(Task.report_os) == order_code.strip().lower()]
             if order_board_ids:
-                stmt = stmt.where(or_(Task.board_id.in_(order_board_ids), Task.report_os == order_code))
-            else:
-                stmt = stmt.where(Task.report_os == order_code)
+                order_predicates.append(Task.board_id.in_(order_board_ids))
+            if order_project_ids:
+                order_predicates.append(Task.project_id.in_(order_project_ids))
+            stmt = stmt.where(or_(*order_predicates))
         if starts:
             stmt = stmt.where(Task.created_at >= starts.isoformat())
         if ends:
@@ -479,6 +500,16 @@ def sprint_agile_report(
         if (row.final_status or (tasks.get(row.task_id).status if tasks.get(row.task_id) else ""))
         == "done"
     )
+    total_used_minutes = sum(
+        _used_minutes(tasks.get(row.task_id), row.snapshot)
+        for row in links
+    )
+    completed_used_minutes = sum(
+        _used_minutes(tasks.get(row.task_id), row.snapshot)
+        for row in links
+        if (row.final_status or (tasks.get(row.task_id).status if tasks.get(row.task_id) else ""))
+        == "done"
+    )
     sprint_issues = {
         "completed": [], "not_completed": [], "added_during_sprint": [], "deleted": [],
     }
@@ -487,12 +518,14 @@ def sprint_agile_report(
         snapshot = link.snapshot or {}
         final_status = link.final_status or (task.status if task else "")
         estimate = _task_minutes(task, snapshot)
+        used = _used_minutes(task, snapshot)
         issue = {
             "task_id": link.task_id,
             "activity_number": task.activity_number if task else None,
             "title": snapshot.get("title") or (getattr(task, "title", None) if task else None) or "Sem título",
             "status": final_status,
             "estimated_hours": round((estimate or 0) / 60, 2),
+            "used_hours": round((used or 0) / 60, 2),
         }
         if link.task_id in deleted_ids:
             sprint_issues["deleted"].append(issue)
@@ -635,6 +668,8 @@ def sprint_agile_report(
             "completion_percent": round(completed * 100 / len(links), 1) if links else 0,
             "planned_hours": round(total_estimated / 60, 2),
             "completed_planned_hours": round(completed_minutes / 60, 2),
+            "used_hours": round(total_used_minutes / 60, 2),
+            "completed_used_hours": round(completed_used_minutes / 60, 2),
         },
         "issues": sprint_issues,
         "by_status": by_status,
@@ -676,6 +711,7 @@ def all_sprints_agile_report(
     actor_role=None,
     board_ids=None,
     order_board_ids=None,
+    order_project_ids=None,
     order_code=None,
     starts=None,
     ends=None,
@@ -690,10 +726,12 @@ def all_sprints_agile_report(
                 return stmt.where(Task.id == -1)
             stmt = stmt.where(Task.board_id.in_(board_ids))
         if order_code:
+            order_predicates = [func.lower(Task.report_os) == order_code.strip().lower()]
             if order_board_ids:
-                stmt = stmt.where(or_(Task.board_id.in_(order_board_ids), Task.report_os == order_code))
-            else:
-                stmt = stmt.where(Task.report_os == order_code)
+                order_predicates.append(Task.board_id.in_(order_board_ids))
+            if order_project_ids:
+                order_predicates.append(Task.project_id.in_(order_project_ids))
+            stmt = stmt.where(or_(*order_predicates))
         if starts:
             stmt = stmt.where(Task.created_at >= starts.isoformat())
         if ends:
@@ -721,6 +759,8 @@ def all_sprints_agile_report(
                 "completion_percent": 0,
                 "planned_hours": 0,
                 "completed_planned_hours": 0,
+                "used_hours": 0,
+                "completed_used_hours": 0,
             },
             "issues": {"completed": [], "not_completed": [], "added_during_sprint": [], "deleted": []},
             "by_status": [],
@@ -825,6 +865,13 @@ def all_sprints_agile_report(
         if (row.final_status or active_tasks[row.task_id].status) == "done"
     )
 
+    total_used_minutes = sum(_used_minutes(active_tasks.get(row.task_id), row.snapshot) for row in links)
+    completed_used_minutes = sum(
+        _used_minutes(active_tasks.get(row.task_id), row.snapshot)
+        for row in links
+        if (row.final_status or active_tasks[row.task_id].status) == "done"
+    )
+
     sprint_issues = {
         "completed": [],
         "not_completed": [],
@@ -836,12 +883,14 @@ def all_sprints_agile_report(
         snapshot = link.snapshot or {}
         final_status = link.final_status or (task.status if task else "")
         estimate = _task_minutes(task, snapshot)
+        used = _used_minutes(task, snapshot)
         issue = {
             "task_id": link.task_id,
             "activity_number": task.activity_number if task else None,
             "title": snapshot.get("title") or (getattr(task, "title", None) if task else None) or "Sem título",
             "status": final_status,
             "estimated_hours": round((estimate or 0) / 60, 2),
+            "used_hours": round((used or 0) / 60, 2),
         }
         if task and task.archived:
             sprint_issues["deleted"].append(issue)
@@ -879,6 +928,8 @@ def all_sprints_agile_report(
             "completion_percent": round(completed * 100 / len(links), 1) if links else 0,
             "planned_hours": round(total_estimated / 60, 2),
             "completed_planned_hours": round(completed_minutes / 60, 2),
+            "used_hours": round(total_used_minutes / 60, 2),
+            "completed_used_hours": round(completed_used_minutes / 60, 2),
         },
         "issues": sprint_issues,
         "by_status": by_status,
