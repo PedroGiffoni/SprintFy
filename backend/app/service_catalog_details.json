@@ -1,0 +1,702 @@
+[
+  {
+    "profile": "Cientista de Dados",
+    "name": "Coleta, exploração e entendimento dos dados (EDA)",
+    "complexity": "Média",
+    "scope": "Obter, explorar e compreender fontes de dados, identificando estrutura, distribuição, lacunas, anomalias e limitações para análise ou modelagem.",
+    "deliverables": "Relatório de EDA; estatísticas descritivas; visualizações exploratórias; dicionário preliminar de dados.",
+    "evidence": "Notebook ou script versionado; relatório publicado; base ou amostra analisada; registro da fonte e data de extração.",
+    "acceptance": "Fontes, período e variáveis documentados; análises reproduzíveis; inconsistências e limitações registradas; validação do responsável de negócio.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Cientista de Dados",
+    "name": "Tratamento, limpeza e normalização",
+    "complexity": "Média",
+    "scope": "Preparar dados para análise ou modelagem, tratando ausências, duplicidades, inconsistências, formatos e valores atípicos conforme regras aprovadas.",
+    "deliverables": "Scripts de tratamento; dados tratados; relatório de qualidade.",
+    "evidence": "Código-fonte versionado; logs de execução; comparação antes/depois; conjunto tratado em local acordado.",
+    "acceptance": "Regras de tratamento documentadas; execução sem erro; indicadores de qualidade comparados; amostra homologada.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Cientista de Dados",
+    "name": "Seleção de variáveis e engenharia de features",
+    "complexity": "Alta",
+    "scope": "Criar, transformar e selecionar variáveis relevantes, evitando vazamento de dados e mantendo rastreabilidade entre origem e feature.",
+    "deliverables": "Conjunto de features; scripts; documentação das variáveis e justificativas.",
+    "evidence": "Pipeline versionado; catálogo de features; resultados de testes e análise de importância.",
+    "acceptance": "Features reproduzíveis; ausência de vazamento validada; ganhos ou justificativas documentados; aprovação técnica.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Cientista de Dados",
+    "name": "Modelagem estatística e preditiva",
+    "complexity": "Alta",
+    "scope": "Desenvolver, treinar e comparar modelos estatísticos, econométricos ou de machine learning alinhados ao problema de negócio.",
+    "deliverables": "Modelos treinados; código-fonte; relatório técnico; baseline.",
+    "evidence": "Repositório e versão do modelo; artefatos de treinamento; dataset/versionamento; relatório de experimentos.",
+    "acceptance": "Baseline definido; métricas acordadas atingidas ou limitações justificadas; reprodutibilidade; revisão técnica concluída.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Cientista de Dados",
+    "name": "Avaliação e validação de modelos",
+    "complexity": "Alta",
+    "scope": "Avaliar desempenho, robustez, generalização, vieses e limitações com métricas adequadas ao caso de uso.",
+    "deliverables": "Relatório de métricas; validação cruzada; comparação de modelos; análise de erros.",
+    "evidence": "Resultados versionados; matriz de confusão ou resíduos; protocolo de validação; parecer técnico.",
+    "acceptance": "Conjunto de validação separado; métricas e limiares aprovados; riscos documentados; modelo recomendado de forma justificada.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Cientista de Dados",
+    "name": "Implantação de modelos",
+    "complexity": "Especializada",
+    "scope": "Empacotar e disponibilizar modelos em ambiente acordado, com versionamento, testes, interfaces e procedimento de reversão.",
+    "deliverables": "Modelo implantado; pipeline de deploy; documentação operacional; versão de release.",
+    "evidence": "URL ou endpoint; identificação da release; logs de implantação; evidência de testes; repositório.",
+    "acceptance": "Implantação no ambiente previsto; testes funcionais e de integração aprovados; rollback documentado; acesso validado.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Cientista de Dados",
+    "name": "Monitoramento e ciclo de vida de modelos",
+    "complexity": "Especializada",
+    "scope": "Acompanhar performance, data drift, concept drift, disponibilidade e custos, recomendando ajuste ou retreino.",
+    "deliverables": "Dashboard; alertas; relatórios periódicos; recomendação de retreino; histórico de versões.",
+    "evidence": "Painel publicado; regras de alerta; registros de monitoramento; chamado ou decisão de retreino.",
+    "acceptance": "Métricas, frequência e limiares definidos; alertas testados; responsáveis estabelecidos; histórico rastreável.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Cientista de Dados",
+    "name": "Explicabilidade e interpretação de modelos",
+    "complexity": "Alta",
+    "scope": "Produzir explicações globais e locais adequadas ao público e ao risco do uso, incluindo limitações e fatores relevantes.",
+    "deliverables": "Relatório de explicabilidade; visualizações; critérios de decisão; limitações.",
+    "evidence": "Notebooks; artefatos SHAP/LIME ou método aplicável; relatório aprovado; exemplos de casos.",
+    "acceptance": "Método compatível com o modelo; explicações reproduzíveis; limitações explícitas; entendimento validado com negócio.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Cientista de Dados",
+    "name": "Mineração de texto e análise textual",
+    "complexity": "Alta",
+    "scope": "Aplicar NLP para classificação, tópicos, sentimento, extração de entidades ou análise semântica de dados textuais.",
+    "deliverables": "Corpus tratado; scripts; modelos; relatório analítico; documentação.",
+    "evidence": "Base anonimizada quando aplicável; versão do modelo; conjunto de testes; relatório de métricas.",
+    "acceptance": "Amostra e rótulos validados; métricas adequadas; tratamento de dados pessoais documentado; erros conhecidos registrados.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Cientista de Dados",
+    "name": "IA generativa, LLM e busca semântica",
+    "complexity": "Especializada",
+    "scope": "Desenvolver e avaliar soluções com LLMs, embeddings, RAG, agentes ou geração de conteúdo, com controles de segurança e custo.",
+    "deliverables": "PoC ou solução; pipeline de embeddings; prompts versionados; avaliação; documentação e custos.",
+    "evidence": "Repositório; conjunto de avaliações; logs; versão dos prompts/modelos; painel de custo e qualidade.",
+    "acceptance": "Casos de teste aprovados; qualidade, alucinação, segurança e custo avaliados; fontes rastreáveis quando houver RAG; limites de uso documentados.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Cientista de Dados",
+    "name": "Web scraping e coleta de dados externos",
+    "complexity": "Alta",
+    "scope": "Coletar dados públicos respeitando LGPD, termos de uso, robots.txt, estabilidade da fonte e minimização de dados.",
+    "deliverables": "Scripts; base tratada; inventário de fontes; frequência; análise de conformidade.",
+    "evidence": "Código; logs; data/hora e URL das fontes; parecer de conformidade; amostra coletada.",
+    "acceptance": "Fonte autorizada; coleta reprodutível; limites e frequência respeitados; dados pessoais tratados conforme orientação institucional.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Analista de UX",
+    "name": "Pesquisa, jornada e diagnóstico de experiência",
+    "complexity": "Média",
+    "scope": "Investigar necessidades, contexto e jornada dos usuários para orientar decisões de produto de dados.",
+    "deliverables": "Plano de pesquisa; roteiro; mapa de jornada; achados e recomendações priorizadas.",
+    "evidence": "Registros anonimizados; síntese; matriz de evidências; aprovação do escopo de pesquisa.",
+    "acceptance": "Método e amostra documentados; achados vinculados a evidências; recomendações priorizadas e validadas.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Analista de UX",
+    "name": "Protótipos e layouts de dashboards",
+    "complexity": "Média",
+    "scope": "Criar wireframes, mockups e protótipos navegáveis alinhados aos requisitos, dados disponíveis e padrões institucionais.",
+    "deliverables": "Wireframes; protótipo navegável; especificação de componentes e estados.",
+    "evidence": "Link e versão no Figma; histórico de revisão; telas e fluxos homologados.",
+    "acceptance": "Fluxos principais completos; estados vazios/erro/carga definidos; responsividade aplicável; homologação registrada.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Analista de UX",
+    "name": "Design system e padrões visuais",
+    "complexity": "Alta",
+    "scope": "Definir, documentar e manter tokens, componentes e padrões visuais reutilizáveis para produtos de dados.",
+    "deliverables": "Tokens; biblioteca de componentes; documentação; governança de versões.",
+    "evidence": "Biblioteca publicada; changelog; exemplos de uso; arquivo-fonte versionado.",
+    "acceptance": "Componentes documentados e reutilizáveis; acessibilidade verificada; versão e responsáveis definidos.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Analista de UX",
+    "name": "Testes de usabilidade e acessibilidade",
+    "complexity": "Alta",
+    "scope": "Planejar e executar avaliações de usabilidade e acessibilidade, incluindo WCAG 2.2 quando aplicável.",
+    "deliverables": "Plano de teste; relatório; severidade dos achados; backlog de correções.",
+    "evidence": "Roteiros; registros autorizados; checklist; evidências antes/depois.",
+    "acceptance": "Critérios e público definidos; achados classificados; correções críticas tratadas ou formalmente aceitas.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Analista de UX",
+    "name": "Templates, componentes e conteúdo visual",
+    "complexity": "Média",
+    "scope": "Criar templates, componentes, infográficos, diagramas e materiais visuais reutilizáveis e editáveis.",
+    "deliverables": "Templates; componentes; infográficos; arquivos-fonte; guia de uso.",
+    "evidence": "Links dos arquivos; versão; exportações finais; registro de licenças de ativos.",
+    "acceptance": "Identidade institucional aplicada; arquivos editáveis organizados; legibilidade e acessibilidade verificadas.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Analista de UX",
+    "name": "Design instrucional e conteúdo educacional",
+    "complexity": "Média",
+    "scope": "Planejar materiais e trilhas de aprendizagem sobre dados, ferramentas e produtos, aplicando UX Writing e hierarquia visual.",
+    "deliverables": "Roteiro; material didático; storyboard; trilha; plano instrucional.",
+    "evidence": "Arquivos-fonte; versão publicada; registro de revisão técnica; lista de conteúdos.",
+    "acceptance": "Objetivos de aprendizagem definidos; conteúdo revisado; linguagem adequada ao público; material acessível.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Engenheiro de Dados",
+    "name": "Coleta, integração e ingestão de dados",
+    "complexity": "Alta",
+    "scope": "Construir e manter processos de ingestão batch ou streaming a partir de fontes autorizadas.",
+    "deliverables": "Pipelines; conectores; scripts; documentação de fontes e fluxos.",
+    "evidence": "Repositório; logs; lineage; configuração de execução; evidência de carga.",
+    "acceptance": "Carga completa e reconciliada; tratamento de falhas; reexecução segura; monitoramento e acesso validados.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Engenheiro de Dados",
+    "name": "Modelagem e armazenamento de dados",
+    "complexity": "Alta",
+    "scope": "Projetar modelos e estruturas para consumo analítico, integração, histórico e desempenho.",
+    "deliverables": "Modelos conceitual/lógico/físico; DDL; dicionário; documentação.",
+    "evidence": "Diagramas; scripts versionados; banco ou camada publicada; revisão técnica.",
+    "acceptance": "Regras de negócio refletidas; chaves e granularidade definidas; performance e nomenclatura validadas.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Engenheiro de Dados",
+    "name": "Transformação, ETL/ELT e performance",
+    "complexity": "Alta",
+    "scope": "Implementar transformações, regras de negócio, cargas incrementais e otimização de consultas.",
+    "deliverables": "Jobs ETL/ELT; scripts; testes; relatório de performance.",
+    "evidence": "Código; logs; plano de execução; comparação de tempo/custo; evidência de reconciliação.",
+    "acceptance": "Resultados reconciliados; execução idempotente quando aplicável; desempenho dentro do limite acordado; testes aprovados.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Engenheiro de Dados",
+    "name": "Orquestração, automação e DataOps",
+    "complexity": "Especializada",
+    "scope": "Automatizar execução, testes, versionamento e implantação de pipelines de dados.",
+    "deliverables": "Orquestração; CI/CD; automações; runbook.",
+    "evidence": "Pipeline de CI/CD; logs; release; configuração versionada; teste de rollback.",
+    "acceptance": "Implantação automatizada e rastreável; segregação de ambientes; rollback testado; segredos protegidos.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Engenheiro de Dados",
+    "name": "Qualidade e observabilidade de dados",
+    "complexity": "Alta",
+    "scope": "Implementar regras, métricas e alertas de qualidade, disponibilidade, volume, latência e esquema.",
+    "deliverables": "Regras de qualidade; painel; alertas; relatório de incidentes.",
+    "evidence": "Resultados dos testes; painel publicado; histórico de alertas; catálogo de regras.",
+    "acceptance": "Cobertura crítica definida; limiares aprovados; alertas testados; responsáveis e fluxo de resposta definidos.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Engenheiro de Dados",
+    "name": "Sustentação e manutenção de pipelines",
+    "complexity": "Média",
+    "scope": "Diagnosticar e corrigir incidentes, falhas de carga e degradações em processos de dados.",
+    "deliverables": "Correções; registros de incidentes; análise de causa; atualização do runbook.",
+    "evidence": "Chamado; commit/release; logs antes/depois; evidência de normalização.",
+    "acceptance": "Serviço restabelecido; causa e impacto registrados; correção validada; ação preventiva definida quando necessária.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Analista de BI",
+    "name": "Levantamento e diagnóstico de demandas analíticas",
+    "complexity": "Média",
+    "scope": "Traduzir necessidades de negócio em requisitos de informação, indicadores, dados, público e decisões suportadas.",
+    "deliverables": "Documento de requisitos; diagnóstico; backlog priorizado; critérios de sucesso.",
+    "evidence": "Ata ou registro de validação; backlog; protótipo inicial; responsáveis.",
+    "acceptance": "Objetivo, público, escopo, fontes e regras aprovados; dependências registradas; aceite do demandante.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Analista de BI",
+    "name": "Modelagem de datasets e indicadores",
+    "complexity": "Alta",
+    "scope": "Estruturar modelos semânticos, medidas e indicadores com regras de cálculo rastreáveis.",
+    "deliverables": "Dataset; medidas; dicionário de KPIs; regras de cálculo; documentação.",
+    "evidence": "Arquivo ou modelo publicado; código DAX/SQL; testes; aprovação das regras.",
+    "acceptance": "Granularidade e fontes definidas; cálculos reconciliados; nomenclatura padronizada; desempenho validado.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Analista de BI",
+    "name": "Criação e evolução de dashboards e relatórios",
+    "complexity": "Alta",
+    "scope": "Desenvolver, publicar e evoluir dashboards orientados a decisões, com desempenho, segurança e experiência adequados.",
+    "deliverables": "Dashboard publicado; fonte versionada; guia de leitura; registro de manutenção.",
+    "evidence": "URL; workspace e versão; arquivo-fonte; evidência de atualização e testes.",
+    "acceptance": "Indicadores homologados; filtros e navegação funcionando; atualização sem erro; acesso e RLS validados; desempenho acordado.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Analista de BI",
+    "name": "Publicação, versionamento e controle de ambientes",
+    "complexity": "Média",
+    "scope": "Gerenciar releases de BI entre desenvolvimento, homologação e produção, mantendo histórico e rastreabilidade.",
+    "deliverables": "Release; histórico de versões; pacote por ambiente; plano de reversão.",
+    "evidence": "Registro da implantação; versão; evidência de testes; aprovação de homologação.",
+    "acceptance": "Ambiente correto; versão identificável; permissões validadas; rollback disponível; comunicação da mudança realizada.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Analista de BI",
+    "name": "Curadoria e governança de indicadores",
+    "complexity": "Alta",
+    "scope": "Organizar o portfólio de indicadores, eliminando redundâncias e mantendo conceito, fórmula, fonte, responsável e vigência.",
+    "deliverables": "Catálogo de indicadores; glossário; matriz de responsáveis; registro de aposentadoria.",
+    "evidence": "Catálogo publicado; aprovação dos responsáveis; histórico de alterações.",
+    "acceptance": "Cada indicador com definição, fórmula, fonte, periodicidade, proprietário e versão; conflitos resolvidos ou registrados.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Analista de BI",
+    "name": "Decomposição de indicadores e análise de drivers",
+    "complexity": "Alta",
+    "scope": "Analisar indicadores em diferentes níveis e identificar fatores associados às variações observadas.",
+    "deliverables": "Visões drill-down; relatório de drivers; insights; documentação de variáveis.",
+    "evidence": "Dashboard ou notebook; trilha entre síntese e detalhe; validação do negócio.",
+    "acceptance": "Níveis reconciliados; drivers fundamentados; limitações e hipóteses explícitas; análise reproduzível.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Analista de BI",
+    "name": "Adoção e impacto da solução analítica",
+    "complexity": "Média",
+    "scope": "Acompanhar uso, engajamento, satisfação e evidências de impacto das soluções analíticas.",
+    "deliverables": "Relatório de adoção; métricas de uso; pesquisa; plano de melhoria.",
+    "evidence": "Logs de uso; painel; base da pesquisa; registro das ações priorizadas.",
+    "acceptance": "Período e universo definidos; métricas comparáveis; dados pessoais minimizados; plano de ação aprovado.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Analista de BI",
+    "name": "Consultoria analítica às áreas de negócio",
+    "complexity": "Média",
+    "scope": "Realizar triagem, orientação e análise técnica para o uso adequado de dados, indicadores e soluções existentes.",
+    "deliverables": "Registro de atendimento; parecer ou recomendação; backlog; relatório de atendimento.",
+    "evidence": "Chamado; documento de orientação; evidência de encaminhamento e conclusão.",
+    "acceptance": "Demanda e recomendação registradas; escopo e limites claros; validação do solicitante quando aplicável.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Arquiteto de Dados",
+    "name": "Arquitetura de dados AS-IS e TO-BE",
+    "complexity": "Especializada",
+    "scope": "Definir e evoluir arquitetura corporativa considerando integração, segurança, escalabilidade, custo e padrões institucionais.",
+    "deliverables": "Diagramas AS-IS/TO-BE; decisões arquiteturais; roadmap; padrões.",
+    "evidence": "Documentos versionados; ADRs; revisão técnica; aprovação da instância responsável.",
+    "acceptance": "Requisitos e restrições contemplados; alternativas e trade-offs registrados; riscos, custos e transição definidos.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Arquiteto de Dados",
+    "name": "Contratos de dados e interoperabilidade",
+    "complexity": "Alta",
+    "scope": "Definir contratos, esquemas, versionamento e padrões de integração entre produtores e consumidores.",
+    "deliverables": "Contrato de dados; esquema; política de versão; guia de interoperabilidade.",
+    "evidence": "Artefato versionado; testes de contrato; aprovação de produtores e consumidores.",
+    "acceptance": "Campos, semântica, qualidade, SLA e compatibilidade definidos; testes automatizados quando aplicável.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Arquiteto de Dados",
+    "name": "Governança, metadados e data lineage",
+    "complexity": "Alta",
+    "scope": "Estruturar padrões para catálogo, glossário, metadados e rastreabilidade da origem ao consumo.",
+    "deliverables": "Modelo de governança; catálogo; lineage; responsabilidades.",
+    "evidence": "Catálogo atualizado; diagramas; evidência de integração com fontes; aprovação.",
+    "acceptance": "Ativos críticos catalogados; proprietários definidos; linhagem verificável; periodicidade de atualização estabelecida.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Arquiteto de Dados",
+    "name": "Segurança, compliance e LGPD",
+    "complexity": "Especializada",
+    "scope": "Definir controles de acesso, classificação, proteção, retenção e privacidade para soluções de dados.",
+    "deliverables": "Diretrizes; matriz de acesso; avaliação de riscos; documentação de conformidade.",
+    "evidence": "Aprovações; configuração validada; evidência de testes; registro de tratamento de riscos.",
+    "acceptance": "Privilégio mínimo; dados classificados; controles testados; riscos residuais aceitos pela instância competente.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Arquiteto de Dados",
+    "name": "Performance, FinOps e observabilidade",
+    "complexity": "Alta",
+    "scope": "Avaliar desempenho, capacidade, custo e observabilidade, propondo otimizações mensuráveis.",
+    "deliverables": "Relatório; baseline; recomendações; métricas e alertas.",
+    "evidence": "Painel de custo/performance; consultas ou cargas analisadas; decisão registrada.",
+    "acceptance": "Baseline e meta definidos; impacto estimado/medido; ausência de regressão crítica; recomendação priorizada.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Estatístico",
+    "name": "Inferência, testes de hipóteses e avaliação de impacto",
+    "complexity": "Alta",
+    "scope": "Planejar e executar análises inferenciais, comparações, testes e avaliações de impacto com premissas explícitas.",
+    "deliverables": "Plano analítico; testes; intervalos de confiança; tamanho de efeito; relatório.",
+    "evidence": "Scripts; base analítica; resultados; parecer metodológico; revisão.",
+    "acceptance": "Hipóteses e nível de significância definidos antes da análise; premissas verificadas; interpretação adequada; reprodutibilidade.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Estatístico",
+    "name": "Design experimental e amostragem",
+    "complexity": "Especializada",
+    "scope": "Definir desenho experimental ou amostral, tamanho de amostra, poder e estratégia de seleção.",
+    "deliverables": "Plano amostral; cálculo de amostra; desenho; protocolo; relatório.",
+    "evidence": "Memória de cálculo; scripts; lista ou regra de seleção; aprovação metodológica.",
+    "acceptance": "População e erro definidos; poder e perdas considerados; seleção reproduzível; limitações documentadas.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Estatístico",
+    "name": "Séries temporais e previsão",
+    "complexity": "Alta",
+    "scope": "Modelar tendência, sazonalidade e incerteza para previsão de indicadores e planejamento.",
+    "deliverables": "Modelo; previsões e intervalos; decomposição; relatório; código.",
+    "evidence": "Backtesting; métricas por horizonte; versão do modelo e dados; gráficos.",
+    "acceptance": "Horizonte e métrica acordados; comparação com baseline; intervalos fornecidos; estabilidade e limitações documentadas.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Desenvolvedor de Soluções de Dados",
+    "name": "Desenvolvimento de aplicações web e mobile",
+    "complexity": "Especializada",
+    "scope": "Desenvolver e manter aplicações para produtos de dados, com requisitos funcionais e não funcionais, segurança, acessibilidade e operação.",
+    "deliverables": "Aplicação; código versionado; documentação; testes; release e deploy.",
+    "evidence": "Repositório; pipeline; ambiente publicado; relatório de testes; versão; manual operacional.",
+    "acceptance": "Critérios funcionais atendidos; testes unitários, integração e segurança executados; vulnerabilidades críticas corrigidas; homologação e rollback registrados.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Desenvolvedor de Soluções de Dados",
+    "name": "Desenvolvimento e integração de APIs",
+    "complexity": "Especializada",
+    "scope": "Desenvolver APIs seguras e versionadas para disponibilização e integração de dados e funcionalidades.",
+    "deliverables": "API; OpenAPI/Swagger; testes; autenticação/autorização; monitoramento.",
+    "evidence": "Endpoint; documentação; coleção de testes; logs; release; dashboard de uso.",
+    "acceptance": "Contrato validado; testes positivos e negativos; controle de acesso; limites e erros padronizados; observabilidade configurada.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Desenvolvedor de Soluções de Dados",
+    "name": "Testes e qualidade de software",
+    "complexity": "Alta",
+    "scope": "Planejar e executar testes unitários, integração, funcionais, regressão, desempenho, acessibilidade e segurança conforme risco.",
+    "deliverables": "Plano de testes; casos; automações; relatório; evidências e defeitos.",
+    "evidence": "Pipeline de testes; cobertura; relatórios; prints/logs; backlog de defeitos.",
+    "acceptance": "Critérios de entrada/saída definidos; testes críticos aprovados; defeitos classificados; riscos residuais formalmente aceitos.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Desenvolvedor de Soluções de Dados",
+    "name": "Sustentação e correção de produtos",
+    "complexity": "Média",
+    "scope": "Diagnosticar incidentes e defeitos, restaurar o serviço e implementar correções rastreáveis.",
+    "deliverables": "Correção; análise de causa; release; atualização de documentação.",
+    "evidence": "Chamado; commit; logs; teste de regressão; evidência de produção.",
+    "acceptance": "Incidente resolvido; regressão executada; causa e impacto registrados; comunicação e documentação atualizadas.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Desenvolvedor de Soluções de Dados",
+    "name": "Levantamento de requisitos e especificação",
+    "complexity": "Média",
+    "scope": "Transformar necessidades em requisitos, fluxos, regras, critérios de aceite e backlog priorizado.",
+    "deliverables": "Requisitos funcionais e não funcionais; fluxos; backlog; critérios de aceite.",
+    "evidence": "Documento versionado; protótipo quando aplicável; aprovação; histórico de decisões.",
+    "acceptance": "Escopo, atores, regras, exceções e critérios testáveis definidos; dependências e exclusões registradas; homologação do responsável.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Gestão Técnica de Projetos",
+    "name": "Discovery e definição do produto de dados",
+    "complexity": "Alta",
+    "scope": "Definir problema, público, hipótese de valor, resultados esperados, MVP, riscos e métricas antes da execução.",
+    "deliverables": "Visão do produto; mapa de problema; hipóteses; MVP; métricas; backlog inicial.",
+    "evidence": "Documento aprovado; registros de discovery; decisões e evidências; backlog priorizado.",
+    "acceptance": "Problema e público validados; resultado mensurável; MVP e exclusões claros; riscos e dependências registrados.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Gestão Técnica de Projetos",
+    "name": "Planejamento, roadmap e capacidade",
+    "complexity": "Alta",
+    "scope": "Estruturar marcos, cronograma, entregas, esforço, premissas, restrições e dependências.",
+    "deliverables": "Roadmap; cronograma macro; estimativas; mapa de dependências; plano de mobilização.",
+    "evidence": "Plano versionado; aprovação; registro de premissas; baseline de prazo e capacidade.",
+    "acceptance": "Entregas e marcos vinculados ao escopo; responsáveis e dependências identificados; viabilidade validada; baseline aprovada.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Gestão Técnica de Projetos",
+    "name": "Escopo e critérios de sucesso",
+    "complexity": "Média",
+    "scope": "Consolidar objetivos, entregas, limites, premissas, exclusões e indicadores de sucesso.",
+    "deliverables": "Termo de escopo; resultados esperados; critérios de sucesso; exclusões.",
+    "evidence": "Documento aprovado; registro de alinhamento; matriz de requisitos/entregas.",
+    "acceptance": "Escopo testável e sem ambiguidades críticas; exclusões explícitas; critérios mensuráveis; aprovação dos responsáveis.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Gestão Técnica de Projetos",
+    "name": "Stakeholders, papéis e governança",
+    "complexity": "Média",
+    "scope": "Definir stakeholders, responsabilidades, fóruns, decisões, comunicação e escalonamento.",
+    "deliverables": "Mapa de stakeholders; matriz RACI; governança; plano de comunicação.",
+    "evidence": "Matriz aprovada; agenda de fóruns; registro de responsáveis e alçadas.",
+    "acceptance": "Papéis e decisões sem lacunas críticas; cadências e escalonamento definidos; responsáveis confirmados.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Gestão Técnica de Projetos",
+    "name": "Gestão de riscos e dependências",
+    "complexity": "Média",
+    "scope": "Identificar, avaliar e acompanhar riscos, premissas, restrições e dependências, com resposta e responsáveis.",
+    "deliverables": "Registro de riscos; matriz de criticidade; ações de mitigação; mapa de dependências.",
+    "evidence": "Risk log atualizado; decisões; evidências de tratamento; revisão periódica.",
+    "acceptance": "Probabilidade, impacto, responsável e prazo definidos; riscos críticos escalados; ações acompanhadas.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Gestão Técnica de Projetos",
+    "name": "Mobilização e readiness para kickoff",
+    "complexity": "Média",
+    "scope": "Preparar equipe, acessos, recursos, materiais, governança e pré-requisitos para início formal.",
+    "deliverables": "Checklist de readiness; agenda e material de kickoff; plano de mobilização.",
+    "evidence": "Checklist assinado; acessos validados; ata do kickoff; pendências e responsáveis.",
+    "acceptance": "Itens críticos concluídos ou com plano aprovado; papéis alinhados; projeto autorizado a iniciar.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Todos os perfis",
+    "name": "Alinhamentos técnicos e cerimônias ágeis",
+    "complexity": "Baixa",
+    "scope": "Participar de reuniões, dailies, planejamentos, refinamentos, revisões, retrospectivas e alinhamentos necessários à execução, com contabilização das horas efetivamente trabalhadas.",
+    "deliverables": "Registro objetivo da participação; decisões; tarefas e impedimentos atualizados; plano de ação quando aplicável.",
+    "evidence": "Apontamento de horas vinculado à OS e atividade; convite/ata ou registro no quadro; decisões e encaminhamentos.",
+    "acceptance": "Reunião vinculada a demanda ou entrega; duração e participantes registrados; pauta/objetivo identificável; decisões e ações documentadas sem duplicidade de horas.",
+    "category": "Atividade transversal contabilizável"
+  },
+  {
+    "profile": "Todos os perfis",
+    "name": "Capacitação e transferência de conhecimento",
+    "complexity": "Média",
+    "scope": "Transferir conhecimento relacionado às tecnologias, produtos, métodos e artefatos desenvolvidos, promovendo autonomia da equipe do SEBRAE/CE.",
+    "deliverables": "Material; sessão ou workshop; guia; gravação quando autorizada; registro de presença.",
+    "evidence": "Material publicado; agenda; presença; avaliação ou registro de dúvidas; repositório.",
+    "acceptance": "Objetivos e público definidos; conteúdo aderente à solução; material entregue; sessão realizada e dúvidas registradas.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Todos os perfis",
+    "name": "Estudo e pesquisa para qualidade técnica (P&D)",
+    "complexity": "Média",
+    "scope": "Investigar tecnologia, ferramenta ou abordagem necessária a uma decisão ou melhoria, com escopo e tempo previamente autorizados.",
+    "deliverables": "Relatório comparativo; PoC; recomendação; registro de riscos e custos.",
+    "evidence": "Código ou protótipo; matriz comparativa; fontes; decisão registrada; horas vinculadas.",
+    "acceptance": "Pergunta de pesquisa e limite de esforço aprovados; critérios comparáveis; conclusão fundamentada; decisão ou próximo passo explícito.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Todos os perfis",
+    "name": "Documentação técnica e reprodutibilidade",
+    "complexity": "Média",
+    "scope": "Produzir ou atualizar documentação necessária à operação, manutenção, auditoria, continuidade e transferência de conhecimento.",
+    "deliverables": "Documentação técnica; runbook; diagramas; decisões; histórico de versão.",
+    "evidence": "Documento versionado; link no repositório; revisão; changelog.",
+    "acceptance": "Conteúdo compatível com a versão entregue; passos testados; responsáveis e dependências definidos; revisão técnica concluída.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Engenheiro de Dados; Cientista de Dados; Analista de BI",
+    "name": "Análise e qualidade de dados",
+    "complexity": "Alta",
+    "scope": "Executar profiling e avaliar completude, consistência, unicidade, validade, integridade e reconciliação, sem necessariamente alterar a fonte.",
+    "deliverables": "Relatório de qualidade; catálogo de regras; indicadores; plano de correção priorizado.",
+    "evidence": "Resultados dos testes; consultas ou scripts versionados; amostras de divergências; painel de qualidade.",
+    "acceptance": "Dimensões, regras e limiares aprovados; resultados reproduzíveis; desvios quantificados; responsáveis e tratamento definidos.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Engenheiro de Dados; Arquiteto de Dados; Analista de BI",
+    "name": "Catálogo, dicionário e documentação de dados",
+    "complexity": "Média",
+    "scope": "Catalogar datasets, campos, conceitos, responsáveis, fontes, periodicidade, classificação e relações entre ativos.",
+    "deliverables": "Catálogo de dados; dicionário; glossário; matriz de responsáveis; documentação de fontes.",
+    "evidence": "Catálogo publicado; histórico de versões; links das fontes; aprovação dos responsáveis.",
+    "acceptance": "Ativos do escopo catalogados; definições sem ambiguidades críticas; owner e periodicidade definidos; revisão concluída.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Engenheiro de Dados; Arquiteto de Dados",
+    "name": "Migração de dados",
+    "complexity": "Especializada",
+    "scope": "Planejar e executar migração entre bancos, ambientes, plataformas ou tecnologias, incluindo mapeamento, transformação, corte e contingência.",
+    "deliverables": "Plano de migração; matriz origem-destino; scripts; relatório de reconciliação; plano de rollback.",
+    "evidence": "Logs; contagens e totais conciliados; scripts versionados; evidência do corte; aprovação de homologação.",
+    "acceptance": "Dados críticos reconciliados; perdas e exceções justificadas; tempo de indisponibilidade respeitado; rollback testado; aceite registrado.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Desenvolvedor de Soluções de Dados; Engenheiro de Dados; Arquiteto de Dados",
+    "name": "Integração entre sistemas",
+    "complexity": "Especializada",
+    "scope": "Integrar sistemas por APIs, webhooks, mensageria, filas, arquivos ou conectores, mantendo contrato, segurança e rastreabilidade.",
+    "deliverables": "Integração implantada; contrato de interface; mapeamento; testes; documentação operacional.",
+    "evidence": "Endpoints ou fluxos; logs; testes ponta a ponta; credenciais protegidas; release versionada.",
+    "acceptance": "Cenários positivos, negativos e reprocessamento aprovados; dados reconciliados; erros observáveis; controle de acesso validado.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Desenvolvedor de Soluções de Dados; Engenheiro de Dados",
+    "name": "Automação de processos de dados",
+    "complexity": "Alta",
+    "scope": "Automatizar rotinas manuais de coleta, tratamento, validação, geração ou distribuição de dados, com controles e tratamento de falhas.",
+    "deliverables": "Fluxo automatizado; scripts; regras; logs; runbook; indicadores de execução.",
+    "evidence": "Código versionado; execução agendada; logs; comparação manual versus automático; evidência de alertas.",
+    "acceptance": "Resultado equivalente ao processo homologado; redução de esforço mensurada; exceções tratadas; reexecução segura e monitoramento ativos.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Engenheiro de Dados; Arquiteto de Dados",
+    "name": "Administração e configuração de plataformas de dados",
+    "complexity": "Alta",
+    "scope": "Configurar workspaces, gateways, ambientes, conexões, capacidades, permissões e parâmetros das plataformas sob responsabilidade contratual.",
+    "deliverables": "Ambiente configurado; matriz de acesso; inventário; documentação; rotina de backup quando aplicável.",
+    "evidence": "Configurações exportadas; evidência de testes; acessos aprovados; registro de mudanças.",
+    "acceptance": "Privilégio mínimo aplicado; conectividade e capacidade validadas; segregação de ambientes; documentação atualizada.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Analista de BI; Cientista de Dados; Estatístico",
+    "name": "Análise exploratória e estudos analíticos",
+    "complexity": "Média",
+    "scope": "Investigar questão pontual de negócio por meio de dados, sem exigir a criação de produto analítico permanente.",
+    "deliverables": "Relatório analítico; base tratada; visualizações; achados; recomendações e limitações.",
+    "evidence": "Notebook ou consultas; fonte e período; relatório publicado; registro de validação.",
+    "acceptance": "Pergunta respondida com evidências; método reproduzível; limitações explícitas; recomendações vinculadas aos resultados.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Analista de BI",
+    "name": "Manutenção e evolução de soluções de BI",
+    "complexity": "Média",
+    "scope": "Realizar alterações controladas em dashboards, datasets, medidas, filtros, páginas, fontes ou regras já existentes.",
+    "deliverables": "Versão atualizada; registro da mudança; testes; documentação revisada.",
+    "evidence": "Arquivo-fonte; release; comparação antes/depois; homologação; histórico de versão.",
+    "acceptance": "Mudança solicitada implementada; ausência de regressão crítica; indicadores reconciliados; atualização e acessos validados.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Analista de BI; Estatístico; Engenheiro de Dados",
+    "name": "Auditoria e reconciliação de indicadores",
+    "complexity": "Alta",
+    "scope": "Investigar divergências entre sistemas, bases, relatórios ou períodos, rastreando fórmula, granularidade, corte e fonte.",
+    "deliverables": "Memória de cálculo; mapa de divergências; consultas; conclusão técnica; plano de correção.",
+    "evidence": "Consultas versionadas; amostras conciliadas; rastreio até a origem; aprovação das regras.",
+    "acceptance": "Diferenças quantificadas e explicadas; fórmula e fonte validadas; saldo residual documentado; conclusão aceita pelo responsável.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Cientista de Dados; Desenvolvedor de Soluções de Dados",
+    "name": "PoC e experimentação de IA",
+    "complexity": "Alta",
+    "scope": "Testar hipótese técnica ou de valor antes do desenvolvimento definitivo, com tempo, dados e critérios previamente delimitados.",
+    "deliverables": "PoC; protocolo; resultados; custos; limitações; recomendação Go, Ajustar ou No-Go.",
+    "evidence": "Código ou protótipo; conjunto de testes; logs; métricas; decisão registrada.",
+    "acceptance": "Hipótese e critérios definidos antes do teste; resultados reproduzíveis; riscos e custos apresentados; decisão formalizada.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Cientista de Dados; Desenvolvedor de Soluções de Dados; Arquiteto de Dados",
+    "name": "Avaliação e red team de soluções de IA",
+    "complexity": "Especializada",
+    "scope": "Avaliar alucinação, prompt injection, vazamento, conteúdo inadequado, robustez, privacidade e comportamento fora do escopo.",
+    "deliverables": "Plano de avaliação; conjunto adversarial; relatório de achados; severidade; recomendações.",
+    "evidence": "Casos e respostas registrados; versão do modelo e prompts; evidências; backlog de correções.",
+    "acceptance": "Cobertura dos riscos acordados; falhas classificadas; itens críticos corrigidos ou aceitos; limitações de uso documentadas.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Cientista de Dados; Engenheiro de Dados",
+    "name": "Preparação e curadoria de bases para IA",
+    "complexity": "Alta",
+    "scope": "Selecionar, higienizar, deduplicar, segmentar, classificar e organizar documentos ou dados para treinamento, busca semântica ou RAG.",
+    "deliverables": "Corpus curado; metadados; regras de segmentação; relatório de qualidade; documentação de uso.",
+    "evidence": "Dataset versionado; scripts; amostras; métricas de duplicidade/cobertura; registro de origem e licença.",
+    "acceptance": "Origem e autorização verificadas; qualidade e cobertura medidas; dados sensíveis tratados; corpus reproduzível e validado.",
+    "category": "Serviço especializado"
+  },
+  {
+    "profile": "Todos os perfis",
+    "name": "Análise e resolução de incidentes",
+    "complexity": "Alta",
+    "scope": "Diagnosticar indisponibilidade, erro, degradação ou inconsistência em produto existente, restaurando o serviço e tratando a causa.",
+    "deliverables": "Registro do incidente; diagnóstico; correção; análise de causa; ação preventiva quando aplicável.",
+    "evidence": "Chamado; logs; commit ou alteração; teste de regressão; evidência de normalização.",
+    "acceptance": "Serviço restabelecido; impacto e causa registrados; correção validada; risco residual e prevenção definidos.",
+    "category": "Atividade transversal contabilizável"
+  },
+  {
+    "profile": "Todos os perfis",
+    "name": "Homologação e apoio à implantação",
+    "complexity": "Média",
+    "scope": "Apoiar testes de aceitação, esclarecimentos, correções de implantação e entrada controlada em produção.",
+    "deliverables": "Plano ou roteiro de homologação; registro dos resultados; pendências; aceite; checklist de implantação.",
+    "evidence": "Casos executados; evidências; ata ou aceite; release; registro das pendências.",
+    "acceptance": "Critérios de aceite executados; pendências críticas resolvidas; responsáveis definidos; autorização de implantação registrada.",
+    "category": "Atividade transversal contabilizável"
+  },
+  {
+    "profile": "Todos os perfis",
+    "name": "Revisão técnica e code review",
+    "complexity": "Média",
+    "scope": "Revisar código, consultas, modelos, arquitetura, pipelines, dashboards, análises ou documentação produzidos por outro profissional.",
+    "deliverables": "Parecer ou comentários de revisão; lista de achados; recomendações; aprovação ou solicitação de ajuste.",
+    "evidence": "Pull request ou documento comentado; checklist; registro das correções; aprovação do revisor.",
+    "acceptance": "Escopo revisado; achados classificados; itens críticos tratados; autor e revisor identificados; decisão registrada.",
+    "category": "Atividade transversal contabilizável"
+  },
+  {
+    "profile": "Todos os perfis",
+    "name": "Estimativa e análise técnica da demanda",
+    "complexity": "Média",
+    "scope": "Avaliar viabilidade, solução, dependências, riscos, premissas e esforço antes da autorização da execução.",
+    "deliverables": "Análise técnica; estimativa; premissas; dependências; riscos; recomendação de encaminhamento.",
+    "evidence": "Documento ou registro no backlog; memória da estimativa; validação técnica; decisão do responsável.",
+    "acceptance": "Escopo mínimo compreendido; estimativa baseada em premissas explícitas; riscos e dependências registrados; decisão de priorização possível.",
+    "category": "Atividade transversal contabilizável"
+  }
+]

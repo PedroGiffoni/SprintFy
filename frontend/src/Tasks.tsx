@@ -4,7 +4,7 @@ import { confirmAction } from "./confirmAction";
 import { Link } from "react-router-dom";
 import { HistoryTimeline } from "./HistoryTimeline";
 import { activityLabel, hourInput } from "./types";
-import { AlertCircle, ArrowDown, ArrowLeft, ArrowRight, BarChart3, BellRing, CalendarDays, Check, CheckCircle2, ChevronRight, Circle, Columns3, Eye, EyeOff, GripVertical, ListChecks, MessageSquare, Plus, Send, Share2, Table2, Trash2, UserPlus, UserRound, X } from "lucide-react";
+import { AlertCircle, ArrowDown, ArrowLeft, ArrowRight, BarChart3, BellRing, CalendarDays, Check, CheckCircle2, ChevronRight, Circle, Columns3, Eye, EyeOff, GripVertical, ListChecks, MessageSquare, Pencil, Plus, Send, Share2, Table2, Trash2, UserPlus, UserRound, X } from "lucide-react";
 import { useState, useEffect, useId, useRef } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
@@ -1206,7 +1206,6 @@ function Column({
   status,
   title,
   category,
-  wipLimit,
   children,
   count,
   summary,
@@ -1215,7 +1214,6 @@ function Column({
   isLast,
   onRename,
   onCategory,
-  onWipLimit,
   onDelete,
   onMove,
   onDragStart,
@@ -1228,7 +1226,6 @@ function Column({
   status: string;
   title: string;
   category: "todo" | "in_progress" | "done";
-  wipLimit?: number | null;
   children: React.ReactNode;
   count: number;
   summary: string;
@@ -1237,7 +1234,6 @@ function Column({
   isLast: boolean;
   onRename: (title: string) => void;
   onCategory: (category: "todo" | "in_progress") => void;
-  onWipLimit: (limit: number | null) => void;
   onDelete: () => void;
   onMove: (delta: number) => void;
   onDragStart: () => void;
@@ -1249,18 +1245,7 @@ function Column({
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: status });
   const [draft, setDraft] = useState(title);
-  const [wipDraft, setWipDraft] = useState(wipLimit?.toString() ?? "");
   useEffect(() => setDraft(title), [title]);
-  useEffect(() => setWipDraft(wipLimit?.toString() ?? ""), [wipLimit]);
-  const skipWipCommit = useRef(false);
-  const commitWip = () => {
-    if (skipWipCommit.current) { skipWipCommit.current = false; return; }
-    const normalized = wipDraft.trim();
-    if (!normalized) { if (wipLimit != null) onWipLimit(null); return; }
-    const value = Number(normalized);
-    if (Number.isInteger(value) && value >= 1 && value <= 10000 && value !== wipLimit) onWipLimit(value);
-    else setWipDraft(wipLimit?.toString() ?? "");
-  };
   return (
     <section
       ref={setNodeRef}
@@ -1269,10 +1254,8 @@ function Column({
       <header className="kanban-column-header" draggable={canManage} onDragStart={(event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", status); onDragStart(); }} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); onDrop(); }}>
         <div className="kanban-column-heading">
           <i className={status} />
-          {editing ? <input aria-label="Título da coluna" autoFocus value={draft} onChange={(event) => setDraft(event.target.value)} onBlur={(event) => onRename(event.currentTarget.value)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); if (event.key === "Escape") { event.currentTarget.value = title; setDraft(title); event.currentTarget.blur(); } }} /> : <h3><button className="kanban-column-title" onClick={() => canManage && onEdit()}>{title}</button></h3>}
-          <span className={wipLimit && count > wipLimit ? "kanban-wip-count exceeded" : "kanban-wip-count"} aria-label={wipLimit ? `${count} cards visíveis; limite WIP ${wipLimit}` : `${count} cards visíveis`}>
-            {count}{wipLimit ? ` / ${wipLimit}` : ""}
-          </span>
+          {editing ? <input aria-label="Título da coluna" autoFocus value={draft} onChange={(event) => setDraft(event.target.value)} onBlur={(event) => onRename(event.currentTarget.value)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); if (event.key === "Escape") { event.currentTarget.value = title; setDraft(title); event.currentTarget.blur(); } }} /> : <h3><button className="kanban-column-title" title={title} onClick={() => canManage && onEdit()}>{title}</button></h3>}
+          <span className="kanban-card-count" aria-label={`${count} cards visíveis`}>{count}</span>
         </div>
         {(canManage || summary) && <div className="kanban-column-controls">
           {canManage && <>
@@ -1280,14 +1263,10 @@ function Column({
               <option value="todo">A fazer</option><option value="in_progress">Em andamento</option>{status === "done" && <option value="done">Concluído</option>}
             </select>
             <div className="kanban-column-tools">
-              <label className="kanban-wip-editor" title="Limite de trabalho em andamento (WIP)">
-                WIP
-                <input aria-label={`Limite WIP de ${title}`} type="number" min="1" max="10000" placeholder="—" value={wipDraft} onChange={(event) => setWipDraft(event.target.value)} onBlur={commitWip} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); if (event.key === "Escape") { skipWipCommit.current = true; setWipDraft(wipLimit?.toString() ?? ""); event.currentTarget.blur(); } }} />
-              </label>
               <button aria-label={`Mover ${title} para a esquerda`} disabled={isFirst} onClick={() => onMove(-1)}><ArrowLeft size={14} aria-hidden="true" /></button>
               <button aria-label={`Mover ${title} para a direita`} disabled={isLast} onClick={() => onMove(1)}><ArrowRight size={14} aria-hidden="true" /></button>
-              <button aria-label={`Editar ${title}`} onClick={onEdit}>✎</button>
-              {status.startsWith("custom_") && <button aria-label={`Excluir ${title}`} onClick={onDelete}><Trash2 size={13} aria-hidden="true" /></button>}
+              <button aria-label={`Editar ${title}`} onClick={onEdit}><Pencil size={14} aria-hidden="true" /></button>
+              {status.startsWith("custom_") ? <button aria-label={`Excluir ${title}`} onClick={onDelete}><Trash2 size={14} aria-hidden="true" /></button> : <span className="kanban-column-tool-placeholder" aria-hidden="true" />}
             </div>
           </>}
           {summary && <small className="kanban-column-sum">{summary}</small>}
@@ -1363,14 +1342,12 @@ function KanbanScrollArea({ children }: { children: React.ReactNode }) {
 
 export function Board({
   query,
-  suppliers = [],
+  suppliers: initialSuppliers = [],
   sprints = [],
   account,
   run,
   boardName,
-  boardOrderCode,
-  boardMemberUserIds = [],
-  boardOrderProfessionalIds = [],
+  boardId,
   onShareBoard,
   onDeleteBoard,
   open,
@@ -1381,13 +1358,19 @@ export function Board({
   account: Account;
   run: Run;
   boardName?: string;
-  boardOrderCode?: string | null;
-  boardMemberUserIds?: number[];
-  boardOrderProfessionalIds?: number[];
+  boardId?: number;
   onShareBoard?: () => void;
   onDeleteBoard?: () => void;
   open: (task: Task) => void;
 }) {
+  const activeBoardId = boardId ?? account.active_board_id;
+  const boardSupplierQuery = useQuery({
+    queryKey: ["board-suppliers", activeBoardId],
+    queryFn: () => api<Supplier[]>(`/boards/${activeBoardId}/suppliers`),
+    enabled: Number.isInteger(activeBoardId) && activeBoardId > 0,
+  });
+  const boardSuppliers = (boardSupplierQuery.data ?? []).filter((supplier) => supplier.active).sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+  const suppliers = [...new Map([...initialSuppliers, ...boardSuppliers].map((supplier) => [supplier.id, supplier])).values()];
   const [creating, setCreating] = useState(false);
   const [creatingColumn, setCreatingColumn] = useState<string | null>(null);
   const [createChatMessages, setCreateChatMessages] = useState<string[]>([]);
@@ -1405,7 +1388,7 @@ export function Board({
   const [layout, setLayout] = useState<ViewLayout>("board");
   const showBoardCards = account.role === "supplier" && layout === "board";
   const rows = useQuery({
-    queryKey: ["board", account.active_board_id, query, appliedAdvancedQuery, showBoardCards],
+    queryKey: ["board", activeBoardId, query, appliedAdvancedQuery, showBoardCards],
     queryFn: async () => {
       const all: Task[] = [];
       let offset = 0;
@@ -1423,8 +1406,8 @@ export function Board({
       }
     },
   });
-  const columnQuery = useQuery({ queryKey: ["board-columns"], queryFn: () => api<ProjectColumn[]>("/board/columns") });
-  const viewQuery = useQuery({ queryKey: ["board-views"], queryFn: () => api<SavedProjectView[]>("/board/views") });
+  const columnQuery = useQuery({ queryKey: ["board-columns", activeBoardId], queryFn: () => api<ProjectColumn[]>("/board/columns") });
+  const viewQuery = useQuery({ queryKey: ["board-views", activeBoardId], queryFn: () => api<SavedProjectView[]>("/board/views") });
   const shareGroups = useQuery({ queryKey: ["share-groups"], queryFn: () => api<{ id: number; name: string }[]>("/directory/groups"), enabled: account.permissions.includes("manage_planning") });
   const defaults: ProjectColumn[] = Object.entries(stages).map(([key, title], view_order) => ({ key, title, is_system: true, category: key === "done" ? "done" : key === "backlog" || key === "todo" ? "todo" : "in_progress", view_order }));
   const columns = [...(columnQuery.data?.length ? columnQuery.data : defaults)].sort((a, b) => a.view_order - b.view_order);
@@ -1452,11 +1435,20 @@ export function Board({
   const [quickFilterIds, setQuickFilterIds] = useState<string[]>([]);
   const [quickFilterDefinitions, setQuickFilterDefinitions] = useState<BoardQuickFilter[]>(boardQuickFilters);
   const [quickSupplierId, setQuickSupplierId] = useState("");
+  useEffect(() => { setQuickSupplierId(""); }, [activeBoardId]);
+  useEffect(() => {
+    if (!boardSupplierQuery.isSuccess) return;
+    setQuickSupplierId((selected) => boardSupplierQuery.data.some((supplier) => supplier.active && String(supplier.id) === selected) ? selected : "");
+  }, [boardSupplierQuery.data, boardSupplierQuery.isSuccess]);
   const [groupBy, setGroupBy] = useState("");
   const [sortBy, setSortBy] = useState("");
   const [zoom, setZoom] = useState<"month" | "quarter" | "year">("quarter");
   const [sliceBy, setSliceBy] = useState("");
   const [sliceValue, setSliceValue] = useState("");
+  useEffect(() => {
+    if (sliceBy !== "supplier" || !boardSupplierQuery.isSuccess) return;
+    setSliceValue((selected) => boardSupplierQuery.data.some((supplier) => supplier.active && String(supplier.id) === selected) ? selected : "");
+  }, [sliceBy, boardSupplierQuery.data, boardSupplierQuery.isSuccess]);
   const [sumBy, setSumBy] = useState("");
   const [descending, setDescending] = useState(false);
   const [visibleFields, setVisibleFields] = useState<string[]>([]);
@@ -1601,19 +1593,17 @@ export function Board({
     if (title.trim() && title.trim() !== column.title) void run(() => api(`/board/columns/${column.key}`, "PUT", { title: title.trim() }));
   };
   const changeColumnCategory = (column: ProjectColumn, category: "todo" | "in_progress") => run(() => api(`/board/columns/${column.key}`, "PUT", { category }));
-  const changeColumnWipLimit = (column: ProjectColumn, wip_limit: number | null) => run(() => api(`/board/columns/${column.key}`, "PUT", { wip_limit }));
   const removeColumn = (column: ProjectColumn) => run(async () => {
     if (await confirmAction(`Excluir a coluna “${column.title}”? Ela precisa estar vazia.`)) await api(`/board/columns/${column.key}`, "DELETE");
   });
   const allTasks = rows.data ?? [];
   const meSupplierId = suppliers.find((supplier) => supplier.user_id === account.id)?.id;
-  const quickFilterSuppliers = [...suppliers]
-    .filter((row) => row.active || allTasks.some((task) => task.supplier_id === row.id))
-    .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+  const quickFilterSuppliers = boardSuppliers;
+  const scopedQuickSupplierId = boardSuppliers.some((supplier) => String(supplier.id) === quickSupplierId) ? quickSupplierId : "";
   const quickFilterQuery = quickFilterDefinitions.filter((filter) => quickFilterIds.includes(filter.id)).map((filter) => filter.query).join(" ");
   let filteredTasks = filterBoardTasks(allTasks, [filterQuery, quickFilterQuery].filter(Boolean).join(" "), columns, suppliers, sprints, meSupplierId);
-  if (quickSupplierId) {
-    filteredTasks = filteredTasks.filter((task) => String(task.supplier_id ?? "") === quickSupplierId);
+  if (scopedQuickSupplierId) {
+    filteredTasks = filteredTasks.filter((task) => String(task.supplier_id ?? "") === scopedQuickSupplierId);
   }
   if (sliceBy && sliceValue) filteredTasks = filteredTasks.filter((task) => {
     if (sliceBy === "sprint") return getTaskSprintIds(task).some((id) => String(id) === sliceValue);
@@ -1626,7 +1616,7 @@ export function Board({
     if (filteredTasks.length > 5000) throw new Error("Exporte até 5.000 cards por vez; refine os filtros do calendário.");
     await downloadPost("/calendar.ics", { task_ids: filteredTasks.map((task) => task.id) });
   });
-  const sliceOptions = sliceBy === "status" ? columns.map((column) => ({ value: column.key, label: column.title })) : sliceBy === "supplier" ? suppliers.map((supplier) => ({ value: String(supplier.id), label: supplier.name })) : sliceBy === "sprint" ? Array.from(new Set(allTasks.flatMap((task) => getTaskSprintIds(task)))).map((id) => ({ value: String(id), label: sprints.find((s) => s.id === id)?.name ?? `Sprint ${id}` })) : sliceBy === "priority" ? PRIORITIES.map((item) => ({ value: String(item.value), label: item.label })) : sliceBy === "approval" ? Array.from(new Set(allTasks.map((task) => task.approval))).map((approval) => ({ value: approval, label: approval })) : sliceBy === "label" ? Array.from(new Set(allTasks.flatMap((task) => task.labels?.map((label) => label.text) ?? []))).map((label) => ({ value: label, label })) : sliceBy === "report_project" ? Array.from(new Set(allTasks.map((task) => task.report_project).filter((value): value is string => Boolean(value)))).map((value) => ({ value, label: value })) : [];
+  const sliceOptions = sliceBy === "status" ? columns.map((column) => ({ value: column.key, label: column.title })) : sliceBy === "supplier" ? boardSuppliers.map((supplier) => ({ value: String(supplier.id), label: supplier.name })) : sliceBy === "sprint" ? Array.from(new Set(allTasks.flatMap((task) => getTaskSprintIds(task)))).map((id) => ({ value: String(id), label: sprints.find((s) => s.id === id)?.name ?? `Sprint ${id}` })) : sliceBy === "priority" ? PRIORITIES.map((item) => ({ value: String(item.value), label: item.label })) : sliceBy === "approval" ? Array.from(new Set(allTasks.map((task) => task.approval))).map((approval) => ({ value: approval, label: approval })) : sliceBy === "label" ? Array.from(new Set(allTasks.flatMap((task) => task.labels?.map((label) => label.text) ?? []))).map((label) => ({ value: label, label })) : sliceBy === "report_project" ? Array.from(new Set(allTasks.map((task) => task.report_project).filter((value): value is string => Boolean(value)))).map((value) => ({ value, label: value })) : [];
   const customFieldMap = new Map<string, { key: string; label: string }>();
   for (const task of allTasks) for (const field of task.fields) customFieldMap.set(field.id, { key: field.id, label: field.label });
   const availableFields: { key: string; label: string }[] = [
@@ -1643,21 +1633,6 @@ export function Board({
   const canCreateCard = true;
   const sprintColorById = new Map(sprints.map((sprint) => [sprint.id, sprint.color]));
   const sprintNameById = new Map(sprints.map((sprint) => [sprint.id, sprint.name]));
-  const activeSuppliers = suppliers.filter((s) => s.active);
-  const memberUserSet = new Set(boardMemberUserIds);
-  const orderProfSet = new Set(boardOrderProfessionalIds);
-  const normalizedOrderCode = boardOrderCode?.trim().toLowerCase() ?? "";
-  const matchedBoardSuppliers = normalizedOrderCode
-    ? activeSuppliers.filter(
-        (sup) =>
-          (sup.order_codes ?? []).some((code) => code && code.trim().toLowerCase() === normalizedOrderCode) ||
-          (sup.user_id != null && memberUserSet.has(sup.user_id)) ||
-          orderProfSet.has(sup.id),
-      )
-    : boardMemberUserIds.length > 0
-      ? activeSuppliers.filter((sup) => sup.user_id != null && memberUserSet.has(sup.user_id))
-      : activeSuppliers;
-  const boardSuppliers = matchedBoardSuppliers.length > 0 ? matchedBoardSuppliers : activeSuppliers;
   return (
     <>
       <div className="plan-board-header">
@@ -1774,12 +1749,14 @@ export function Board({
           onToggleField={(field) => setVisibleFields(() => displayedFields.includes(field) ? displayedFields.filter((key) => key !== field) : [...displayedFields, field])}
           onMoveField={(field, delta) => setVisibleFields(() => { const next = [...displayedFields]; const from = next.indexOf(field); const to = from + delta; if (to >= 0 && to < next.length) [next[from], next[to]] = [next[to], next[from]]; return next; })}
           onSave={saveView} onDuplicate={duplicateView} onDelete={deleteView} onRename={renameView} onMoveView={moveView} />
+      {boardSupplierQuery.isPending && <p role="status" className="muted">Carregando profissionais do quadro…</p>}
+      {boardSupplierQuery.isError && <p role="alert">Não foi possível carregar os profissionais do quadro. <button type="button" onClick={() => void boardSupplierQuery.refetch()}>Tentar novamente</button></p>}
       {layout === "board" && (
         <QuickFilters
           filters={quickFilterDefinitions}
           active={quickFilterIds}
           suppliers={quickFilterSuppliers}
-          selectedSupplierId={quickSupplierId}
+          selectedSupplierId={scopedQuickSupplierId}
           onSupplierChange={setQuickSupplierId}
           onChange={setQuickFilterIds}
           onFiltersChange={setQuickFilterDefinitions}
@@ -1817,7 +1794,6 @@ export function Board({
                 status={column.key}
                 title={column.title}
                 category={column.category ?? (column.key === "done" ? "done" : "in_progress")}
-                wipLimit={column.wip_limit}
                 canManage={canManage}
                 isFirst={columnIndex === 0}
                 isLast={columnIndex === columns.length - 1}
@@ -1825,7 +1801,6 @@ export function Board({
                 onEdit={() => setEditingColumn(column.key)}
                 onRename={(title) => renameColumn(column, title)}
                 onCategory={(category) => changeColumnCategory(column, category)}
-                onWipLimit={(limit) => changeColumnWipLimit(column, limit)}
                 onDelete={() => removeColumn(column)}
                 onMove={(delta) => {
                   const next = [...columns]; const target = columnIndex + delta;

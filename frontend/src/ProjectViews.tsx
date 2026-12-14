@@ -108,7 +108,7 @@ export function QuickFilters({
           {filter.label}
         </button>
       ))}
-      {suppliers && suppliers.length > 0 && onSupplierChange && (
+      {suppliers && onSupplierChange && (
         <select
           className={"project-quick-filter-select" + (selectedSupplierId ? " active" : "")}
           aria-label="Filtrar por profissional"

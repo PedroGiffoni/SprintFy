@@ -7,7 +7,7 @@ As 15 propostas foram aprovadas pelo Pedro. Mudanças locais na branch Developer
 | 01 | Confirmação ao fechar a criação de tarefa pelo botão, Esc ou clique externo. |
 | 02 | A criação guarda o identificador retornado e retoma os comentários pendentes sem criar outra tarefa. Não oferece garantia de entrega única se o servidor aceitar a requisição e a resposta se perder. |
 | 03 | Esc restaura o nome original da coluna antes de encerrar a edição. |
-| 04 | Esc cancela a gravação do limite WIP. |
+| 04 | O cancelamento do limite WIP foi corrigido na revisão inicial. Em atualização posterior aprovada, o controle WIP foi retirado da interface. |
 | 05 | Indicadores ágeis usam as cores dos temas existentes. |
 | 06 | Confirmações compartilham um diálogo com foco inicial em Cancelar. |
 | 07 | Nova tarefa usa dialog nativo modal para manter o foco. |

@@ -35,6 +35,7 @@ import { TaskList, Board, TaskDetail } from "./Tasks";
 import { PlansView } from "./Plans";
 import { Sprints, Suppliers, Professionals, Administration, BoardAdministration } from "./Management";
 const Planning = lazy(() => import("./Planning").then((module) => ({ default: module.Planning })));
+const ServiceCatalog = lazy(() => import("./ServiceCatalog").then((module) => ({ default: module.ServiceCatalog })));
 import { FilterSubscriptions } from "./FilterSubscriptions";
 const Dashboard = lazy(() => import("./Analytics").then(({ Dashboard }) => ({ default: Dashboard })));
 const Reports = lazy(() => import("./Analytics").then(({ Reports }) => ({ default: Reports })));
@@ -751,7 +752,7 @@ export default function App() {
             />
             <Route path="/os" element={account.role === "supplier" ? <Empty>Acesso restrito a usuários internos.</Empty> : <WorkCatalog key="orders" kind="orders" canManage={account.role === "admin"} />} />
             <Route path="/catalogo-de-servicos" element={account.role === "admin"
-              ? <section className="service-catalog"><h1>Catálogo de serviços</h1><iframe title="Catálogo de serviços do Sebrae Ceará" src="/catalogo-de-servicos.html" sandbox="allow-scripts" /></section>
+              ? <ServiceCatalog />
               : <Empty>Acesso restrito a administradores.</Empty>} />
             <Route path="/projetos" element={account.role === "supplier" ? <Empty>Acesso restrito a usuários internos.</Empty> : <WorkCatalog key="projects" kind="projects" canManage={account.role === "admin"} />} />
             <Route path="/fornecedores" element={<Navigate to="/profissionais/tarifas" replace />} />
@@ -862,15 +863,14 @@ function PlanBoardRoute({
   const canManageAnyBoard = account.role === "admin" || account.role === "manager";
   return (
     <Board
+      key={parsedId}
+      boardId={parsedId}
       query={query}
       suppliers={suppliers}
       sprints={sprints}
       account={account}
       run={run}
       boardName={currentBoard?.name ?? "Quadro Kanban"}
-      boardOrderCode={currentBoard?.order_code ?? null}
-      boardMemberUserIds={(currentBoard?.members ?? []).map((member) => member.id)}
-      boardOrderProfessionalIds={(currentBoard?.order_professionals ?? []).map((prof) => prof.id)}
       onShareBoard={canManageAnyBoard ? onShareBoard : undefined}
       onDeleteBoard={onDeleteBoard}
       open={open}

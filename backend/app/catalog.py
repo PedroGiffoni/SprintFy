@@ -6,17 +6,26 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from .db import get_db
-from .models import Board, BoardMember, CatalogOrder, CatalogProject, KanbanColumn, Supplier, Task, User
-from .schemas import CatalogOrderInput, CatalogProjectInput
+from .models import Board, BoardMember, CatalogOrder, CatalogProject, CatalogService, KanbanColumn, Supplier, Task, User
+from .schemas import CatalogOrderInput, CatalogProjectInput, CatalogServiceInput
 from .services import fail
 
 
 SERVICE_NAMES = tuple(json.loads(Path(__file__).with_name("service_catalog.json").read_text(encoding="utf-8")))
+SERVICE_DETAILS = tuple(json.loads(Path(__file__).with_name("service_catalog_details.json").read_text(encoding="utf-8")))
+SERVICE_FIELDS = ("name", "profile", "category", "complexity", "scope", "deliverables", "evidence", "acceptance")
 
 
-def validate_service(name, previous=None):
-    if name != previous and name not in SERVICE_NAMES:
-        fail("Selecione um serviço do catálogo.")
+def validate_service(name, previous=None, db=None):
+    if name == previous or name in SERVICE_NAMES:
+        return
+    if db is not None and db.scalar(select(CatalogService.id).where(CatalogService.name == name)) is not None:
+        return
+    fail("Selecione um serviço do catálogo.")
+
+
+def service_payload(row):
+    return {"id": row.id, **{field: getattr(row, field) for field in SERVICE_FIELDS}}
 
 
 def order_payload(row):
@@ -174,10 +183,34 @@ def catalog_router(current_user, require_admin):
     @router.get("")
     def list_catalog(user=Depends(current_user), db=Depends(get_db)):
         return {
-            "services": SERVICE_NAMES,
+            "services": [*SERVICE_NAMES, *db.scalars(select(CatalogService.name).order_by(CatalogService.name))],
             "orders": [order_payload(row) for row in db.scalars(select(CatalogOrder).order_by(CatalogOrder.code))],
             "projects": [project_payload(row) for row in db.scalars(select(CatalogProject).order_by(CatalogProject.name))],
         }
+
+    @router.get("/services")
+    def list_services(user=Depends(current_user), db=Depends(get_db)):
+        require_admin(user)
+        return [
+            *[{"id": -index, **row} for index, row in enumerate(SERVICE_DETAILS, start=1)],
+            *[service_payload(row) for row in db.scalars(select(CatalogService).order_by(CatalogService.name))],
+        ]
+
+    @router.post("/services", status_code=201)
+    def create_service(data: CatalogServiceInput, user=Depends(current_user), db=Depends(get_db)):
+        require_admin(user)
+        if any(name.casefold() == data.name.casefold() for name in SERVICE_NAMES):
+            fail("Já existe um serviço cadastrado com esse nome.", 409)
+        if any(name.casefold() == data.name.casefold() for name in db.scalars(select(CatalogService.name))):
+            fail("Já existe um serviço cadastrado com esse nome.", 409)
+        row = CatalogService(**data.model_dump())
+        db.add(row)
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            fail("Já existe um serviço cadastrado com esse nome.", 409)
+        return service_payload(row)
 
     @router.post("/orders", status_code=201)
     def create_order(data: CatalogOrderInput, user=Depends(current_user), db=Depends(get_db)):

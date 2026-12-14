@@ -53,7 +53,7 @@ A experiência visual segue a referência Sebrae Ceará fornecida para o projeto
 
 | Planejar | Executar | Entender |
 | :--- | :--- | :--- |
-| **Quadros independentes** — admin cria quadros e libera acesso por pessoa | **Kanban configurável** — drag and drop, colunas adicionais, etiquetas e WIP indicativo | **Relatórios de cards** — lead time, tempo por etapa, ciclos e histórico |
+| **Quadros independentes** — admin cria quadros e libera acesso por pessoa | **Kanban configurável** — drag and drop, colunas adicionais, etiquetas e cabeçalhos padronizados | **Relatórios de cards** — lead time, tempo por etapa, ciclos e histórico |
 | **Backlog e hierarquia** — busca, prioridade, prazo, épicos, histórias, tarefas e subtarefas | **Cards individuais** — campos, opções, visibilidade e obrigatoriedade por etapa | **Relatórios de sprint e backlog** — evolução, previsões, pendências e idade |
 | **Sprints Scrum** — planejar, iniciar, encerrar e reabrir com autorização | **Horas e aprovação** — envio pelo profissional, rejeição, correção e decisão registrada | **Análises ágeis** — burndown, burnup, fluxo cumulativo, ciclo e control chart |
 | **Profissionais** — cadastro individual, tarifas versionadas e tarifa congelada por alocação | **Colaboração** — comentários, anexos, observadores, notificações e feed de atividade | **Filtros e dashboards** — consultas salvas, widgets e métricas operacionais |
@@ -124,7 +124,9 @@ O primeiro quadro preserva os dados anteriores à separação. A migração `004
 - Views pessoais por quadro: **Quadro, Tabela, Linha do tempo e Calendário**. É possível criar, renomear, ordenar e remover views próprias.
 - Filtros rápidos salvos e consulta avançada segura, com operadores lógicos, comparações, `IN`, valores vazios, ordenação e funções allowlistadas, incluindo `currentUser()`, `openSprints()`, `closedSprints()` e `linkedIssues()`.
 - Agrupamento, ordenação, recorte e totalização em views compatíveis; tabela de resultados permite escolher colunas. Filtros rápidos são uma sintaxe simples local, não a reprodução completa da linguagem JQL do Jira.
-- Limites WIP por coluna são alertas visuais baseados nos cards que passam pelos filtros. Não impedem a movimentação.
+- As colunas usam o mesmo alinhamento de título, contador, categoria e botões, inclusive nas colunas personalizadas como Bloqueio. O controle WIP foi retirado da interface; a contagem mostra apenas a quantidade de cards.
+- O filtro de profissionais do Kanban consulta os profissionais ativos vinculados ao quadro por conta membro ou O.S. Um quadro sem profissionais mantém apenas a opção Todos. Ao trocar de quadro, a seleção é reiniciada. A consulta não usa a lista global como alternativa e preserva as permissões de acesso e de dados financeiros. Os limites WIP antigos permanecem armazenados para compatibilidade, sem uso na interface.
+- A revisão do Kanban foi validada com 47 testes do frontend, 13 testes específicos do backend e 2 testes no Chrome, com troca de quadros e telas de 390 e 1280 px.
 
 ### Sprints e planejamento
 
@@ -431,13 +433,21 @@ Acesse **[localhost:8080](http://localhost:8080)**. O volume `postgres-data` pre
 
 </details>
 
+## 📝 Formulários de cadastro
+
+- **Quadros** — criação e compartilhamento/edição em janela centralizada, com nome e O.S. em linhas completas, descrição ampliada e seleção de pessoas organizada em grade. Erros de gravação aparecem na janela e preservam os dados.
+- **Profissionais** — nome e e-mail em linhas completas, cargo e senioridade juntos, capacidade/valor/status em outra linha. No celular os campos são empilhados. Tarifas, permissões e vínculos existentes são preservados.
+- **Catálogo de serviços** — administradores podem usar **Novo serviço** em janela centralizada. O cadastro permite nome, perfil, categoria, complexidade, escopo, entregáveis, evidência e critério de aceite. Apenas o nome é obrigatório. Os serviços personalizados são globais, ficam salvos no banco e entram na seleção dos cards; nomes duplicados são rejeitados.
+
+Os 70 serviços originais permanecem disponíveis, com busca, filtros e consulta de detalhes. A versão dinâmica usa os detalhes preservados em `backend/app/service_catalog_details.json`; o HTML original continua no repositório como referência. A migração Alembic `0059` cria a tabela dos serviços personalizados. Em bancos existentes, a inicialização do backend deve executar `alembic upgrade head` antes de atender esta versão.
+
 ## 🎨 Cores das sprints
 
-Na configuração de sprints, o campo **Cor da sprint** permite escolher e editar a cor usada nas faixas do calendário do Kanban e nas tags dos cards. Ao salvar, os dados da sessão são recarregados e as cores são atualizadas. O texto usa preto ou branco conforme o contraste com o fundo.
+Na configuração de sprints, o campo **Cor da sprint** permite escolher e editar a cor usada nas faixas do calendário do Kanban e nas tags dos cards. Os botões **Nova sprint** e **Editar sprint** abrem o formulário em uma janela modal centralizada, acima da página, com nome, cor e datas. A janela pode ser fechada por Cancelar, pelo X ou pela tecla Esc. Se houver falha ao salvar, os dados ficam preservados e o erro aparece dentro da janela. Ao salvar, os dados da sessão são recarregados e as cores são atualizadas. O texto usa preto ou branco conforme o contraste com o fundo.
 
 A migração Alembic `0058` adiciona a cor ao banco e define azul `#005EB8` para sprints existentes. Aplique `alembic upgrade head` no backend antes de executar esta versão contra um banco já criado. Outras sessões recebem a alteração ao recarregar os dados, sem sincronização em tempo real.
 
-Validação local desta funcionalidade com 31 testes do frontend e 3 testes específicos do backend aprovados, além da compilação e do ESLint. A execução adicional dos testes de fluxos e quadros apresentou 6 falhas que também foram reproduzidas no commit anterior, em uma cópia isolada.
+Validação local desta funcionalidade com 36 testes do frontend e 3 testes específicos do backend aprovados, além da compilação e do ESLint. A janela de criação e edição também passou em 5 testes no Chrome, com dados simulados, cobrindo 390 e 1280 px, temas claro e escuro, teclado e recuperação de erro ao salvar. A execução adicional dos testes de fluxos e quadros apresentou 6 falhas que também foram reproduzidas no commit anterior, em uma cópia isolada.
 
 ## 🛠️ Revisão de interface e dependências — 14/12/2026
 

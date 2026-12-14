@@ -1149,6 +1149,26 @@ def supplier_payload(db, user, row):
     return result
 
 
+@app.get(PREFIX + "/boards/{identity}/suppliers")
+def board_suppliers(identity: int, user=Depends(current_user), db=Depends(get_db)):
+    board = next((row for row in list_visible_boards(db, user) if row.id == identity), None)
+    if board is None:
+        fail("Quadro não encontrado.", 404, "NOT_FOUND")
+    member_ids = set(db.scalars(select(BoardMember.user_id).where(BoardMember.board_id == identity)))
+    order_code = (board.order_code or "").strip().lower()
+    query = select(Supplier).where(Supplier.active.is_(True))
+    if user.role == "supplier":
+        query = query.where(Supplier.user_id == user.id)
+    rows = db.scalars(query.order_by(Supplier.name, Supplier.id))
+    return [
+        supplier_payload(db, user, row)
+        for row in rows
+        if row.user_id in member_ids or (
+            order_code and any(code and code.strip().lower() == order_code for code in (row.order_codes or []))
+        )
+    ]
+
+
 @app.get(PREFIX + "/suppliers")
 def suppliers(
     q: str = "",
@@ -3595,7 +3615,7 @@ def create_task(data: TaskCreate, user=Depends(current_user), db=Depends(get_db)
         get_task(db, user, data.parent_id, for_update=True)
     validate_parent(db, None, data.parent_id, data.work_type)
     project, order = resolve_card_project(db, data)
-    validate_service(data.report_service)
+    validate_service(data.report_service, db=db)
     initial_status = (data.status or "backlog").strip()
     if initial_status not in {"backlog", "backlog_sprint", "todo", "production", "review", "done"}:
         if not get_column(db, initial_status):
@@ -3815,7 +3835,7 @@ def update_task(identity: int, data: TaskEdit, user=Depends(current_user), db=De
     )
     project, order = resolve_card_project(db, data)
     row.project_id = project.id
-    validate_service(data.report_service, row.report_service)
+    validate_service(data.report_service, row.report_service, db=db)
     row.report_os, row.report_project, row.report_service = order.code, project.name, data.report_service
     if data.labels is not None:
         row.labels = [label.model_dump() for label in data.labels]

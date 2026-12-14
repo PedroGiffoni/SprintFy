@@ -1,8 +1,9 @@
+import "./professional-form.css";
 import { confirmAction } from "./confirmAction";
 import { Link } from "react-router-dom";
 import { X } from "lucide-react";
 import { formatTimestamp } from "./types";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, setActiveBoardId } from "./api";
 import {
@@ -27,8 +28,35 @@ export function Sprints({
 }) {
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<Sprint | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const sprintDialog = useRef<HTMLDialogElement>(null);
+  const sprintTrigger = useRef<HTMLElement | null>(null);
+  const titleId = useId();
+  const descriptionId = useId();
+  useEffect(() => {
+    if (!creating) return;
+    const element = sprintDialog.current!;
+    const previous = sprintTrigger.current;
+    const previousOverflow = document.body.style.overflow;
+    element.showModal();
+    element.querySelector<HTMLInputElement>('input[name="name"]')?.focus({ preventScroll: true });
+    document.body.style.overflow = "hidden";
+    return () => {
+      element.close();
+      document.body.style.overflow = previousOverflow;
+      if (previous instanceof HTMLElement && previous.isConnected)
+        previous.focus();
+    };
+  }, [creating]);
+  const closeForm = () => {
+    if (saving) return;
+    setCreating(false);
+    setEditing(null);
+  };
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (saving) return;
     const raw = Object.fromEntries(new FormData(event.currentTarget));
     const data = {
       name: String(raw.name ?? "").trim(),
@@ -37,30 +65,48 @@ export function Sprints({
       objective: "",
       color: String(raw.color ?? "#005EB8"),
     };
-    run(async () => {
-      await api(
-        "/sprints" +
-          (editing ? `/${editing.id}?expected_version=${editing.version}` : ""),
-        editing ? "PUT" : "POST",
-        data,
-      );
-      setCreating(false);
-      setEditing(null);
-    });
+    setSaving(true);
+    setSaveError("");
+    void run(async () => {
+      try {
+        await api(
+          "/sprints" +
+            (editing
+              ? `/${editing.id}?expected_version=${editing.version}`
+              : ""),
+          editing ? "PUT" : "POST",
+          data,
+        );
+        setCreating(false);
+        setEditing(null);
+      } catch (error) {
+        setSaveError(
+          error instanceof Error
+            ? error.message
+            : "Não foi possível salvar a sprint. Tente novamente.",
+        );
+        throw error;
+      }
+    }).finally(() => setSaving(false));
   };
   return (
     <section className="panel">
       <div className="section-title">
         <div>
           <h2>Configuração de Sprints</h2>
-          <p className="muted">Cadastre sprints com nome, data de início e data de término. Elas servem como indicativo nos cards, filtros e relatórios.</p>
+          <p className="muted">
+            Cadastre sprints com nome, data de início e data de término. Elas
+            servem como indicativo nos cards, filtros e relatórios.
+          </p>
         </div>
         {canCreateAndDelete && (
           <button
             className="primary"
-            onClick={() => {
+            onClick={(event) => {
+              sprintTrigger.current = event.currentTarget;
               setEditing(null);
-              setCreating(!creating);
+              setSaveError("");
+              setCreating(true);
             }}
           >
             + Nova sprint
@@ -68,47 +114,123 @@ export function Sprints({
         )}
       </div>
       {creating && (
-        <form
-          key={editing?.id ?? "new"}
-          className="inline-form"
-          onSubmit={submit}
+        <dialog
+          ref={sprintDialog}
+          className="profile-dialog sprint-dialog"
+          aria-labelledby={titleId}
+          aria-describedby={descriptionId}
+          onCancel={(event) => {
+            event.preventDefault();
+            closeForm();
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== "Tab") return;
+            const controls = Array.from(
+              event.currentTarget.querySelectorAll<HTMLElement>(
+                "button:not(:disabled), input:not(:disabled)",
+              ),
+            );
+            const first = controls[0];
+            const last = controls[controls.length - 1];
+            if (event.shiftKey && document.activeElement === first) {
+              event.preventDefault();
+              last?.focus();
+            } else if (!event.shiftKey && document.activeElement === last) {
+              event.preventDefault();
+              first?.focus();
+            }
+          }}
         >
-          <Label title="Nome da sprint">
-            <input name="name" defaultValue={editing?.name} placeholder="Ex.: Sprint 12" required />
-          </Label>
-          <Label title="Cor da sprint"><input type="color" name="color" defaultValue={editing?.color ?? "#005EB8"} /></Label>
-          <div className="form-grid">
-            <Label title="Data de início">
-              <input
-                type="date"
-                name="starts"
-                defaultValue={editing?.starts}
-                required
-              />
-            </Label>
-            <Label title="Data de término">
-              <input
-                type="date"
-                name="ends"
-                defaultValue={editing?.ends}
-                required
-              />
-            </Label>
-          </div>
-          <div className="actions">
-            <button className="primary">
-              {editing ? "Salvar sprint" : "Criar sprint"}
-            </button>
-            <button type="button" onClick={() => { setCreating(false); setEditing(null); }}>
-              Cancelar
-            </button>
-          </div>
-        </form>
+          <form key={editing?.id ?? "new"} aria-busy={saving} onSubmit={submit}>
+            <div className="profile-dialog-heading">
+              <h2 id={titleId}>{editing ? "Editar sprint" : "Nova sprint"}</h2>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Fechar formulário da sprint"
+                disabled={saving}
+                onClick={closeForm}
+              >
+                <X size={20} aria-hidden="true" />
+              </button>
+            </div>
+            <p id={descriptionId} className="muted sprint-dialog-description">
+              Defina o nome, o período e a cor usada no calendário e nas tags
+              dos cards.
+            </p>
+            <fieldset className="sprint-dialog-fields" disabled={saving}>
+              <Label title="Nome da sprint">
+                <input
+                  name="name"
+                  defaultValue={editing?.name}
+                  placeholder="Ex.: Sprint 12"
+                  autoFocus
+                  required
+                />
+              </Label>
+              <Label title="Cor da sprint">
+                <input
+                  type="color"
+                  name="color"
+                  defaultValue={editing?.color ?? "#005EB8"}
+                />
+              </Label>
+              <div className="form-grid">
+                <Label title="Data de início">
+                  <input
+                    type="date"
+                    name="starts"
+                    defaultValue={editing?.starts}
+                    required
+                  />
+                </Label>
+                <Label title="Data de término">
+                  <input
+                    type="date"
+                    name="ends"
+                    defaultValue={editing?.ends}
+                    required
+                  />
+                </Label>
+              </div>
+            </fieldset>
+            {saveError && (
+              <p className="sprint-dialog-error" role="alert">
+                {saveError}
+              </p>
+            )}
+            <div className="profile-dialog-actions">
+              <button className="primary" disabled={saving}>
+                {saving
+                  ? "Salvando…"
+                  : editing
+                    ? "Salvar sprint"
+                    : "Criar sprint"}
+              </button>
+              <button type="button" disabled={saving} onClick={closeForm}>
+                Cancelar
+              </button>
+            </div>
+          </form>
+        </dialog>
       )}
       {rows.map((row) => (
         <article className="sprint-row" key={row.id}>
           <div>
-            <h3><span aria-hidden="true" style={{ display: "inline-block", width: 12, height: 12, marginRight: 6, borderRadius: "50%", backgroundColor: row.color ?? "#005EB8" }} />{row.name}</h3>
+            <h3>
+              <span
+                aria-hidden="true"
+                style={{
+                  display: "inline-block",
+                  width: 12,
+                  height: 12,
+                  marginRight: 6,
+                  borderRadius: "50%",
+                  backgroundColor: row.color ?? "#005EB8",
+                }}
+              />
+              {row.name}
+            </h3>
             <small>
               {row.starts} → {row.ends}
             </small>
@@ -116,8 +238,10 @@ export function Sprints({
           <div className="actions">
             {canManage && (
               <button
-                onClick={() => {
+                onClick={(event) => {
+                  sprintTrigger.current = event.currentTarget;
                   setEditing(row);
+                  setSaveError("");
                   setCreating(true);
                 }}
               >
@@ -129,9 +253,16 @@ export function Sprints({
                 className="danger"
                 aria-label={`Excluir sprint ${row.name}`}
                 onClick={async () => {
-                  if (await confirmAction(`Excluir a sprint “${row.name}”? Os cards permanecem no quadro.`)) {
+                  if (
+                    await confirmAction(
+                      `Excluir a sprint “${row.name}”? Os cards permanecem no quadro.`,
+                    )
+                  ) {
                     void run(async () => {
-                      await api(`/sprints/${row.id}?expected_version=${row.version}`, "DELETE");
+                      await api(
+                        `/sprints/${row.id}?expected_version=${row.version}`,
+                        "DELETE",
+                      );
                       if (editing?.id === row.id) {
                         setEditing(null);
                         setCreating(false);
@@ -781,11 +912,12 @@ export function Professionals({ run }: { run: Run }) {
               <X size={18} aria-hidden="true" /> Fechar
             </button>
           </div>
-          <div style={{ padding: "22px 24px", overflowY: "auto" }}>
-            <form key={current?.id ?? "new"} className="card-editor" onSubmit={submit}>
-              <div className="form-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
+          <div className="professional-form-body">
+            <form key={current?.id ?? "new"} className="card-editor professional-form" onSubmit={submit}>
+              <div className="professional-form-fields">
                 <Label title="Nome"><input name="name" defaultValue={current?.name} maxLength={160} required autoFocus /></Label>
                 <Label title="E-mail"><input name="email" type="email" defaultValue={current?.email ?? ""} maxLength={254} required /></Label>
+                <div className="professional-form-role-row">
                 <Label title="Cargo">
                   <input
                     name="function"
@@ -818,6 +950,8 @@ export function Professionals({ run }: { run: Run }) {
                     {["Júnior", "Pleno", "Sênior", "Especialista"].map((level) => <option key={level} value={level} />)}
                   </datalist>
                 </Label>
+                </div>
+                <div className="professional-form-capacity-row">
                 <Label title="Máximo de horas (h/mês)">
                   <input
                     name="max_hours"
@@ -845,6 +979,7 @@ export function Professionals({ run }: { run: Run }) {
                 <Label title="Status"><select name="active" defaultValue={String(current?.active ?? true)}>
                   <option value="true">Ativo</option><option value="false">Inativo</option>
                 </select></Label>
+                </div>
                 {!current?.user_id && <Label title="Conta de profissional (opcional)"><select name="user_id">
                   <option value="">Sem conta vinculada</option>
                   {availableAccounts.map((user) => <option key={user.id} value={user.id}>{user.username}</option>)}

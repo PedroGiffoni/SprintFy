@@ -130,6 +130,21 @@ class CatalogOrder(Base):
     name: Mapped[str] = mapped_column(String(160))
 
 
+class CatalogService(Base):
+    __tablename__ = "catalog_services"
+    __table_args__ = (Index("uq_catalog_services_name_lower", text("lower(name)"), unique=True),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    profile: Mapped[str] = mapped_column(String(160), default="")
+    category: Mapped[str] = mapped_column(String(160), default="")
+    complexity: Mapped[str] = mapped_column(String(80), default="")
+    scope: Mapped[str] = mapped_column(Text, default="")
+    deliverables: Mapped[str] = mapped_column(Text, default="")
+    evidence: Mapped[str] = mapped_column(Text, default="")
+    acceptance: Mapped[str] = mapped_column(Text, default="")
+
+
 class CatalogProject(Base):
     __tablename__ = "catalog_projects"
     __table_args__ = (UniqueConstraint("order_id", "name"),)

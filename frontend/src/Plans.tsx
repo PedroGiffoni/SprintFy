@@ -1,5 +1,7 @@
 import { confirmAction } from "./confirmAction";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type FormEvent } from "react";
+import { FormDialog } from "./FormDialog";
+import "./board-dialog.css";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -11,7 +13,6 @@ import {
   Share2,
   Trash2,
   Users,
-  X,
 } from "lucide-react";
 import { api, setActiveBoardId } from "./api";
 import { Empty, Label } from "./App";
@@ -64,6 +65,8 @@ export function PlansView({
   const [search, setSearch] = useState("");
   const [pinnedIds, setPinnedIds] = useState<number[]>(() => loadPinned(account.id));
   const [creating, setCreating] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [editingBoard, setEditingBoard] = useState<PlanBoard | null>(null);
   const [form, setForm] = useState({
     name: "",
@@ -93,12 +96,14 @@ export function PlansView({
   };
 
   const openCreate = () => {
+    setSaveError("");
     setEditingBoard(null);
     setForm({ name: "", description: "", order_code: "", user_ids: [] });
     setCreating(true);
   };
 
   const openShare = (board: PlanBoard) => {
+    setSaveError("");
     setEditingBoard(board);
     setForm({
       name: board.name,
@@ -109,25 +114,35 @@ export function PlansView({
     setCreating(true);
   };
 
-  const submitPlan = () =>
-    run(async () => {
-      const payload = {
-        name: form.name.trim(),
-        description: form.description.trim(),
-        order_code: form.order_code || null,
-        user_ids: form.user_ids,
-      };
-      const saved = editingBoard
-        ? await api<PlanBoard>(`/boards/${editingBoard.id}`, "PUT", payload)
-        : await api<PlanBoard>("/boards", "POST", payload);
-      await queryClient.invalidateQueries({ queryKey: ["boards"] });
-      setCreating(false);
-      if (!editingBoard && saved?.id) {
-        setActiveBoardId(saved.id);
-        onSelectBoard(saved.id);
-        navigate(`/planos/${saved.id}`);
+  const submitPlan = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (saving || form.name.trim().length < 2) return;
+    setSaving(true);
+    setSaveError("");
+    void run(async () => {
+      try {
+        const payload = {
+          name: form.name.trim(),
+          description: form.description.trim(),
+          order_code: form.order_code || null,
+          user_ids: form.user_ids,
+        };
+        const saved = editingBoard
+          ? await api<PlanBoard>(`/boards/${editingBoard.id}`, "PUT", payload)
+          : await api<PlanBoard>("/boards", "POST", payload);
+        await queryClient.invalidateQueries({ queryKey: ["boards"] });
+        setCreating(false);
+        if (!editingBoard && saved?.id) {
+          setActiveBoardId(saved.id);
+          onSelectBoard(saved.id);
+          navigate(`/planos/${saved.id}`);
+        }
+      } catch (error) {
+        setSaveError(error instanceof Error ? error.message : "Não foi possível salvar o quadro. Tente novamente.");
+        throw error;
       }
-    });
+    }).finally(() => setSaving(false));
+  };
 
   const removePlan = async (board: PlanBoard) => {
     if (!await confirmAction(`Excluir o quadro “${board.name}”? Ele sairá da lista de quadros ativos. Os dados serão preservados.`)) return;
@@ -215,97 +230,88 @@ export function PlansView({
       </div>
 
       {creating && (
-        <section className="panel plans-modal-panel">
-          <div className="section-title">
-            <h3>{editingBoard ? `Compartilhar e editar · ${editingBoard.name}` : "Criar um quadro"}</h3>
-            <button type="button" className="icon-button" aria-label="Fechar" onClick={() => setCreating(false)}>
-              <X size={18} />
-            </button>
-          </div>
-          <div className="form-grid">
-            <Label title="Nome do quadro">
-              <input
-                autoFocus
-                maxLength={120}
-                value={form.name}
-                onChange={(event) => setForm({ ...form, name: event.target.value })}
-                placeholder="Ex.: Capacita Dados ou OS-2026-01"
-              />
-            </Label>
-            <Label title="O.S. vinculada (opcional)">
-              <select
-                value={form.order_code}
-                onChange={(event) => {
-                  const code = event.target.value;
-                  const order = orders.find((item) => item.code === code);
-                  setForm((current) => ({
-                    ...current,
-                    order_code: code,
-                    name: !current.name.trim() && order ? `${order.code} · ${order.name}`.slice(0, 120) : current.name,
-                  }));
-                }}
-              >
-                <option value="">Sem O.S. vinculada</option>
-                {orders.map((order) => (
-                  <option key={order.id} value={order.code}>
-                    {order.code} · {order.name}
-                  </option>
-                ))}
-              </select>
-            </Label>
-          </div>
-          <Label title="Descrição (opcional)">
-            <input
-              maxLength={1000}
-              value={form.description}
-              onChange={(event) => setForm({ ...form, description: event.target.value })}
-              placeholder="Objetivo ou escopo do quadro"
-            />
-          </Label>
-          {canManage && (
-            <div className="plans-members-picker">
-              <strong>Compartilhar com</strong>
-              <div className="plans-members-grid">
-                {(users.data ?? [])
-                  .filter((user) => user.active)
-                  .map((user) => {
-                    const checked = form.user_ids.includes(user.id);
-                    return (
-                      <label key={user.id} className="plans-member-check">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={(event) =>
-                            setForm((current) => ({
+        <FormDialog
+          title={editingBoard ? `Compartilhar e editar · ${editingBoard.name}` : "Criar um quadro"}
+          description="Defina o quadro, a O.S. vinculada e as pessoas com quem deseja compartilhar."
+          onDismiss={() => setCreating(false)}
+          busy={saving}
+          wide
+        >
+          <form className="board-dialog-form" onSubmit={submitPlan} aria-busy={saving}>
+            <fieldset className="board-dialog-fields" disabled={saving}>
+              <Label title="Nome do quadro">
+                <input
+                  name="name"
+                  autoFocus
+                  minLength={2}
+                  maxLength={120}
+                  required
+                  value={form.name}
+                  onChange={(event) => setForm({ ...form, name: event.target.value })}
+                  placeholder="Ex.: Capacita Dados ou OS-2026-01"
+                />
+              </Label>
+              <Label title="O.S. vinculada (opcional)">
+                <select
+                  value={form.order_code}
+                  onChange={(event) => {
+                    const code = event.target.value;
+                    const order = orders.find((item) => item.code === code);
+                    setForm((current) => ({
+                      ...current,
+                      order_code: code,
+                      name: !current.name.trim() && order ? `${order.code} · ${order.name}`.slice(0, 120) : current.name,
+                    }));
+                  }}
+                >
+                  <option value="">Sem O.S. vinculada</option>
+                  {orders.map((order) => <option key={order.id} value={order.code}>{order.code} · {order.name}</option>)}
+                </select>
+              </Label>
+              <Label title="Descrição (opcional)">
+                <textarea
+                  name="description"
+                  rows={3}
+                  maxLength={1000}
+                  value={form.description}
+                  onChange={(event) => setForm({ ...form, description: event.target.value })}
+                  placeholder="Objetivo ou escopo do quadro"
+                />
+              </Label>
+              {canManage && (
+                <div className="board-dialog-members">
+                  <strong>Compartilhar com</strong>
+                  {users.isPending ? <p role="status">Carregando pessoas…</p> : users.isError ? <p role="alert">Não foi possível carregar as pessoas para compartilhamento.</p> : (
+                    <div className="board-dialog-members-grid">
+                      {(users.data ?? []).filter((user) => user.active).map((user) => (
+                        <label key={user.id} className="plans-member-check">
+                          <input
+                            type="checkbox"
+                            checked={form.user_ids.includes(user.id)}
+                            onChange={(event) => setForm((current) => ({
                               ...current,
-                              user_ids: event.target.checked
-                                ? [...current.user_ids, user.id]
-                                : current.user_ids.filter((id) => id !== user.id),
-                            }))
-                          }
-                        />
-                        <span>{user.username}</span>
-                        <small className="muted">({user.role})</small>
-                      </label>
-                    );
-                  })}
-              </div>
+                              user_ids: event.target.checked ? [...current.user_ids, user.id] : current.user_ids.filter((id) => id !== user.id),
+                            }))}
+                          />
+                          <span>{user.username}</span>
+                          <small className="muted">({user.role})</small>
+                        </label>
+                      ))}
+                      {!users.data?.some((user) => user.active) && <p className="muted">Nenhuma pessoa disponível para compartilhar.</p>}
+                    </div>
+                  )}
+                </div>
+              )}
+            </fieldset>
+            {saveError && <p role="alert" className="board-dialog-error">{saveError}</p>}
+            <div className="profile-dialog-actions">
+              <button type="submit" className="primary" disabled={saving || form.name.trim().length < 2}>
+                {saving ? "Salvando…" : editingBoard ? "Salvar alterações" : "Criar quadro"}
+              </button>
+              <button type="button" disabled={saving} onClick={() => setCreating(false)}>Cancelar</button>
             </div>
-          )}
-          <div className="actions">
-            <button
-              type="button"
-              className="primary"
-              disabled={form.name.trim().length < 2}
-              onClick={submitPlan}
-            >
-              {editingBoard ? "Salvar alterações" : "Criar quadro"}
-            </button>
-            <button type="button" onClick={() => setCreating(false)}>
-              Cancelar
-            </button>
-          </div>
-        </section>
+          </form>
+        </FormDialog>
       )}
 
       {isPending ? (

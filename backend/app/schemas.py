@@ -135,6 +135,17 @@ class CatalogProjectInput(Input):
     order_id: StrictInt = Field(gt=0)
 
 
+class CatalogServiceInput(Input):
+    name: str = Field(min_length=1, max_length=200)
+    profile: str = Field(default="", max_length=160)
+    category: str = Field(default="", max_length=160)
+    complexity: str = Field(default="", max_length=80)
+    scope: str = Field(default="", max_length=10000)
+    deliverables: str = Field(default="", max_length=10000)
+    evidence: str = Field(default="", max_length=10000)
+    acceptance: str = Field(default="", max_length=10000)
+
+
 class TaskInput(Input):
     title: str = Field(min_length=1, max_length=240)
     description: str = Field(min_length=1, max_length=10000)
