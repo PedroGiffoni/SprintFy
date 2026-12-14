@@ -797,6 +797,7 @@ class Decision(Version):
 
 
 class SprintInput(Input):
+    color: str = Field(default="#005EB8", pattern=r"^#[0-9a-fA-F]{6}$")
     name: str = Field(min_length=1, max_length=160)
     objective: str = Field(default="", max_length=5000)
     starts: date

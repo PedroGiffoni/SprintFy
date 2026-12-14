@@ -278,3 +278,16 @@ describe("dependências no cronograma", () => {
     geometry.mockRestore();
   });
 });
+
+
+describe("cor da sprint no calendário", () => {
+  it("atualiza a faixa ao receber a cor editada", () => {
+    const date = new Date();
+    const iso = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-15`;
+    const sprint = { id: 999, name: "Sprint colorida", starts: iso, ends: iso, color: "#9933ff", objective: "", state: "planned", owner_id: 1, version: 1 };
+    const { container, rerender } = render(<CalendarView tasks={[]} sprints={[sprint]} open={vi.fn()} />);
+    expect(container.querySelector(".calendar-sprint-bar")).toHaveStyle({ backgroundColor: "#9933ff" });
+    rerender(<CalendarView tasks={[]} sprints={[{ ...sprint, color: "#22aa44" }]} open={vi.fn()} />);
+    expect(container.querySelector(".calendar-sprint-bar")).toHaveStyle({ backgroundColor: "#22aa44" });
+  });
+});

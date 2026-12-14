@@ -112,6 +112,7 @@ class Sprint(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     board_id: Mapped[int] = mapped_column(ForeignKey("boards.id"), index=True, default=1, server_default="1")
     name: Mapped[str] = mapped_column(String(160))
+    color: Mapped[str] = mapped_column(String(7), default="#005EB8", server_default="#005EB8")
     objective: Mapped[str] = mapped_column(Text)
     starts: Mapped[str] = mapped_column(String)
     ends: Mapped[str] = mapped_column(String)

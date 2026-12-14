@@ -3496,7 +3496,7 @@ def eligible_creation_sprints(user):
 @app.get(PREFIX + "/sprints/creation-options")
 def sprint_creation_options(user=Depends(current_user), db=Depends(get_db)):
     rows = db.scalars(eligible_creation_sprints(user).order_by(Sprint.starts.desc(), Sprint.id.desc()))
-    return [{"id": row.id, "name": row.name, "starts": row.starts, "ends": row.ends, "state": row.state} for row in rows]
+    return [{"id": row.id, "name": row.name, "color": row.color, "starts": row.starts, "ends": row.ends, "state": row.state} for row in rows]
 
 
 def link_task_to_sprint(db, user, task, sprint):
@@ -4206,6 +4206,7 @@ def sprints(user=Depends(current_user), db=Depends(get_db)):
         {
             "id": row.id,
             "name": row.name,
+            "color": row.color,
             "objective": row.objective,
             "starts": row.starts,
             "ends": row.ends,
@@ -4224,6 +4225,7 @@ def create_sprint(data: SprintInput, user=Depends(current_user), db=Depends(get_
         fail("Término deve ser posterior ou igual ao início.")
     row = Sprint(
         name=data.name,
+        color=data.color,
         objective=data.objective,
         starts=data.starts.isoformat(),
         ends=data.ends.isoformat(),
@@ -5354,6 +5356,7 @@ def update_sprint(
         data.starts.isoformat(),
         data.ends.isoformat(),
     )
+    row.color = data.color
     link_labeled_tasks_to_sprint(db, row)
     audit(db, user, "sprint", identity, "edited")
     db.commit()

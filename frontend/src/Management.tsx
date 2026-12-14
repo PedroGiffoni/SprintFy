@@ -35,6 +35,7 @@ export function Sprints({
       starts: String(raw.starts ?? ""),
       ends: String(raw.ends ?? ""),
       objective: "",
+      color: String(raw.color ?? "#005EB8"),
     };
     run(async () => {
       await api(
@@ -75,6 +76,7 @@ export function Sprints({
           <Label title="Nome da sprint">
             <input name="name" defaultValue={editing?.name} placeholder="Ex.: Sprint 12" required />
           </Label>
+          <Label title="Cor da sprint"><input type="color" name="color" defaultValue={editing?.color ?? "#005EB8"} /></Label>
           <div className="form-grid">
             <Label title="Data de início">
               <input
@@ -106,7 +108,7 @@ export function Sprints({
       {rows.map((row) => (
         <article className="sprint-row" key={row.id}>
           <div>
-            <h3>{row.name}</h3>
+            <h3><span aria-hidden="true" style={{ display: "inline-block", width: 12, height: 12, marginRight: 6, borderRadius: "50%", backgroundColor: row.color ?? "#005EB8" }} />{row.name}</h3>
             <small>
               {row.starts} → {row.ends}
             </small>

@@ -1,3 +1,4 @@
+import { sprintColorStyle } from "./sprintColor";
 import { taskSchema } from "./taskSchema";
 import { confirmAction } from "./confirmAction";
 import { Link } from "react-router-dom";
@@ -572,7 +573,7 @@ function TaskFormFields({ suppliers, selfAssigned, task, initialStatus, submit, 
   const sprintRequiredForColumn = !task && (initialStatus === "backlog_sprint" || initialStatus === "todo");
   const creationSprints = useQuery({
     queryKey: ["sprint-creation-options"],
-    queryFn: () => api<{ id: number; name: string; starts: string; ends: string; state: string }[]>("/sprints/creation-options"),
+    queryFn: () => api<{ id: number; name: string; color?: string; starts: string; ends: string; state: string }[]>("/sprints/creation-options"),
   });
   const canEditInternalAssignee = Boolean(task) && !selfAssigned;
   const assignees = useQuery({ queryKey: ["task-assignees"], enabled: canEditInternalAssignee, queryFn: () => api<{ id: number; username: string; role: string }[]>("/directory/assignees") });
@@ -671,9 +672,10 @@ function TaskFormFields({ suppliers, selfAssigned, task, initialStatus, submit, 
                   className={`os-chip${active ? " active" : ""}`}
                   aria-pressed={active}
                   onClick={() => toggleSprintId(sprint.id)}
+                  style={sprintColorStyle(sprint.color)}
                   title={`${sprint.name} (${sprint.starts} a ${sprint.ends})`}
                 >
-                  {sprint.name}
+                  {active && <Check size={14} aria-hidden="true" />} {sprint.name}
                 </button>
               );
             })
@@ -1118,6 +1120,7 @@ function DraggableTask({
   suppliers,
   boardSuppliers,
   sprintNames = [],
+  sprintColors = [],
   onPriority,
   onAssign,
   open,
@@ -1126,6 +1129,7 @@ function DraggableTask({
   suppliers: Supplier[];
   boardSuppliers: Supplier[];
   sprintNames?: string[];
+  sprintColors?: (string | undefined)[];
   onPriority?: (task: Task, priority: number) => void;
   onAssign?: (task: Task, supplierId: number | null) => void;
   open: (task: Task) => void;
@@ -1142,8 +1146,8 @@ function DraggableTask({
     >
       <div className="card-top">
         <div className="card-top-badges">
-          {sprintNames.map((name) => (
-            <span key={name} className="kanban-sprint-tag" title={`Sprint: ${name}`}>{name}</span>
+          {sprintNames.map((name, index) => (
+            <span key={name} className="kanban-sprint-tag" style={sprintColorStyle(sprintColors[index])} title={`Sprint: ${name}`}>{name}</span>
           ))}
           {task.report_project && <span className="kanban-product-tag" title={`Produto: ${task.report_project}`}>{task.report_project}</span>}
           <small>{activityLabel(task.activity_number)}</small>
@@ -1637,6 +1641,7 @@ export function Board({
   const displayedFields = visibleFields.length ? visibleFields : availableFields.slice(0, 8).map((field) => field.key);
   const saveSchedule = (task: Task, planned_start: string, due: string) => run(() => api(`/tasks/${task.id}/schedule`, "PUT", { version: task.version, planned_start: planned_start || null, due: due || null }));
   const canCreateCard = true;
+  const sprintColorById = new Map(sprints.map((sprint) => [sprint.id, sprint.color]));
   const sprintNameById = new Map(sprints.map((sprint) => [sprint.id, sprint.name]));
   const activeSuppliers = suppliers.filter((s) => s.active);
   const memberUserSet = new Set(boardMemberUserIds);
@@ -1860,6 +1865,7 @@ export function Board({
                           task={task}
                           suppliers={suppliers}
                           boardSuppliers={boardSuppliers}
+                          sprintColors={getTaskSprintIds(task).map((id) => sprintColorById.get(id))}
                           sprintNames={getTaskSprintIds(task).map((id) => sprintNameById.get(id) ?? `Sprint #${id}`)}
                           onPriority={(item, priority) =>
                             run(() =>
@@ -1893,7 +1899,7 @@ export function Board({
                 <div className="card-top">
                   <div className="card-top-badges">
                     {getTaskSprintIds(activeTask).map((id) => (
-                      <span key={id} className="kanban-sprint-tag">
+                      <span key={id} className="kanban-sprint-tag" style={sprintColorStyle(sprintColorById.get(id))}>
                         {sprintNameById.get(id) ?? `Sprint #${id}`}
                       </span>
                     ))}
@@ -1982,9 +1988,10 @@ export function Board({
                                 prev.includes(sprint.id) ? prev.filter((id) => id !== sprint.id) : [...prev, sprint.id],
                               )
                             }
-                            title={`${sprint.name} (${sprint.starts} a ${sprint.ends})`}
+                            style={sprintColorStyle(sprint.color)}
+                  title={`${sprint.name} (${sprint.starts} a ${sprint.ends})`}
                           >
-                            {sprint.name}
+                            {active && <Check size={14} aria-hidden="true" />} {sprint.name}
                           </button>
                         );
                       })}
@@ -2061,7 +2068,7 @@ export function TaskDetail({
   const sprintOptionsQuery = useQuery({
     queryKey: ["sprint-creation-options"],
     queryFn: () =>
-      api<{ id: number; name: string; starts: string; ends: string; state: string }[]>(
+      api<{ id: number; name: string; color?: string; starts: string; ends: string; state: string }[]>(
         "/sprints/creation-options",
       ),
   });
@@ -2166,7 +2173,7 @@ export function TaskDetail({
             const title = sprint ? `${sprint.name} (${sprint.starts} a ${sprint.ends})` : label;
             const allowRemove = canEditSprints && (!requiresAtLeastOne || currentSprintIds.length > 1);
             return (
-              <span key={sid} className="planner-sprint-chip" title={title}>
+              <span key={sid} className="planner-sprint-chip" style={sprintColorStyle(sprint?.color)} title={title}>
                 <span>{label}</span>
                 {allowRemove && (
                   <button

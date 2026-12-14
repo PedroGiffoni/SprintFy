@@ -431,6 +431,14 @@ Acesse **[localhost:8080](http://localhost:8080)**. O volume `postgres-data` pre
 
 </details>
 
+## 🎨 Cores das sprints
+
+Na configuração de sprints, o campo **Cor da sprint** permite escolher e editar a cor usada nas faixas do calendário do Kanban e nas tags dos cards. Ao salvar, os dados da sessão são recarregados e as cores são atualizadas. O texto usa preto ou branco conforme o contraste com o fundo.
+
+A migração Alembic `0058` adiciona a cor ao banco e define azul `#005EB8` para sprints existentes. Aplique `alembic upgrade head` no backend antes de executar esta versão contra um banco já criado. Outras sessões recebem a alteração ao recarregar os dados, sem sincronização em tempo real.
+
+Validação local desta funcionalidade com 31 testes do frontend e 3 testes específicos do backend aprovados, além da compilação e do ESLint. A execução adicional dos testes de fluxos e quadros apresentou 6 falhas que também foram reproduzidas no commit anterior, em uma cópia isolada.
+
 ## 🛠️ Revisão de interface e dependências — 14/12/2026
 
 A atualização da `DeveloperV5` padroniza confirmações, protege o fechamento da criação de tarefas, corrige o cancelamento de edições do Kanban e melhora teclado, tema escuro e controles de toque. O planejamento carrega sob demanda e seus estilos foram separados para manutenção.

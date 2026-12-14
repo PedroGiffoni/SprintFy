@@ -93,6 +93,7 @@ export interface Supplier {
   rate_cents?: number | null;
 }
 export interface Sprint {
+  color?: string;
   id: number;
   name: string;
   objective: string;

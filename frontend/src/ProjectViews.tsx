@@ -1,3 +1,4 @@
+import { sprintColorStyle } from "./sprintColor";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { DragEvent } from "react";
 import { ArrowLeft, ArrowRight, CalendarRange, ChevronDown, Copy, Download, Eye, KeyRound, Pencil, Plus, Save, Trash2 } from "lucide-react";
@@ -631,6 +632,7 @@ export function CalendarView({ tasks, sprints = [], open, canSchedule = false, s
               <div
                 key={sprint.id}
                 className={classes}
+                style={sprintColorStyle(sprint.color)}
                 title={`${sprint.name} (${sprint.starts} a ${sprint.ends})`}
               >
                 {showStartLabel ? (
