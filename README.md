@@ -431,6 +431,21 @@ Acesse **[localhost:8080](http://localhost:8080)**. O volume `postgres-data` pre
 
 </details>
 
+## 🛠️ Revisão de interface e dependências — 14/12/2026
+
+A atualização da `DeveloperV5` padroniza confirmações, protege o fechamento da criação de tarefas, corrige o cancelamento de edições do Kanban e melhora teclado, tema escuro e controles de toque. O planejamento carrega sob demanda e seus estilos foram separados para manutenção.
+
+| Verificação local | Resultado |
+| --- | --- |
+| Compilação de produção e ESLint | Aprovados |
+| Testes unitários | 27 aprovados |
+| Testes de confirmação no Chrome | 2 aprovados, em 390 e 1280 px |
+| Auditoria npm do frontend | Zero alertas conhecidos em 14/12/2026 |
+
+React Router DOM passou para 7.18.7, Zod para 4.6.7, resolvers para 7.0.16 e TypeScript ESLint para 8.75.0. O lockfile inclui as correções das dependências indiretas. A integração dos formulários diferencia entrada e saída da validação do Zod 4.
+
+A validação visual completa das telas autenticadas continua pendente. A compilação ainda informa um arquivo JavaScript acima de 500 kB. A auditoria npm não cobre o backend e os testes unitários apresentaram aviso de demora no encerramento dos servidores Vite. Veja o [relatório com escopo e limitações](docs/REVISAO-IMPECCABLE.md).
+
 ## ✅ Qualidade verificada nesta versão de trabalho
 
 **Verificações executadas em 09/11/2026** sobre a árvore local desta branch:

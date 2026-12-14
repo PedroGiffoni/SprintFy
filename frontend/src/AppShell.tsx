@@ -1,3 +1,4 @@
+import { confirmAction } from "./confirmAction";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router-dom";
@@ -485,7 +486,7 @@ export function AppShell({
     }
   };
   const revokeAllPushNotifications = async () => {
-    if (!window.confirm("Remover notificações push de todos os seus dispositivos?")) return;
+    if (!await confirmAction("Remover notificações push de todos os seus dispositivos?")) return;
     setPushBusy(true);
     setPushError("");
     try {

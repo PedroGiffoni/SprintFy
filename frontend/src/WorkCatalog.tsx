@@ -1,3 +1,4 @@
+import { confirmAction } from "./confirmAction";
 import { useState, type FormEvent } from "react";
 import { X } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -165,8 +166,8 @@ export function WorkCatalog({ kind, canManage }: { kind: "orders" | "projects"; 
               <td>{row.name}</td><td>{"code" in row ? row.code : orderName(row.order_id)}</td>
               {canManage && <td><div className="actions">
                 <button type="button" disabled={busy} aria-label={`Editar ${row.name}`} onClick={() => { setError(""); setEditing(row); }}>Editar</button>
-                <button type="button" className="danger" disabled={busy} aria-label={`Excluir ${row.name}`} onClick={() => {
-                  if (window.confirm(`Excluir “${row.name}” do catálogo?`)) void mutate(row.id, "DELETE");
+                <button type="button" className="danger" disabled={busy} aria-label={`Excluir ${row.name}`} onClick={async () => {
+                  if (await confirmAction(`Excluir “${row.name}” do catálogo?`)) void mutate(row.id, "DELETE");
                 }}>Excluir</button>
               </div></td>}
             </tr>)}</tbody>

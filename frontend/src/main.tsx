@@ -12,6 +12,7 @@ import "@fontsource/lato/latin-400.css";
 import "@fontsource/lato/latin-700.css";
 import "./sebrae-tokens.css";
 import "./style.css";
+import "./plans-and-planner.css";
 const client = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
 });

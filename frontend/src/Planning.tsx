@@ -1,3 +1,4 @@
+import { confirmAction } from "./confirmAction";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -109,7 +110,7 @@ export function Planning({ suppliers, canPlan, canCapacity, canWorkflow, canAuto
     setCapacity((current) => ({ ...current, notes: "" }));
   });
   const applyLeveling = (row: Capacity) => run(async () => {
-    if (!window.confirm("Aplicar esta redistribuição à previsão diária de capacidade? Os prazos, horas apontadas e custos dos cards não serão alterados.")) return;
+    if (!await confirmAction("Aplicar esta redistribuição à previsão diária de capacidade? Os prazos, horas apontadas e custos dos cards não serão alterados.")) return;
     await api(`/capacity/${row.id}/level`, "POST", { expected_plan_version: row.leveling_plan_version });
   });
   const saveTransition = () => run(async () => {

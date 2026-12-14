@@ -1,3 +1,4 @@
+import { confirmAction } from "./confirmAction";
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -128,8 +129,8 @@ export function PlansView({
       }
     });
 
-  const removePlan = (board: PlanBoard) => {
-    if (!window.confirm(`Excluir o quadro “${board.name}”?`)) return;
+  const removePlan = async (board: PlanBoard) => {
+    if (!await confirmAction(`Excluir o quadro “${board.name}”? Ele sairá da lista de quadros ativos. Os dados serão preservados.`)) return;
     void run(async () => {
       await api(`/boards/${board.id}`, "DELETE");
       await queryClient.invalidateQueries({ queryKey: ["boards"] });
@@ -185,6 +186,16 @@ export function PlansView({
               type="button"
               role="tab"
               aria-selected={filter === key}
+              tabIndex={filter === key ? 0 : -1}
+              onKeyDown={(event) => {
+                const keys = ["recent", "shared", "personal", "pinned"] as const;
+                const index = keys.indexOf(key);
+                const next = event.key === "ArrowRight" ? (index + 1) % keys.length : event.key === "ArrowLeft" ? (index + keys.length - 1) % keys.length : event.key === "Home" ? 0 : event.key === "End" ? keys.length - 1 : -1;
+                if (next < 0) return;
+                event.preventDefault();
+                setFilter(keys[next]);
+                (event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>("button")[next])?.focus();
+              }}
               className={"plans-pill" + (filter === key ? " active" : "")}
               onClick={() => setFilter(key)}
             >

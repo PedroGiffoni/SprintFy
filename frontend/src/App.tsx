@@ -1,3 +1,4 @@
+import { confirmAction } from "./confirmAction";
 import { lazy, Suspense, useEffect, useState, useRef, type ReactNode } from "react";
 import { Link, Navigate, Routes, Route, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -33,7 +34,7 @@ import {
 import { TaskList, Board, TaskDetail } from "./Tasks";
 import { PlansView } from "./Plans";
 import { Sprints, Suppliers, Professionals, Administration, BoardAdministration } from "./Management";
-import { Planning } from "./Planning";
+const Planning = lazy(() => import("./Planning").then((module) => ({ default: module.Planning })));
 import { FilterSubscriptions } from "./FilterSubscriptions";
 const Dashboard = lazy(() => import("./Analytics").then(({ Dashboard }) => ({ default: Dashboard })));
 const Reports = lazy(() => import("./Analytics").then(({ Reports }) => ({ default: Reports })));
@@ -286,8 +287,8 @@ export default function App() {
   const activeBoard = boards.data?.find((board) => board.id === account?.active_board_id);
   const canDeleteActiveBoard = activeBoard && activeBoard.id !== 1 &&
     (account?.role === "admin" || account?.role === "manager");
-  const deleteActiveBoard = () => {
-    if (!activeBoard || !window.confirm(`Excluir o quadro “${activeBoard.name}”? Seus dados serão preservados.`)) return;
+  const deleteActiveBoard = async () => {
+    if (!activeBoard || !await confirmAction(`Excluir o quadro “${activeBoard.name}”? Ele sairá da lista de quadros ativos. Os dados serão preservados.`)) return;
     void run(async () => {
       await api(`/boards/${activeBoard.id}`, "DELETE");
       setActiveBoardId(null);
@@ -612,6 +613,7 @@ export default function App() {
             </fieldset>
           </details>
           </>}
+          <Suspense fallback={analyticsFallback}>
           <Routes>
             <Route path="/" element={
               <Suspense fallback={analyticsFallback}>
@@ -808,6 +810,7 @@ export default function App() {
             <Route path="/quadros" element={account.role === "admin" || account.role === "manager" ? <BoardAdministration run={run} activeBoardId={account.active_board_id} currentUserId={account.id} currentUserRole={account.role} /> : <Empty>Acesso restrito a administradores e gestores.</Empty>} />
             <Route path="*" element={<Empty>Página não encontrada.</Empty>} />
           </Routes>
+          </Suspense>
         </main>
       </AppShell>
       {opened && (

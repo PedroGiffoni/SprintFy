@@ -1,3 +1,4 @@
+import { confirmAction } from "./confirmAction";
 import { Link } from "react-router-dom";
 import { X } from "lucide-react";
 import { formatTimestamp } from "./types";
@@ -7,7 +8,6 @@ import { api, setActiveBoardId } from "./api";
 import {
   money,
   decimalToUnits,
-  type Task,
   type Supplier,
   type Sprint,
 } from "./types";
@@ -126,8 +126,8 @@ export function Sprints({
               <button
                 className="danger"
                 aria-label={`Excluir sprint ${row.name}`}
-                onClick={() => {
-                  if (window.confirm(`Excluir a sprint “${row.name}”? Os cards permanecem no quadro.`)) {
+                onClick={async () => {
+                  if (await confirmAction(`Excluir a sprint “${row.name}”? Os cards permanecem no quadro.`)) {
                     void run(async () => {
                       await api(`/sprints/${row.id}?expected_version=${row.version}`, "DELETE");
                       if (editing?.id === row.id) {
@@ -617,8 +617,8 @@ export function Administration({ run, adminId, activeBoardId }: { run: Run; admi
                   )}
                   {adminId !== undefined && user.role === "supplier" &&
                     <button type="button" onClick={() => { setAccessError(""); setAccessUser(user); }}>Vincular acesso</button>}
-                  {adminId !== undefined && adminId !== user.id && <button type="button" onClick={() => {
-                    if (window.confirm(`Restaurar o usuário e a senha iniciais de ${user.username}? As sessões dessa conta serão encerradas.`)) {
+                  {adminId !== undefined && adminId !== user.id && <button type="button" onClick={async () => {
+                    if (await confirmAction(`Restaurar o usuário e a senha iniciais de ${user.username}? As sessões dessa conta serão encerradas.`)) {
                       run(() => api(`/users/${user.id}/reset-access`, "POST"));
                     }
                   }}>Restaurar acesso inicial</button>}
@@ -897,8 +897,8 @@ export function Professionals({ run }: { run: Run }) {
             <td><span className={person.active ? "badge done" : "badge"}>{person.active ? "Ativo" : "Inativo"}</span></td>
             <td><div className="actions">
               <button aria-label={`Editar profissional ${person.name}`} onClick={() => startEditing(person)}>Editar</button>
-              <button className={person.active ? "danger" : undefined} onClick={() => {
-                if (person.active && !window.confirm(`Inativar “${person.name}” e suspender o acesso da conta vinculada?`)) return;
+              <button className={person.active ? "danger" : undefined} onClick={async () => {
+                if (person.active && !await confirmAction(`Inativar “${person.name}” e suspender o acesso da conta vinculada?`)) return;
                 void run(async () => {
                   await api(`/professionals/${person.id}/status`, "PATCH", { active: !person.active });
                   if (current?.id === person.id) setEditing(null);
@@ -962,9 +962,9 @@ export function BoardAdministration({
       setEditing(null); setCreating(false); setSelected([]); setSelectedProfs([]);
     });
   };
-  const removeMemberAccess = (board: ManagedBoard, member: { id: number; username: string; professional_name?: string | null }) => {
+  const removeMemberAccess = async (board: ManagedBoard, member: { id: number; username: string; professional_name?: string | null }) => {
     const label = member.professional_name ?? memberNameById.get(member.id) ?? member.username;
-    if (!window.confirm(`Remover o acesso de ${label} ao quadro “${board.name}”? O cadastro do profissional será mantido.`)) return;
+    if (!await confirmAction(`Remover o acesso de ${label} ao quadro “${board.name}”? O cadastro do profissional será mantido.`)) return;
     void run(async () => {
       await api(`/boards/${board.id}/members/${member.id}`, "DELETE");
       if (editing?.id === board.id) {
@@ -972,8 +972,8 @@ export function BoardAdministration({
       }
     });
   };
-  const removeProfessionalAccess = (board: ManagedBoard, prof: { id: number; name: string; user_id: number | null }) => {
-    if (!window.confirm(`Remover o acesso de ${prof.name} ao quadro “${board.name}”? O cadastro do profissional será mantido.`)) return;
+  const removeProfessionalAccess = async (board: ManagedBoard, prof: { id: number; name: string; user_id: number | null }) => {
+    if (!await confirmAction(`Remover o acesso de ${prof.name} ao quadro “${board.name}”? O cadastro do profissional será mantido.`)) return;
     void run(async () => {
       await api(`/boards/${board.id}/professionals/${prof.id}`, "DELETE");
       if (editing?.id === board.id) {
@@ -984,8 +984,8 @@ export function BoardAdministration({
       }
     });
   };
-  const removeBoard = (board: ManagedBoard) => {
-    if (!window.confirm(`Excluir o quadro “${board.name}”? Ele sairá da lista de quadros ativos e seus dados serão preservados.`)) return;
+  const removeBoard = async (board: ManagedBoard) => {
+    if (!await confirmAction(`Excluir o quadro “${board.name}”? Ele sairá da lista de quadros ativos e seus dados serão preservados.`)) return;
     void run(async () => {
       await api(`/boards/${board.id}`, "DELETE");
       if (activeBoardId === board.id) {

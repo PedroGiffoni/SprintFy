@@ -1,3 +1,5 @@
+import { taskSchema } from "./taskSchema";
+import { confirmAction } from "./confirmAction";
 import { Link } from "react-router-dom";
 import { HistoryTimeline } from "./HistoryTimeline";
 import { activityLabel, hourInput } from "./types";
@@ -149,8 +151,8 @@ export function TaskList({
                     </td>
                     {canDelete && <td><button className="danger"
                       aria-label={`Excluir atividade ${task.title}`}
-                      onClick={() => {
-                        if (window.confirm(`Excluir a atividade “${task.title}”? O histórico será preservado.`)) {
+                      onClick={async () => {
+                        if (await confirmAction(`Excluir a atividade “${task.title}”? O histórico será preservado.`)) {
                           void run(() => deleteTask(task));
                         }
                       }}>Excluir</button></td>}
@@ -195,20 +197,7 @@ export function TaskList({
     </section>
   );
 }
-const taskSchema = z.object({
-  title: z.string().min(1, "Informe o título.").max(240),
-  description: z.string().trim().min(1).max(10000),
-  orderId: z.string().min(1),
-  projectId: z.string().min(1),
-  report_service: z.string().trim().min(1).max(200),
-  supplier_id: z.string().min(1),
-  assignee_user_id: z.string(),
-  sprint_id: z.string().optional(),
-  due: z.string(),
-  priority: z.coerce.number().int(),
-  work_type: z.enum(["epic", "story", "task", "bug", "subtask"]),
-  parent_id: z.string(),
-});
+
 function TaskParentField({ taskId, value, required, onChange }: {
   taskId?: number;
   value: string;
@@ -525,14 +514,18 @@ type TaskFormProps = {
 function CreateTaskForm({ suppliers, selfAssigned, initialStatus, pendingMessages, run, close }: {
   suppliers: Supplier[]; selfAssigned?: boolean; initialStatus?: string | null; pendingMessages?: string[]; run: Run; close: () => void;
 }) {
+  const createdTask = useRef<Task | null>(null);
+  const sentComments = useRef(0);
   return <TaskForm suppliers={suppliers} selfAssigned={selfAssigned} initialStatus={initialStatus} submit={(values) =>
     run(async () => {
-      const created = await api<Task>("/tasks", "POST", {
+      const created = createdTask.current ?? await api<Task>("/tasks", "POST", {
         ...values,
         ...(initialStatus ? { status: initialStatus } : {}),
       });
+      createdTask.current = created;
       if (pendingMessages && pendingMessages.length > 0 && created?.id) {
-        for (const body of pendingMessages) {
+        for (; sentComments.current < pendingMessages.length; sentComments.current++) {
+          const body = pendingMessages[sentComments.current];
           await api(`/tasks/${created.id}/comments`, "POST", { body });
         }
       }
@@ -596,7 +589,7 @@ function TaskFormFields({ suppliers, selfAssigned, task, initialStatus, submit, 
     setValue,
     handleSubmit,
     formState: { errors, isSubmitting },
-  } = useForm<z.infer<typeof taskSchema>>({
+  } = useForm<z.input<typeof taskSchema>, unknown, z.output<typeof taskSchema>>({
     resolver: zodResolver(taskSchema),
     defaultValues: {
       title: task?.title ?? "",
@@ -622,6 +615,7 @@ function TaskFormFields({ suppliers, selfAssigned, task, initialStatus, submit, 
     <form
       className="card-editor"
       onSubmit={handleSubmit(({ orderId: selectedOrderId, projectId, assignee_user_id, sprint_id: _ignoredSprintId, ...values }) => {
+        void _ignoredSprintId;
         const order = orders.find((item) => String(item.id) === selectedOrderId);
         const project = projects.find((item) => String(item.id) === projectId && item.order_id === order?.id);
         if (!order || !project) return;
@@ -1254,7 +1248,9 @@ function Column({
   const [wipDraft, setWipDraft] = useState(wipLimit?.toString() ?? "");
   useEffect(() => setDraft(title), [title]);
   useEffect(() => setWipDraft(wipLimit?.toString() ?? ""), [wipLimit]);
+  const skipWipCommit = useRef(false);
   const commitWip = () => {
+    if (skipWipCommit.current) { skipWipCommit.current = false; return; }
     const normalized = wipDraft.trim();
     if (!normalized) { if (wipLimit != null) onWipLimit(null); return; }
     const value = Number(normalized);
@@ -1269,7 +1265,7 @@ function Column({
       <header className="kanban-column-header" draggable={canManage} onDragStart={(event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", status); onDragStart(); }} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); onDrop(); }}>
         <div className="kanban-column-heading">
           <i className={status} />
-          {editing ? <input aria-label="Título da coluna" autoFocus value={draft} onChange={(event) => setDraft(event.target.value)} onBlur={() => onRename(draft)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); if (event.key === "Escape") { setDraft(title); event.currentTarget.blur(); } }} /> : <h3><button className="kanban-column-title" onClick={() => canManage && onEdit()}>{title}</button></h3>}
+          {editing ? <input aria-label="Título da coluna" autoFocus value={draft} onChange={(event) => setDraft(event.target.value)} onBlur={(event) => onRename(event.currentTarget.value)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); if (event.key === "Escape") { event.currentTarget.value = title; setDraft(title); event.currentTarget.blur(); } }} /> : <h3><button className="kanban-column-title" onClick={() => canManage && onEdit()}>{title}</button></h3>}
           <span className={wipLimit && count > wipLimit ? "kanban-wip-count exceeded" : "kanban-wip-count"} aria-label={wipLimit ? `${count} cards visíveis; limite WIP ${wipLimit}` : `${count} cards visíveis`}>
             {count}{wipLimit ? ` / ${wipLimit}` : ""}
           </span>
@@ -1282,7 +1278,7 @@ function Column({
             <div className="kanban-column-tools">
               <label className="kanban-wip-editor" title="Limite de trabalho em andamento (WIP)">
                 WIP
-                <input aria-label={`Limite WIP de ${title}`} type="number" min="1" max="10000" placeholder="—" value={wipDraft} onChange={(event) => setWipDraft(event.target.value)} onBlur={commitWip} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); if (event.key === "Escape") setWipDraft(wipLimit?.toString() ?? ""); }} />
+                <input aria-label={`Limite WIP de ${title}`} type="number" min="1" max="10000" placeholder="—" value={wipDraft} onChange={(event) => setWipDraft(event.target.value)} onBlur={commitWip} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); if (event.key === "Escape") { skipWipCommit.current = true; setWipDraft(wipLimit?.toString() ?? ""); event.currentTarget.blur(); } }} />
               </label>
               <button aria-label={`Mover ${title} para a esquerda`} disabled={isFirst} onClick={() => onMove(-1)}><ArrowLeft size={14} aria-hidden="true" /></button>
               <button aria-label={`Mover ${title} para a direita`} disabled={isLast} onClick={() => onMove(1)}><ArrowRight size={14} aria-hidden="true" /></button>
@@ -1437,13 +1433,13 @@ export function Board({
   });
   const calendarFeedUrl = `${window.location.origin}/api/v1/calendar/feed.ics`;
   const createCalendarFeed = () => run(async () => {
-    if (calendarFeed.data?.enabled && !window.confirm("Gerar uma nova chave invalida o endereço de assinatura atual. Continuar?")) return;
+    if (calendarFeed.data?.enabled && !await confirmAction("Gerar uma nova chave invalida o endereço de assinatura atual. Continuar?")) return;
     const issued = await api<{ token: string }>("/me/calendar-feed", "POST", {});
     setCalendarFeedSecret(issued.token);
     await calendarFeed.refetch();
   });
   const revokeCalendarFeed = () => run(async () => {
-    if (!window.confirm("Revogar o feed interrompe a sincronização em todos os calendários conectados. Continuar?")) return;
+    if (!await confirmAction("Revogar o feed interrompe a sincronização em todos os calendários conectados. Continuar?")) return;
     await api("/me/calendar-feed", "DELETE");
     setCalendarFeedSecret("");
     await calendarFeed.refetch();
@@ -1586,7 +1582,7 @@ export function Board({
     await api("/board/views/order", "PUT", { ids: current.map((view) => view.id) });
   });
   const deleteView = () => run(async () => {
-    if (activeViewId === null || !window.confirm("Excluir esta visualização salva?")) return;
+    if (activeViewId === null || !await confirmAction("Excluir esta visualização salva?")) return;
     await api(`/board/views/${activeViewId}`, "DELETE");
     setActiveViewId(null);
     setLayout("board"); setFilterQuery(""); setQuickFilterIds([]); setQuickFilterDefinitions(boardQuickFilters); setQuickSupplierId(""); setAdvancedQuery(""); setGroupBy(""); setSortBy(""); setSliceBy(""); setSliceValue(""); setSumBy(""); setVisibleFields([]); setDescending(false);
@@ -1603,7 +1599,7 @@ export function Board({
   const changeColumnCategory = (column: ProjectColumn, category: "todo" | "in_progress") => run(() => api(`/board/columns/${column.key}`, "PUT", { category }));
   const changeColumnWipLimit = (column: ProjectColumn, wip_limit: number | null) => run(() => api(`/board/columns/${column.key}`, "PUT", { wip_limit }));
   const removeColumn = (column: ProjectColumn) => run(async () => {
-    if (window.confirm(`Excluir a coluna “${column.title}”? Ela precisa estar vazia.`)) await api(`/board/columns/${column.key}`, "DELETE");
+    if (await confirmAction(`Excluir a coluna “${column.title}”? Ela precisa estar vazia.`)) await api(`/board/columns/${column.key}`, "DELETE");
   });
   const allTasks = rows.data ?? [];
   const meSupplierId = suppliers.find((supplier) => supplier.user_id === account.id)?.id;
@@ -1698,26 +1694,28 @@ export function Board({
       {creating && (
         <div
           className="planner-modal-backdrop"
-          onClick={(event) => {
-            if (event.target === event.currentTarget) {
+          onClick={async (event) => {
+            if (event.target === event.currentTarget && await confirmAction("Descartar o preenchimento desta tarefa?")) {
               setCreating(false);
               setCreatingColumn(null);
               setCreateChatMessages([]);
             }
           }}
         >
-          <section
+          <dialog
+            ref={(element) => { if (element && !element.open) element.showModal(); }}
+            onCancel={async (event) => { event.preventDefault(); if (await confirmAction("Descartar o preenchimento desta tarefa?")) { setCreating(false); setCreatingColumn(null); setCreateChatMessages([]); } }}
+            onClick={async (event) => {
+              if (event.target !== event.currentTarget) return;
+              const bounds = event.currentTarget.getBoundingClientRect();
+              if (event.clientX >= bounds.left && event.clientX <= bounds.right && event.clientY >= bounds.top && event.clientY <= bounds.bottom) return;
+              if (await confirmAction("Descartar o preenchimento desta tarefa?")) { setCreating(false); setCreatingColumn(null); setCreateChatMessages([]); }
+            }}
             className="planner-modal"
             role="dialog"
             aria-modal="true"
             aria-label="Nova tarefa"
-            onKeyDown={(event) => {
-              if (event.key === "Escape") {
-                setCreating(false);
-                setCreatingColumn(null);
-                setCreateChatMessages([]);
-              }
-            }}
+
           >
             <div className="planner-modal-topbar">
               <div className="planner-modal-topbar-left">
@@ -1731,7 +1729,8 @@ export function Board({
               <button
                 type="button"
                 aria-label="Fechar"
-                onClick={() => {
+                onClick={async () => {
+                  if (!await confirmAction("Descartar o preenchimento desta tarefa?")) return;
                   setCreating(false);
                   setCreatingColumn(null);
                   setCreateChatMessages([]);
@@ -1761,7 +1760,7 @@ export function Board({
                 onAddPendingMessage={(body) => setCreateChatMessages((current) => [...current, body])}
               />
             </div>
-          </section>
+          </dialog>
         </div>
       )}
       <ViewTools views={viewQuery.data ?? []} activeId={activeViewId} currentUserId={account.id} layout={layout} query={filterQuery} groupBy={groupBy} sortBy={sortBy} zoom={zoom} fields={availableFields} visibleFields={displayedFields} sliceBy={sliceBy} sliceValue={sliceValue} sliceOptions={sliceOptions} sumBy={sumBy} descending={descending} financial={account.role !== "supplier" && account.permissions.includes("view_financial")} shared={sharedView} sharedRoles={sharedRoles} sharedGroupIds={sharedGroupIds} groups={shareGroups.data ?? []} canShare={account.permissions.includes("manage_planning")}
@@ -1937,6 +1936,12 @@ export function Board({
           }}
         >
           <section
+            onClick={async (event) => {
+              if (event.target !== event.currentTarget) return;
+              const bounds = event.currentTarget.getBoundingClientRect();
+              if (event.clientX >= bounds.left && event.clientX <= bounds.right && event.clientY >= bounds.top && event.clientY <= bounds.bottom) return;
+              if (await confirmAction("Descartar o preenchimento desta tarefa?")) { setCreating(false); setCreatingColumn(null); setCreateChatMessages([]); }
+            }}
             className="planner-modal"
             style={{ width: "min(520px, 100%)" }}
             role="dialog"
@@ -2116,8 +2121,8 @@ export function TaskDetail({
             </span>
           </div>
           <div className="actions">
-            {account.role === "admin" && <button className="danger" onClick={() => {
-              if (!window.confirm(`Excluir a atividade “${task.title}”? O histórico será preservado.`)) return;
+            {account.role === "admin" && <button className="danger" onClick={async () => {
+              if (!await confirmAction(`Excluir a atividade “${task.title}”? O histórico será preservado.`)) return;
               setArchiveError("");
               void run(async () => {
                 try {
