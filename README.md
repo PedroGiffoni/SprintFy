@@ -58,7 +58,7 @@ A experiência visual segue a referência Sebrae Ceará fornecida para o projeto
 | **Sprints Scrum** — planejar, iniciar, encerrar e reabrir com autorização | **Horas e aprovação** — envio pelo profissional, rejeição, correção e decisão registrada | **Análises ágeis** — burndown, burnup, fluxo cumulativo, ciclo e control chart |
 | **Profissionais** — cadastro individual, tarifas versionadas e tarifa congelada por alocação | **Colaboração** — comentários, anexos, observadores, notificações e feed de atividade | **Filtros e dashboards** — consultas salvas, widgets e métricas operacionais |
 | **Permissões granulares** — papel, concessões e acesso por quadro | **Views** — quadro, tabela, linha do tempo e calendário; filtros persistidos | **Exportações** — Excel, PDF e HTML, seguindo filtros e permissões |
-| **Planejamento** — releases, componentes, dependências e capacidade de equipe | **Workflows e automações** — regras visuais, gatilhos, condições, ações e auditoria | **Histórico auditável** — autoria, instante e diferenças por alteração de negócio |
+| **Planejamento visual** — sprints, calendário, linha do tempo e dependências | **Automações** — regras visuais, gatilhos, condições, ações e histórico de execuções | **Histórico auditável** — autoria, instante e diferenças por alteração de negócio |
 
 No Kanban, cada coluna reserva uma linha para o título. Quando as colunas ultrapassam a largura da tela, use a barra **Navegar pelas colunas** acima do quadro para chegar às etapas à direita.
 
@@ -132,13 +132,13 @@ O primeiro quadro preserva os dados anteriores à separação. A migração `004
 
 - CRUD de sprints com nome, objetivo, responsável e datas; inclusão de cards elegíveis e proteção contra participação simultânea em sprints ativas.
 - Encerrar congela os indicadores e devolve ao Backlog as tarefas não concluídas, sem apagar horas, anexos, campos ou histórico; reabertura formal exige permissão e motivo.
-- Releases/versões com datas e publicação; componentes; épicos e hierarquia; links entre cards e dependências.
-- Capacidade de equipe por período, com membros internos e profissionais, carga estimada em dias úteis, visualização diária e sugestão de redistribuição versionada. A previsão depende do histórico e não promete data de entrega.
+- Épicos e hierarquia; links entre cards e dependências.
+- As antigas abas de releases, componentes, capacidade e fluxos foram retiradas da página de configuração. Os dados e as APIs correspondentes permanecem preservados para compatibilidade.
 - Linha do tempo com início planejado, prazo e relações de dependência. Calendário tem exportação `.ics` e feed pessoal somente leitura com chave revogável.
 
-### Workflows e automações
+### Automações
 
-- Gestores com concessão específica configuram transições e condições por tipo de card, prioridade, profissional, etiqueta, hierarquia, aprovação e situação do prazo. Regras nativas de segurança e horas não podem ser desativadas.
+- A página **Automações** reúne o editor visual, as regras do quadro selecionado e o histórico de execuções. As regras nativas de segurança e horas continuam valendo nas transições dos cards.
 - Automações por eventos de criação/edição, mudança de etapa, responsável, profissional, prioridade ou prazo, comentário, anexo, relação, horas, aprovação, sprint e eventos de desenvolvimento; também podem rodar diariamente ou em dias selecionados da semana, em UTC.
 - Condições usam valores permitidos, atraso, janela de vencimento, release/componente, dependências e tipo de relação. Ações seguras incluem editar campos personalizados escalares, prioridade, etiqueta, comentário, prazo relativo à criação, responsável interno e observador.
 - Cada regra aceita até dez ações configuradas; execuções são idempotentes por regra/data e têm log consultável. Não há scripts arbitrários.
@@ -160,7 +160,9 @@ Os gráficos são carregados sob demanda ao abrir o painel ou os relatórios, ap
 ### Usuários, contatos e notificações
 
 - Papéis: administrador, gestor, usuário interno e profissional. Concessões explícitas controlam ações como gestão de usuários, quadros, profissionais, tarifas, sprints, workflows, automações, capacidade, aprovação, finanças e exportações.
-- Perfil próprio com edição de nome/contatos e fotografia, tema claro/escuro e preferências pessoais.
+- O menu do perfil contém apenas **Editar perfil** e **Sair**. A edição reúne nome, contatos, fotografia e dados de acesso.
+- A alternância de tema claro/escuro fica no cabeçalho, ao lado das notificações, com preferência persistida no navegador.
+- **Administração e permissões** abre diretamente no cadastro e nos controles de acesso, sem seletor de quadro ou filtros gerais no topo. O campo **Quadro para acesso** do cadastro continua disponível.
 - Observadores por card, notificações internas e assinaturas diárias/semanais de filtros. E-mail e Web Push são opcionais e exigem configuração; mensagens externas são genéricas.
 - Profissional consulta somente cards atribuídos a sua conta no quadro autorizado, informa/edita horas e acompanha a decisão de aprovação. Não acessa profissional/tarifa, custos, relatórios, dashboards de gestão ou auditoria interna.
 
@@ -432,6 +434,25 @@ Acesse **[localhost:8080](http://localhost:8080)**. O volume `postgres-data` pre
 **Estado de validação:** arquivos e health checks fornecidos; Docker Compose local não foi homologado neste ambiente porque o daemon estava indisponível. O build Docker do backend foi executado no Render. Veja [limitações conhecidas](docs/KNOWN_LIMITATIONS.md).
 
 </details>
+
+## 🧭 Navegação e automações simplificadas
+
+O cabeçalho oferece o botão de tema ao lado das notificações. No menu do perfil, ficam apenas **Editar perfil** e **Sair**. Em telas de 320 px, os espaçamentos e a marca se ajustam para manter os botões inteiros e com área de toque preservada.
+
+A página **Automações** mantém a seleção de quadro, a criação e edição de regras e o histórico de execuções. As abas **Releases**, **Componentes**, **Capacidade** e **Fluxos** e os filtros gerais de tarefas foram retirados dessa página. **Administração e permissões** também deixa de exibir os filtros gerais e o seletor de quadro no topo, preservando os campos de vínculo e permissão dos formulários.
+
+![Automações com seleção de quadro, regras e criação de automação](docs/media/automations-overview.png)
+
+<details>
+<summary><strong>Menu de perfil simplificado no celular</strong></summary>
+
+<br>
+
+<img src="docs/media/profile-menu-mobile.png" width="280" alt="Menu de perfil em tema escuro com Editar perfil e Sair; botão de tema ao lado das notificações no cabeçalho" />
+
+</details>
+
+Capturas reais da demonstração local, com dados fictícios. A conferência visual cobriu computador e celular, temas claro e escuro, menu do perfil, editor de perfil, editor de automações e administração. Validação desta alteração: **47 testes unitários**, **11 testes no Chrome**, compilação de produção e ESLint dos componentes alterados aprovados. Nenhuma migração ou alteração da API foi necessária; a compilação mantém o aviso já existente de arquivos JavaScript acima de 500 kB.
 
 ## 🔤 Títulos e organização das páginas
 

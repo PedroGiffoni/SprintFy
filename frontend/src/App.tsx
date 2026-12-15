@@ -233,6 +233,8 @@ export default function App() {
   const isRegistryPage = /^\/(os|projetos|profissionais(?:\/tarifas)?|catalogo-de-servicos|planos|sprints|quadros)\/?$/i.test(pathname);
   const isPlanWorkspace = /^\/(planos\/|kanban)/i.test(pathname);
   const isReportsPage = /^\/relatorios\/?$/i.test(pathname);
+  const isAdministrationPage = /^\/administracao\/?$/i.test(pathname);
+  const isAutomationsPage = /^\/planejamento\/?$/i.test(pathname);
   const isDashboardPage = pathname === "/";
   const session = useQuery({
     queryKey: ["session"],
@@ -425,7 +427,7 @@ export default function App() {
               </button>
             </div>
           )}
-          {!isRegistryPage && !isPlanWorkspace && !isReportsPage && <>
+          {!isRegistryPage && !isPlanWorkspace && !isReportsPage && !isAdministrationPage && <>
           <div className="page-board-selection">
             {isDashboardPage ? (
               <Label title="O.S.s">
@@ -468,7 +470,7 @@ export default function App() {
             )}
             {boards.isError && <button onClick={() => void boards.refetch()}>Recarregar quadros</button>}
           </div>
-            <details key={pathname} className="page-filters">
+            {!isAutomationsPage && <details key={pathname} className="page-filters">
             <summary>
               Filtros de acompanhamento
               {(Object.values(filters).some(Boolean) || (!isDashboardPage && jqlApplied)) && <span> · filtros aplicados</span>}
@@ -611,7 +613,7 @@ export default function App() {
               </>
             )}
             </fieldset>
-          </details>
+          </details>}
           </>}
           <Suspense fallback={analyticsFallback}>
           <Routes>
@@ -742,7 +744,7 @@ export default function App() {
                 />
               }
             />
-            <Route path="/planejamento" element={<Planning suppliers={suppliers.data ?? []} canPlan={account.role !== "supplier"} canCapacity={account.role !== "supplier"} canWorkflow={account.role !== "supplier"} canAutomation={account.role !== "supplier"} run={run} />} />
+            <Route path="/planejamento" element={<Planning canAutomation={account.role !== "supplier"} run={run} />} />
             <Route path="/filtros-salvos" element={<FilterSubscriptions run={run} />} />
             <Route
               path="/profissionais"

@@ -17,7 +17,7 @@ export const pageTitles: Record<string, string> = {
   "/planos": "Meus quadros",
   "/backlog": "Minhas tarefas",
   "/aprovacoes": "Atividades para aprovação",
-  "/planejamento": "Releases, componentes e capacidade",
+  "/planejamento": "Automações",
   "/filtros-salvos": "Assinaturas de filtros",
   "/os": "Ordens de serviço",
   "/catalogo-de-servicos": "Catálogo de serviços",

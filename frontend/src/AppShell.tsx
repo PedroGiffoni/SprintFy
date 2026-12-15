@@ -383,12 +383,6 @@ export function AppShell({
     setProfileOpen(true);
     setProfileMenuOpen(false);
   };
-  const openConfiguration = () => {
-    setConfigurationOpen(true);
-    setProfileMenuOpen(false);
-    if (window.matchMedia("(max-width: 1023px)").matches) setMenuOpen(true);
-    else setCollapsed(false);
-  };
   const saveProfile = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setProfileBusy(true);
@@ -542,6 +536,9 @@ export function AppShell({
           </div>
         </div>
         <div className="header-actions">
+          <button className="header-icon" aria-label={dark ? "Ativar modo claro" : "Ativar modo escuro"} title={dark ? "Ativar modo claro" : "Ativar modo escuro"} onClick={toggleTheme}>
+            {dark ? <Sun size={20} aria-hidden="true" /> : <Moon size={20} aria-hidden="true" />}
+          </button>
           <button className="header-icon notification-trigger" aria-label={`Notificações, ${notices.filter((notice) => !notice.read).length} não lidas`} aria-expanded={noticesOpen} onClick={() => void loadNotices().catch(() => {})}>
             <Bell size={20} aria-hidden="true" />
             {notices.some((notice) => !notice.read) && <span className="notification-count">{notices.filter((notice) => !notice.read).length}</span>}
@@ -561,8 +558,6 @@ export function AppShell({
                 <div><strong>{profile?.display_name || profile?.username || account.username}</strong><small>{profile?.contact_email || roleNames[account.role]}</small></div>
               </div>
               <button role="menuitem" onClick={openProfile}><UserRound size={18} aria-hidden="true" /> Editar perfil</button>
-              <button role="menuitem" onClick={openConfiguration}><Settings2 size={18} aria-hidden="true" /> Opções de configuração</button>
-              <button role="menuitem" onClick={toggleTheme}>{dark ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}{dark ? "Tema claro" : "Tema escuro"}</button>
               <hr />
               <button role="menuitem" onClick={onLogout} disabled={busy}><LogOut size={18} aria-hidden="true" /> Sair</button>
             </div>}
