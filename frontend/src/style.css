@@ -2507,3 +2507,7 @@ summary {
 .workspace-status-alerts > button { float: right; }
 .workspace-status-alerts ul { padding-left: 20px; }
 .workspace-status-alerts li + li { margin-top: 10px; }
+
+.kanban-card-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.card-top .kanban-card-delete { display: grid; place-items: center; min-width: 44px; min-height: 44px; color: hsl(var(--destructive)); cursor: pointer; touch-action: manipulation; }
+.card-top .kanban-card-delete:hover { background: hsl(var(--destructive) / .1); }

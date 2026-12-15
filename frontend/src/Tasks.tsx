@@ -272,7 +272,6 @@ type ChatComment = {
 const chatRoleLabels: Record<string, string> = {
   admin: "Admin",
   manager: "Gestor",
-  internal: "Interno",
   supplier: "Profissional",
 };
 
@@ -845,7 +844,7 @@ function TaskFormFields({ suppliers, selfAssigned, task, initialStatus, submit, 
                 onChange={(parent) => setValue("parent_id", parent, { shouldDirty: true })}
               />
             )}
-            {canEditInternalAssignee && <Label title="Responsável interno (opcional)">
+            {canEditInternalAssignee && <Label title="Responsável de gestão (opcional)">
               <select {...register("assignee_user_id")}>
                 <option value="">Não atribuído</option>
                 {assignees.data?.map((row) => (
@@ -958,6 +957,19 @@ function PriorityQuickMenu({
   );
 }
 
+function AssigneeAvatar({ src, name }: { src?: string | null; name: string }) {
+  const [failedSource, setFailedSource] = useState<string | null>(null);
+  return src && src !== failedSource
+    ? <img className="assignee-avatar-img" src={src} alt={name} loading="lazy" onError={() => setFailedSource(src)} />
+    : <span className="assignee-avatar-initial" style={{ background: avatarColorFor(name) }} aria-label={name}>{initialsFor(name)}</span>;
+}
+
+function canDeleteCard(account: Account, task: Task, suppliers: Supplier[]) {
+  if (task.board_read_only) return false;
+  if (task.can_delete !== undefined) return task.can_delete;
+  return account.role === "admin" || account.role === "manager" || account.role === "supplier" && suppliers.some((supplier) => supplier.id === task.supplier_id && supplier.user_id === account.id);
+}
+
 function AssigneeQuickMenu({
   task,
   boardSuppliers,
@@ -1033,15 +1045,7 @@ function AssigneeQuickMenu({
           setMenuOpen((value) => !value);
         }}
       >
-        {photoUrl ? (
-          <img className="assignee-avatar-img" src={photoUrl} alt={assignedName ?? "Responsável"} loading="lazy" />
-        ) : assignedName ? (
-          <span className="assignee-avatar-initial" style={{ background: avatarColorFor(assignedName) }}>
-            {initialsFor(assignedName)}
-          </span>
-        ) : (
-          <UserPlus size={14} aria-hidden="true" />
-        )}
+        {photoUrl || assignedName ? <AssigneeAvatar src={photoUrl} name={assignedName ?? "Responsável"} /> : <UserPlus size={14} aria-hidden="true" />}
       </button>
       {menuOpen && !disabled && (
         <div className="assignee-menu" role="menu" aria-label="Atribuir profissional">
@@ -1082,13 +1086,7 @@ function AssigneeQuickMenu({
                   if (sup.id !== task.supplier_id) onSelect(sup.id);
                 }}
               >
-                {sup.photo_url ? (
-                  <img className="assignee-avatar-img" src={sup.photo_url} alt="" loading="lazy" />
-                ) : (
-                  <span className="assignee-avatar-initial" style={{ background: avatarColorFor(sup.name) }}>
-                    {initialsFor(sup.name)}
-                  </span>
-                )}
+                <AssigneeAvatar src={sup.photo_url} name={sup.name} />
                 <span className="assignee-menu-item-text">
                   <strong>{sup.name}</strong>
                   {sup.function && <small>{sup.function}</small>}
@@ -1114,6 +1112,7 @@ function DraggableTask({
   sprintColors = [],
   onPriority,
   onAssign,
+  onDelete,
   open,
 }: {
   task: Task;
@@ -1123,8 +1122,10 @@ function DraggableTask({
   sprintColors?: (string | undefined)[];
   onPriority?: (task: Task, priority: number) => void;
   onAssign?: (task: Task, supplierId: number | null) => void;
+  onDelete?: (task: Task) => Promise<void>;
   open: (task: Task) => void;
 }) {
+  const [deleting, setDeleting] = useState(false);
   const { attributes, listeners, setNodeRef, transform, isDragging } = useSortable({
     id: task.id,
     disabled: task.board_read_only,
@@ -1143,11 +1144,15 @@ function DraggableTask({
           {task.report_project && <span className="kanban-product-tag" title={`Produto: ${task.report_project}`}>{task.report_project}</span>}
           <small>{activityLabel(task.activity_number)}</small>
         </div>
-        {!task.board_read_only && (
-          <button {...listeners} {...attributes} aria-label={"Arrastar " + task.title}>
-            <GripVertical size={18} aria-hidden="true" />
-          </button>
-        )}
+        <div className="kanban-card-actions">
+          {onDelete && <button type="button" className="kanban-card-delete" title="Excluir tarefa" aria-label={`Excluir atividade ${task.title}`} disabled={deleting} onPointerDown={(event) => event.stopPropagation()} onClick={async (event) => {
+            event.stopPropagation();
+            if (!await confirmAction(`Excluir a atividade “${task.title}”? O histórico e os apontamentos serão preservados.`)) return;
+            setDeleting(true);
+            try { await onDelete(task); } finally { setDeleting(false); }
+          }}><Trash2 size={16} aria-hidden="true" /></button>}
+          {!task.board_read_only && <button {...listeners} {...attributes} aria-label={"Arrastar " + task.title}><GripVertical size={18} aria-hidden="true" /></button>}
+        </div>
       </div>
       {task.board_read_only ? <strong className="card-title">{task.title}</strong> : (
         <button className="card-title" onClick={() => open(task)}>{task.title}</button>
@@ -1404,7 +1409,7 @@ export function Board({
   });
   const columnQuery = useQuery({ queryKey: ["board-columns", activeBoardId], queryFn: () => api<ProjectColumn[]>("/board/columns") });
   const viewQuery = useQuery({ queryKey: ["board-views", activeBoardId], queryFn: () => api<SavedProjectView[]>("/board/views") });
-  const shareGroups = useQuery({ queryKey: ["share-groups"], queryFn: () => api<{ id: number; name: string }[]>("/directory/groups"), enabled: account.permissions.includes("manage_planning") });
+  const shareGroups = { data: [] as { id: number; name: string }[] };
   const defaults: ProjectColumn[] = Object.entries(stages).map(([key, title], view_order) => ({ key, title, is_system: true, category: key === "done" ? "done" : key === "backlog" || key === "todo" ? "todo" : "in_progress", view_order }));
   const columns = [...(columnQuery.data?.length ? columnQuery.data : defaults)].sort((a, b) => a.view_order - b.view_order);
   const [activeViewId, setActiveViewId] = useState<number | null>(null);
@@ -1512,7 +1517,7 @@ export function Board({
     setActiveViewId(view?.id ?? null);
     setSharedView(Boolean(view?.shared));
     setSharedRoles(view?.shared_roles ?? []);
-    setSharedGroupIds(view?.shared_group_ids ?? []);
+    setSharedGroupIds([]);
     const config = view?.config ?? {};
     setLayout(view?.layout ?? "board");
     setFilterQuery(String(config.query ?? ""));
@@ -1739,7 +1744,7 @@ export function Board({
       )}
       <ViewTools views={viewQuery.data ?? []} activeId={activeViewId} currentUserId={account.id} layout={layout} query={filterQuery} groupBy={groupBy} sortBy={sortBy} zoom={zoom} fields={availableFields} visibleFields={displayedFields} sliceBy={sliceBy} sliceValue={sliceValue} sliceOptions={sliceOptions} sumBy={sumBy} descending={descending} financial={account.role !== "supplier" && account.permissions.includes("view_financial")} shared={sharedView} sharedRoles={sharedRoles} sharedGroupIds={sharedGroupIds} groups={shareGroups.data ?? []} canShare={account.permissions.includes("manage_planning")}
           onSelect={selectView} onLayout={setLayout} onQuery={setFilterQuery} onGroup={setGroupBy} onSort={setSortBy} onZoom={setZoom}
-          onSliceBy={setSliceBy} onSliceValue={setSliceValue} onSum={setSumBy} onDirection={() => setDescending((current) => !current)} onShared={(value) => { setSharedView(value); setSharedRoles(value ? ["admin", "manager", "internal"] : []); if (!value) setSharedGroupIds([]); }} onSharedRoles={setSharedRoles} onSharedGroupIds={setSharedGroupIds}
+          onSliceBy={setSliceBy} onSliceValue={setSliceValue} onSum={setSumBy} onDirection={() => setDescending((current) => !current)} onShared={(value) => { setSharedView(value); setSharedRoles(value ? ["admin", "manager"] : []); if (!value) setSharedGroupIds([]); }} onSharedRoles={setSharedRoles} onSharedGroupIds={setSharedGroupIds}
           onToggleField={(field) => setVisibleFields(() => displayedFields.includes(field) ? displayedFields.filter((key) => key !== field) : [...displayedFields, field])}
           onMoveField={(field, delta) => setVisibleFields(() => { const next = [...displayedFields]; const from = next.indexOf(field); const to = from + delta; if (to >= 0 && to < next.length) [next[from], next[to]] = [next[to], next[from]]; return next; })}
           onSave={saveView} onDuplicate={duplicateView} onDelete={deleteView} onRename={renameView} onMoveView={moveView} />
@@ -1854,6 +1859,7 @@ export function Board({
                               }),
                             )
                           }
+                          onDelete={canDeleteCard(account, task, suppliers) ? (item) => run(() => deleteTask(item)) : undefined}
                           open={open}
                         />
                       ))}
@@ -2098,7 +2104,7 @@ export function TaskDetail({
             </span>
           </div>
           <div className="actions">
-            {account.role === "admin" && <button className="danger" onClick={async () => {
+            {canDeleteCard(account, task, suppliers) && <button className="danger" onClick={async () => {
               if (!await confirmAction(`Excluir a atividade “${task.title}”? O histórico será preservado.`)) return;
               setArchiveError("");
               void run(async () => {
@@ -2289,10 +2295,9 @@ export function TaskDetail({
             </div>
             <p className="formula">
               Horas previstas seguem a configuração individual do card. Horas
-              utilizadas são exigidas para revisão. Conclusão exige gestor e
-              aprovação.
+              utilizadas são exigidas para revisão. A conclusão exige horas aprovadas pelo administrador.
             </p>
-            {account.permissions.includes("approve_hours") &&
+            {account.role === "admin" && account.permissions.includes("approve_hours") &&
               task.status === "review" && (
                 <div className="approval-box">
                   <h3>Aprovação de horas</h3>

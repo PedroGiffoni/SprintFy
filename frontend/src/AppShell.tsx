@@ -60,7 +60,6 @@ const actionLabels: Record<string, string> = {
 const roleNames: Record<string, string> = {
   admin: "Administrador",
   manager: "Gestor",
-  internal: "Usuário interno",
   supplier: "Profissional",
 };
 function Navigation({
@@ -420,6 +419,9 @@ export function AppShell({
       void queryClient.invalidateQueries({ queryKey: ["board"] });
       void queryClient.invalidateQueries({ queryKey: ["tasks"] });
       void queryClient.invalidateQueries({ queryKey: ["suppliers"] });
+      void queryClient.invalidateQueries({ queryKey: ["board-suppliers"] });
+      void queryClient.invalidateQueries({ queryKey: ["assignable-board-suppliers"] });
+      void queryClient.invalidateQueries({ queryKey: ["task"] });
     } catch (error) {
       setProfileError(error instanceof Error ? error.message : "Não foi possível atualizar a foto.");
     } finally {
@@ -437,6 +439,9 @@ export function AppShell({
       void queryClient.invalidateQueries({ queryKey: ["board"] });
       void queryClient.invalidateQueries({ queryKey: ["tasks"] });
       void queryClient.invalidateQueries({ queryKey: ["suppliers"] });
+      void queryClient.invalidateQueries({ queryKey: ["board-suppliers"] });
+      void queryClient.invalidateQueries({ queryKey: ["assignable-board-suppliers"] });
+      void queryClient.invalidateQueries({ queryKey: ["task"] });
     } catch (error) {
       setProfileError(error instanceof Error ? error.message : "Não foi possível remover a foto.");
     } finally {

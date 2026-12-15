@@ -121,11 +121,13 @@ def test_private_cloud_seed_is_idempotent_and_does_not_log_password(tmp_path):
     )
     for _ in range(2):
         result = subprocess.run(
-            [sys.executable, "-m", "app.seed"], env=env, check=True, capture_output=True, text=True
+            [sys.executable, "-m", "app.seed"], env=env, capture_output=True, text=True
         )
         assert password not in result.stdout + result.stderr
+        assert result.returncode == 0, result.stderr
     with sqlite3.connect(database) as conn:
-        assert conn.execute("select count(*) from users").fetchone()[0] == 6
+        assert conn.execute("select count(*) from users").fetchone()[0] == 5
+        assert conn.execute("select id from roles order by id").fetchall() == [("admin",), ("manager",), ("supplier",)]
         stored = conn.execute("select password_hash from users where username='admin'").fetchone()[
             0
         ]

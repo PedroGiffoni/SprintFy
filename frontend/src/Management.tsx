@@ -1,4 +1,6 @@
 import "./professional-form.css";
+import "./board-dialog.css";
+import { FormDialog } from "./FormDialog";
 import { confirmAction } from "./confirmAction";
 import { Link } from "react-router-dom";
 import { X } from "lucide-react";
@@ -497,36 +499,24 @@ export function Suppliers({
     </section>
   );
 }
-function ProfessionalAccessFields({ professionals, boards, linked, activeBoardId }: {
-  professionals: Professional[];
-  boards: ManagedBoard[];
-  linked?: Professional;
-  activeBoardId: number;
-}) {
-  const eligible = linked ? [linked].filter((person) => person.active) : professionals.filter((person) => person.active && !person.user_id);
+function ProfessionalAccessFields({ professionals, linked }: { professionals: Professional[]; linked?: Professional }) {
+  const eligible = (linked ? [linked] : professionals.filter((person) => !person.user_id)).filter((person) => person.active && person.order_codes?.length);
   return <>
-    <div className="form-grid">
-      <Label title="Cadastro profissional">
-        <select name="professional_id" required defaultValue={linked?.active ? linked.id : ""}>
-          <option value="">Selecione um profissional ativo</option>
-          {eligible.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
-        </select>
-      </Label>
-      <Label title="Quadro para acesso">
-        <select name="board_id" required defaultValue={boards.some((board) => board.id === activeBoardId) ? activeBoardId : ""}>
-          <option value="">Selecione um quadro ativo</option>
-          {boards.map((board) => <option key={board.id} value={board.id}>{board.name}</option>)}
-        </select>
-      </Label>
-    </div>
-    {eligible.length === 0 && <p className="muted">Cadastre ou ative um profissional em <Link to="/profissionais">Profissionais</Link> para liberar o acesso.</p>}
+    <Label title="Cadastro profissional">
+      <select name="professional_id" required defaultValue={linked && eligible.some((person) => person.id === linked.id) ? linked.id : ""}>
+        <option value="">Selecione um profissional ativo</option>
+        {eligible.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
+      </select>
+    </Label>
+    <p className="muted">O acesso aos quadros é definido automaticamente pelas O.S. vinculadas ao profissional.</p>
+    {eligible.length === 0 && <p className="muted">Cadastre ou ative o profissional e vincule uma O.S. em <Link to="/profissionais">Profissionais</Link>.</p>}
   </>;
 }
 
 const accountProfileDescriptions = {
-  supplier: "Consulta o Kanban do quadro selecionado e registra horas nas próprias atividades.",
-  manager: "Gerencia atividades e sprints no quadro selecionado, aprova horas e consulta dados financeiros.",
-  admin: "Tem acesso a todos os quadros e administra usuários e configurações.",
+  supplier: "Acessa os quadros das O.S. vinculadas ao seu cadastro e registra horas nas próprias atividades.",
+  manager: "Administra os quadros, tarefas e sprints da equipe terceirizada. Não aprova nem rejeita horas.",
+  admin: "Perfil do Sebrae: administra usuários e configurações e é o único que pode aprovar ou rejeitar horas.",
 };
 
 export function Administration({ run, adminId, activeBoardId }: { run: Run; adminId?: number; activeBoardId: number }) {
@@ -538,7 +528,6 @@ export function Administration({ run, adminId, activeBoardId }: { run: Run; admi
     queryKey: ["permissions"],
     queryFn: () => api<string[]>("/permissions"),
   });
-  const groups = useQuery({ queryKey: ["user-groups"], queryFn: () => api<any[]>("/user-groups") });
   const [role, setRole] = useState<keyof typeof accountProfileDescriptions>("supplier");
   const professionals = useQuery({ queryKey: ["professionals"], queryFn: () => api<Professional[]>("/professionals"), enabled: adminId !== undefined });
   const boards = useQuery({ queryKey: ["boards"], queryFn: () => api<ManagedBoard[]>("/boards"), enabled: adminId !== undefined });
@@ -554,10 +543,6 @@ export function Administration({ run, adminId, activeBoardId }: { run: Run; admi
   const usesAlphanumericPassword = role === "supplier" || role === "manager";
   const [selected, setSelected] = useState<string[]>([]);
   const [editing, setEditing] = useState<any>(null);
-  const [groupEditing, setGroupEditing] = useState<any>(null);
-  const [groupName, setGroupName] = useState("");
-  const [groupDescription, setGroupDescription] = useState("");
-  const [groupMemberIds, setGroupMemberIds] = useState<number[]>([]);
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const values = Object.fromEntries(new FormData(event.currentTarget));
@@ -568,22 +553,11 @@ export function Administration({ run, adminId, activeBoardId }: { run: Run; admi
           username: values.username,
           password: values.password,
           role,
-          ...(role !== "admin" && { board_id: Number(values.board_id) }),
+          ...(role === "manager" && { board_id: Number(values.board_id) }),
           ...(role === "supplier" && { professional_id: Number(values.professional_id) }),
         });
       setEditing(null);
       setSelected([]);
-    });
-  };
-  const submitGroup = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    run(async () => {
-      let saved: any;
-      const payload = { name: groupName.trim(), description: groupDescription.trim(), active: groupEditing?.active ?? true };
-      if (groupEditing) saved = await api(`/user-groups/${groupEditing.id}`, "PUT", payload);
-      else saved = await api<any>("/user-groups", "POST", payload);
-      await api(`/user-groups/${saved.id}/members`, "PUT", { user_ids: groupMemberIds });
-      setGroupEditing(null); setGroupName(""); setGroupDescription(""); setGroupMemberIds([]);
     });
   };
   return (
@@ -632,8 +606,8 @@ export function Administration({ run, adminId, activeBoardId }: { run: Run; admi
             </Label>
           </div>
         )}
-        {!editing && role === "supplier" && adminId !== undefined && professionals.data && boards.data &&
-          <ProfessionalAccessFields professionals={professionals.data} boards={activeBoards} activeBoardId={activeBoardId} />}
+        {!editing && role === "supplier" && adminId !== undefined && professionals.data &&
+          <ProfessionalAccessFields professionals={professionals.data} />}
         {!editing && role === "manager" && boards.data &&
           <Label title="Quadro para acesso">
             <select name="board_id" required defaultValue={activeBoards.some((board) => board.id === activeBoardId) ? activeBoardId : ""}>
@@ -645,7 +619,7 @@ export function Administration({ run, adminId, activeBoardId }: { run: Run; admi
           <fieldset>
             <legend>Permissões explícitas</legend>
             <div className="permissions">
-              {permissions.data?.map((permission) => (
+              {permissions.data?.filter((permission) => permission !== "approve_hours").map((permission) => (
                 <Label key={permission} title={permission}>
                   <input
                     type="checkbox"
@@ -663,7 +637,7 @@ export function Administration({ run, adminId, activeBoardId }: { run: Run; admi
             </div>
           </fieldset>
         )}
-        <button className="primary" disabled={!editing && (adminId === undefined || (role !== "admin" && !boards.data) || (role === "supplier" && !professionals.data))}>
+        <button className="primary" disabled={!editing && (adminId === undefined || (role === "manager" && !boards.data) || (role === "supplier" && !professionals.data))}>
           {editing ? "Salvar permissões" : "Criar usuário"}
         </button>
         {editing && (
@@ -683,7 +657,6 @@ export function Administration({ run, adminId, activeBoardId }: { run: Run; admi
             try {
               await api(`/users/${accessUser.id}/professional-access`, "PUT", {
                 professional_id: Number(values.get("professional_id")),
-                board_id: Number(values.get("board_id")),
               });
               setAccessUser(null);
             } catch (error) {
@@ -695,15 +668,15 @@ export function Administration({ run, adminId, activeBoardId }: { run: Run; admi
           });
         }}>
           <h3 id="professional-access-title">Vincular acesso de {accessUser.username}</h3>
-          {professionals.data && boards.data
-            ? <ProfessionalAccessFields professionals={professionals.data} boards={activeBoards} linked={linkedProfessional(accessUser.id)} activeBoardId={activeBoardId} />
-            : professionals.isError || boards.isError
-              ? <p role="alert">Falha ao carregar cadastros ou quadros. <button type="button" onClick={() => { void professionals.refetch(); void boards.refetch(); }}>Tentar novamente</button></p>
-              : <p role="status">Carregando profissionais e quadros…</p>}
+          {professionals.data
+            ? <ProfessionalAccessFields professionals={professionals.data} linked={linkedProfessional(accessUser.id)} />
+            : professionals.isError
+              ? <p role="alert">Falha ao carregar os cadastros profissionais. <button type="button" onClick={() => { void professionals.refetch(); }}>Tentar novamente</button></p>
+              : <p role="status">Carregando profissionais…</p>}
           {accessError && <p className="rejection" role="alert">{accessError}</p>}
           <div className="actions">
             <button type="button" disabled={accessSaving} onClick={() => setAccessUser(null)}>Cancelar</button>
-            <button className="primary" type="submit" disabled={accessSaving || !professionals.data || !boards.data}>{accessSaving ? "Liberando…" : "Liberar acesso"}</button>
+            <button className="primary" type="submit" disabled={accessSaving || !professionals.data}>{accessSaving ? "Liberando…" : "Liberar acesso"}</button>
           </div>
         </form>
       </dialog>}
@@ -732,14 +705,14 @@ export function Administration({ run, adminId, activeBoardId }: { run: Run; admi
                   </div>}
                 </td>
                 <td>
-                  {user.grants.join(", ") || "Nenhuma concessão adicional"}
+                  {user.grants.filter((permission: string) => user.role === "admin" || permission !== "approve_hours").join(", ") || "Nenhuma concessão adicional"}
                 </td>
                 <td>
                   {adminId !== undefined && user.role !== "supplier" && user.role !== "admin" && (
                     <button
                       onClick={() => {
                         setEditing(user);
-                        setSelected(user.grants);
+                        setSelected(user.grants.filter((permission: string) => permission !== "approve_hours"));
                       }}
                     >
                       Configurar acesso
@@ -758,17 +731,6 @@ export function Administration({ run, adminId, activeBoardId }: { run: Run; admi
           </tbody>
         </table>
       </div>
-      <section className="inline-form" aria-labelledby="groups-title">
-        <h3 id="groups-title">Grupos internos</h3>
-        <p>Grupos organizam a visibilidade de visualizações e widgets compartilhados. Contas de profissionais não podem entrar nesses grupos.</p>
-        <form className="form-grid" onSubmit={submitGroup}>
-          <Label title="Nome do grupo"><input value={groupName} onChange={(event) => setGroupName(event.target.value)} minLength={2} maxLength={100} required placeholder="Ex.: Núcleo de Produto" /></Label>
-          <Label title="Descrição"><input value={groupDescription} onChange={(event) => setGroupDescription(event.target.value)} maxLength={500} /></Label>
-          <Label title="Membros internos"><select multiple value={groupMemberIds.map(String)} onChange={(event) => setGroupMemberIds(Array.from(event.target.selectedOptions, (option) => Number(option.value)))}>{(users.data ?? []).filter((user) => user.role !== "supplier" && user.active).map((user) => <option key={user.id} value={user.id}>{user.username} · {user.role}</option>)}</select></Label>
-          <div className="actions"><button className="primary" disabled={!groupName.trim()}>{groupEditing ? "Salvar grupo" : "Criar grupo"}</button>{groupEditing && <button type="button" onClick={() => { setGroupEditing(null); setGroupName(""); setGroupDescription(""); setGroupMemberIds([]); }}>Cancelar</button>}</div>
-        </form>
-        {groups.isPending ? <Empty>Carregando grupos…</Empty> : groups.isError ? <Empty>{groups.error.message}</Empty> : <div className="planning-list">{groups.data.map((group) => <article className="planning-item" key={group.id}><div><strong>{group.name}</strong><p>{group.description || "Sem descrição"}</p><small>{group.members.map((member: any) => member.username).join(", ") || "Sem membros"} · {group.active ? "Ativo" : "Inativo"}</small></div><div className="actions">{group.active && <button onClick={() => { setGroupEditing(group); setGroupName(group.name); setGroupDescription(group.description); setGroupMemberIds(group.members.map((member: any) => member.id)); }}>Editar</button>}<button className={group.active ? "danger" : ""} onClick={() => run(() => api(`/user-groups/${group.id}`, "PUT", { name: group.name, description: group.description, active: !group.active }))}>{group.active ? "Desativar" : "Reativar"}</button></div></article>)}</div>}
-      </section>
     </section>
   );
 }
@@ -785,7 +747,7 @@ type ManagedBoard = {
 type EligibleBoardMember = { id: number; username: string; role: string; active: boolean; professional_name?: string | null };
 type EligibleBoardProfessional = { id: number; name: string; function: string; user_id: number | null; order_codes: string[] };
 const roleLabels: Record<string, string> = {
-  admin: "Administrador", manager: "Gestor", internal: "Usuário interno", supplier: "Profissional",
+  admin: "Administrador", manager: "Gestor", supplier: "Profissional",
 };
 type ManagedUser = { id: number; username: string; role: string; active: boolean };
 type Professional = {
@@ -1073,9 +1035,16 @@ export function BoardAdministration({
   const [creating, setCreating] = useState(false);
   const [selected, setSelected] = useState<number[]>([]);
   const [selectedProfs, setSelectedProfs] = useState<number[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [expandedBoards, setExpandedBoards] = useState<Record<number, boolean>>({});
-  const startCreate = () => { setEditing(null); setSelected([]); setSelectedProfs([]); setCreating(true); };
+  const closeForm = () => {
+    if (saving) return;
+    setEditing(null); setCreating(false); setSelected([]); setSelectedProfs([]); setSaveError("");
+  };
+  const startCreate = () => { setSaveError(""); setEditing(null); setSelected([]); setSelectedProfs([]); setCreating(true); };
   const startEdit = (board: ManagedBoard) => {
+    setSaveError("");
     setEditing(board);
     setSelected(board.members.filter((member) => eligibleUsers.some((user) => user.id === member.id)).map((member) => member.id));
     setSelectedProfs((board.order_professionals ?? []).map((prof) => prof.id));
@@ -1083,17 +1052,25 @@ export function BoardAdministration({
   };
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (saving) return;
     const values = new FormData(event.currentTarget);
-    run(async () => {
-      await api(editing ? `/boards/${editing.id}` : "/boards", editing ? "PUT" : "POST", {
-        name: String(values.get("name") ?? "").trim(),
-        description: String(values.get("description") ?? "").trim(),
-        order_code: editing?.order_code ?? null,
-        user_ids: selected,
-        ...(editing?.order_code ? { professional_ids: selectedProfs } : {}),
-      });
-      setEditing(null); setCreating(false); setSelected([]); setSelectedProfs([]);
-    });
+    setSaving(true);
+    setSaveError("");
+    void run(async () => {
+      try {
+        await api(editing ? `/boards/${editing.id}` : "/boards", editing ? "PUT" : "POST", {
+          name: String(values.get("name") ?? "").trim(),
+          description: String(values.get("description") ?? "").trim(),
+          order_code: editing?.order_code ?? null,
+          user_ids: selected,
+          ...(editing?.order_code ? { professional_ids: selectedProfs } : {}),
+        });
+        setEditing(null); setCreating(false); setSelected([]); setSelectedProfs([]);
+      } catch (error) {
+        setSaveError(error instanceof Error ? error.message : "Não foi possível salvar o quadro. Tente novamente.");
+        throw error;
+      }
+    }).finally(() => setSaving(false));
   };
   const removeMemberAccess = async (board: ManagedBoard, member: { id: number; username: string; professional_name?: string | null }) => {
     const label = member.professional_name ?? memberNameById.get(member.id) ?? member.username;
@@ -1137,19 +1114,30 @@ export function BoardAdministration({
   return <section className="panel board-administration">
     <div className="page-intro">
       <div><span className="eyebrow">CONFIGURAÇÃO DO ESPAÇO</span><p className="muted">Profissionais vinculados a uma O.S. recebem acesso imediato ao quadro correspondente. Administradores e gestores podem adicionar ou remover acessos sem excluir o profissional.</p></div>
-      {!open && <button className="primary" onClick={startCreate}>+ Criar quadro</button>}
+      <button className="primary" onClick={startCreate}>+ Criar quadro</button>
     </div>
-    {open && <form className="inline-form" onSubmit={submit}>
-      <h3>{editing ? `Editar acesso — ${editing.name}` : "Novo quadro"}</h3>
+    {open && <FormDialog
+      title={editing ? `Gerenciar acessos — ${editing.name}` : "Criar quadro"}
+      description={editing ? "Edite os dados do quadro e escolha quem pode acessá-lo." : "Defina o nome, a descrição e as pessoas com acesso ao novo quadro."}
+      onDismiss={closeForm}
+      busy={saving}
+      wide
+      className="board-access-dialog"
+    >
+    <form className="board-dialog-form board-access-form" onSubmit={submit} aria-busy={saving}>
+      <div className="board-access-fields">
+      <fieldset className="board-dialog-fields" disabled={saving}>
       <div className="form-grid">
         <Label title="Nome do quadro"><input name="name" minLength={2} maxLength={120} defaultValue={editing?.name} required placeholder="Ex.: Demandas internas" /></Label>
         <Label title="Descrição"><input name="description" maxLength={1000} defaultValue={editing?.description} placeholder="Finalidade ou equipe responsável" /></Label>
       </div>
       <fieldset className="board-member-picker"><legend>Usuários e contas autorizadas</legend>
         <p className="muted">Marque para adicionar ou desmarque para remover o acesso a este quadro.</p>
+        {membersQuery.isPending && <p role="status">Carregando contas…</p>}
+        {membersQuery.isError && <p role="alert">Não foi possível carregar as contas. Feche a janela e tente novamente.</p>}
         <div className="board-member-list">{eligibleUsers.map((member) => <label key={member.id}>
           <input type="checkbox" checked={selected.includes(member.id)} disabled={currentUserRole === "manager" && member.id === currentUserId} onChange={(event) => setSelected((current) => event.target.checked ? [...current, member.id] : current.filter((id) => id !== member.id))} />
-          <span><strong>{member.professional_name ? `${member.professional_name} (${member.username})` : member.username}</strong><small>{({ admin: "Administrador · acesso global", manager: "Gestor", internal: "Usuário interno", supplier: "Profissional · somente cards atribuídos" } as Record<string, string>)[member.role] ?? member.role}</small></span>
+          <span><strong>{member.professional_name ? `${member.professional_name} (${member.username})` : member.username}</strong><small>{({ admin: "Administrador · acesso global", manager: "Gestor", supplier: "Profissional · somente cards atribuídos" } as Record<string, string>)[member.role] ?? member.role}</small></span>
         </label>)}</div>
       </fieldset>
       {editing?.order_code && eligibleProfs.length > 0 && (
@@ -1167,8 +1155,15 @@ export function BoardAdministration({
           </label>)}</div>
         </fieldset>
       )}
-      <div className="actions"><button className="primary" disabled={!membersQuery.data}>{editing ? "Salvar quadro e acessos" : "Criar quadro"}</button><button type="button" onClick={() => { setEditing(null); setCreating(false); setSelected([]); setSelectedProfs([]); }}>Cancelar</button></div>
-    </form>}
+      </fieldset>
+      </div>
+      {saveError && <p role="alert" className="board-dialog-error">{saveError}</p>}
+      <div className="profile-dialog-actions">
+        <button type="submit" className="primary" disabled={saving || !membersQuery.data}>{saving ? "Salvando…" : editing ? "Salvar quadro e acessos" : "Criar quadro"}</button>
+        <button type="button" disabled={saving} onClick={closeForm}>Cancelar</button>
+      </div>
+    </form>
+    </FormDialog>}
     {boards.isPending ? <Empty>Carregando quadros…</Empty> : boards.isError ? <Empty>Não foi possível carregar os quadros.</Empty> : <div className="board-admin-list">{(boards.data ?? []).map((board) => {
       const memberIdsSet = new Set(board.members.map((m) => m.id));
       const extraProfs = (board.order_professionals ?? []).filter((p) => !p.user_id || !memberIdsSet.has(p.user_id));

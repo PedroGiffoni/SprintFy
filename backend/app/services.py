@@ -304,6 +304,7 @@ def task_payload(db, user, task):
             "created_at",
         )
     }
+    result["can_delete"] = user.role in {"admin", "manager", "supplier"}
     if task.parent_id:
         parent_query = scoped_tasks(db, user) if user.role == "supplier" else select(Task)
         parent = db.scalar(parent_query.where(Task.id == task.parent_id))
@@ -568,6 +569,7 @@ def task_payloads_batch(db, user, tasks):
                 "created_at",
             )
         }
+        result["can_delete"] = user.role in {"admin", "manager", "supplier"}
         if task.parent_id:
             if task.parent_id in parent_numbers:
                 result["parent_activity_number"] = parent_numbers[task.parent_id]
@@ -644,7 +646,7 @@ def validate_fields(fields, values):
             fail("Tipo de campo indisponível nesta versão.")
         if set(field["required_for"]) - set(STATUSES):
             fail("Etapa inválida na obrigatoriedade.")
-        roles = {"admin", "manager", "internal", "supplier"}
+        roles = {"admin", "manager", "supplier"}
         if set(field["visible_to"]) - roles or set(field["editable_by"]) - roles:
             fail("Perfil inválido no campo.")
         if kind == "native":
@@ -880,7 +882,7 @@ def move_task(db, user, task, data):
             title = columns_by_key[data.status].title if data.status in columns_by_key else "Homologação"
             fail(f"Preencha as horas utilizadas para mover esta atividade para {title}.")
         if destination_is_done and (not manager or task.approval != "approved"):
-            fail("Conclusão exige gestor e horas aprovadas.", 403)
+            fail("Conclusão exige administrador ou gestor e horas aprovadas pelo administrador.", 403)
     if destination_is_done:
         required = {
             "Descrição": task.description,

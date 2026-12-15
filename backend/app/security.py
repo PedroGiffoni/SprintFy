@@ -35,8 +35,7 @@ INTERNAL_WORKSPACE_PERMISSIONS = {
 
 
 DEFAULT_ACCOUNT_GRANTS = {
-    "manager": PERMISSIONS - {"manage_users"},
-    "internal": {"create_tasks", "configure_cards", "export_data"},
+    "manager": PERMISSIONS - {"manage_users", "approve_hours"},
 }
 
 
@@ -46,7 +45,9 @@ def effective_permissions(user):
         return set()
     if user.role == "admin":
         return set(PERMISSIONS)
-    return set(user.grants) | INTERNAL_WORKSPACE_PERMISSIONS
+    if user.role != "manager":
+        return set()
+    return (set(user.grants) | INTERNAL_WORKSPACE_PERMISSIONS) - {"approve_hours"}
 
 
 def allowed(user, permission):
@@ -107,7 +108,12 @@ def list_visible_boards(db, user):
     query = select(Board).where(Board.active.is_(True)).order_by(Board.name, Board.id)
     if user.role != "admin":
         query = query.join(BoardMember, BoardMember.board_id == Board.id).where(BoardMember.user_id == user.id)
-    return list(db.scalars(query))
+    rows = list(db.scalars(query))
+    if user.role == "supplier":
+        professional = supplier_for(db, user)
+        codes = {code.strip().lower() for code in (professional.order_codes or []) if code and code.strip()} if professional and professional.active else set()
+        rows = [board for board in rows if (board.order_code or "").strip().lower() in codes]
+    return rows
 
 
 def board_list_payload(db, user):
@@ -174,9 +180,9 @@ def active_internal_user(db, identity):
     if identity is None:
         return None
     user = db.get(User, identity)
-    if not user or not user.active or user.role == "supplier":
+    if not user or not user.active or user.role not in {"admin", "manager"}:
         raise HTTPException(
             422,
-            {"code": "INVALID_ASSIGNEE", "message": "Responsável interno indisponível."},
+            {"code": "INVALID_ASSIGNEE", "message": "Responsável de gestão indisponível."},
         )
     return user

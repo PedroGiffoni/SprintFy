@@ -21,6 +21,7 @@ import {
   X,
 } from "lucide-react";
 import { HoursErrorDialog } from "./HoursErrorDialog";
+import { OperationSuccess } from "./OperationSuccess";
 import { api, setActiveBoardId, setCsrf } from "./api";
 import { sprintListQuery } from "./sprintQueries";
 import {
@@ -208,7 +209,8 @@ export function Login({ onLogin }: { onLogin: (user: Account) => void }) {
 export default function App() {
   const client = useQueryClient();
   const [account, setAccount] = useState<Account | null>(null);
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState<{ message: string; kind: "success" | "error"; id: number } | null>(null);
+  const noticeSequence = useRef(0);
   const [hoursError, setHoursError] = useState("");
   const hoursErrorTrigger = useRef<HTMLElement | null>(null);
   const [busy, setBusy] = useState(false);
@@ -265,20 +267,20 @@ export default function App() {
   const run: Run = async (action) => {
     const trigger = document.activeElement as HTMLElement | null;
     setBusy(true);
-    setNotice("");
+    setNotice(null);
     try {
       await action();
       await client.invalidateQueries({
         predicate: (query) => query.queryKey[0] !== "session",
       });
-      setNotice("Operação realizada.");
+      setNotice({ message: "Operação realizada.", kind: "success", id: ++noticeSequence.current });
     } catch (error) {
       const message = (error as Error).message;
       if (/Preencha as horas (previstas|utilizadas)/i.test(message)) {
         hoursErrorTrigger.current = trigger;
         setHoursError(message);
       } else {
-        setNotice(message);
+        setNotice({ message, kind: "error", id: ++noticeSequence.current });
       }
     } finally {
       setBusy(false);
@@ -308,7 +310,7 @@ export default function App() {
       name: selected.owner_id === account?.id ? selected.name : "",
       shared: selected.owner_id === account?.id && selected.shared,
       shared_roles: selected.owner_id === account?.id ? selected.shared_roles : [],
-      shared_group_ids: selected.owner_id === account?.id ? selected.shared_group_ids : [],
+      shared_group_ids: [],
     });
     setSavingFilter(false);
   };
@@ -321,7 +323,7 @@ export default function App() {
       name: savedFilterDraft.name.trim(),
       query: jqlDraft.trim(),
       shared_roles: savedFilterDraft.shared ? savedFilterDraft.shared_roles : [],
-      shared_group_ids: savedFilterDraft.shared ? savedFilterDraft.shared_group_ids : [],
+      shared_group_ids: [],
     };
     const result = await api<SavedFilter>(
       existing ? `/saved-filters/${existing.id}` : "/saved-filters",
@@ -357,11 +359,6 @@ export default function App() {
     queryKey: ["saved-filters"],
     queryFn: () => api<SavedFilter[]>("/saved-filters"),
     enabled: !!account,
-  });
-  const savedFilterGroups = useQuery({
-    queryKey: ["saved-filter-groups"],
-    queryFn: () => api<{ id: number; name: string }[]>("/directory/groups"),
-    enabled: !!account?.permissions.includes("manage_planning"),
   });
   const sprints = useQuery({
     ...sprintListQuery(account?.active_board_id),
@@ -419,10 +416,11 @@ export default function App() {
               onDismiss={() => setHoursError("")}
             />
           )}
-          {notice && (
+          {notice?.kind === "success" && <OperationSuccess key={notice.id} onDismiss={() => setNotice(null)} />}
+          {notice?.kind === "error" && (
             <div className="notice" role="status">
-              {notice}
-              <button aria-label="Fechar aviso" onClick={() => setNotice("")}>
+              {notice.message}
+              <button aria-label="Fechar aviso" onClick={() => setNotice(null)}>
                 <X size={18} aria-hidden="true" />
               </button>
             </div>
@@ -587,7 +585,7 @@ export default function App() {
                   </button>
                   <button type="button" disabled={!jqlDraft.trim() || savedFilters.isPending} onClick={() => {
                     const selected = savedFilters.data?.find((item) => String(item.id) === selectedSavedFilterId && item.owner_id === account.id);
-                    if (selected) setSavedFilterDraft({ name: selected.name, shared: selected.shared, shared_roles: selected.shared_roles, shared_group_ids: selected.shared_group_ids });
+                    if (selected) setSavedFilterDraft({ name: selected.name, shared: selected.shared, shared_roles: selected.shared_roles, shared_group_ids: [] });
                     else setSavedFilterDraft({ name: "", shared: false, shared_roles: [], shared_group_ids: [] });
                     setSavingFilter((value) => !value);
                   }}>{savingFilter ? "Fechar salvamento" : "Salvar filtro…"}</button>
@@ -601,8 +599,8 @@ export default function App() {
                 {savingFilter && <div className="saved-filter-editor">
                   <Label title="Nome do filtro"><input autoFocus maxLength={100} value={savedFilterDraft.name} onChange={(event) => setSavedFilterDraft({ ...savedFilterDraft, name: event.target.value })} placeholder="Ex.: Itens atrasados da sprint" /></Label>
                   {can("manage_planning") && <div className="share-role-options">
-                    <label><input type="checkbox" checked={savedFilterDraft.shared} onChange={(event) => setSavedFilterDraft({ ...savedFilterDraft, shared: event.target.checked, shared_roles: event.target.checked ? (savedFilterDraft.shared_roles.length ? savedFilterDraft.shared_roles : ["admin", "manager", "internal"]) : [], shared_group_ids: event.target.checked ? savedFilterDraft.shared_group_ids : [] })} /> Compartilhar filtro com equipe interna</label>
-                    {savedFilterDraft.shared && <><span>Perfis:</span>{(["admin", "manager", "internal"] as const).map((role) => <label key={role}><input type="checkbox" checked={savedFilterDraft.shared_roles.includes(role)} onChange={(event) => setSavedFilterDraft({ ...savedFilterDraft, shared_roles: event.target.checked ? [...savedFilterDraft.shared_roles, role] : savedFilterDraft.shared_roles.filter((item) => item !== role) })} />{{ admin: "Administradores", manager: "Gestores", internal: "Equipe interna" }[role]}</label>)}{(savedFilterGroups.data ?? []).length > 0 && <><span>Grupos:</span>{savedFilterGroups.data?.map((group) => <label key={group.id}><input type="checkbox" checked={savedFilterDraft.shared_group_ids.includes(group.id)} onChange={(event) => setSavedFilterDraft({ ...savedFilterDraft, shared_group_ids: event.target.checked ? [...savedFilterDraft.shared_group_ids, group.id] : savedFilterDraft.shared_group_ids.filter((id) => id !== group.id) })} />{group.name}</label>)}</>}</>}
+                    <label><input type="checkbox" checked={savedFilterDraft.shared} onChange={(event) => setSavedFilterDraft({ ...savedFilterDraft, shared: event.target.checked, shared_roles: event.target.checked ? (savedFilterDraft.shared_roles.length ? savedFilterDraft.shared_roles : ["admin", "manager"]) : [], shared_group_ids: event.target.checked ? savedFilterDraft.shared_group_ids : [] })} /> Compartilhar filtro com administradores e gestores</label>
+                    {savedFilterDraft.shared && <><span>Perfis:</span>{(["admin", "manager"] as const).map((role) => <label key={role}><input type="checkbox" checked={savedFilterDraft.shared_roles.includes(role)} onChange={(event) => setSavedFilterDraft({ ...savedFilterDraft, shared_roles: event.target.checked ? [...savedFilterDraft.shared_roles, role] : savedFilterDraft.shared_roles.filter((item) => item !== role) })} />{{ admin: "Administradores", manager: "Gestores" }[role]}</label>)}</>}
                   </div>}
                   <button type="button" className="primary" disabled={!savedFilterDraft.name.trim() || !jqlDraft.trim() || (savedFilterDraft.shared && !savedFilterDraft.shared_roles.length && !savedFilterDraft.shared_group_ids.length)} onClick={saveCurrentFilter}>{savedFilters.data?.some((item) => String(item.id) === selectedSavedFilterId && item.owner_id === account.id) ? "Atualizar filtro" : "Salvar filtro"}</button>
                   <small>Filtros compartilhados respeitam as permissões e o escopo dos cards de cada pessoa.</small>
@@ -688,7 +686,7 @@ export default function App() {
                     query={params.toString()}
                     suppliers={suppliers.data ?? []}
                     canCreate={can("create_tasks")}
-                    canDelete={false}
+                    canDelete={true}
                     run={run}
                     open={setOpened}
                   />

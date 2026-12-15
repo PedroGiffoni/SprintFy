@@ -281,8 +281,8 @@ export function filterBoardTasks(
 }
 
 export function ViewTools({
-  views, activeId, currentUserId, layout, query, groupBy, sortBy, zoom, fields, visibleFields, sliceBy, sliceValue, sliceOptions, sumBy, descending, financial, shared, sharedRoles, sharedGroupIds, groups, canShare,
-  onSelect, onLayout, onQuery, onGroup, onSort, onZoom, onToggleField, onMoveField, onSliceBy, onSliceValue, onSum, onDirection, onRename, onMoveView, onShared, onSharedRoles, onSharedGroupIds,
+  views, activeId, currentUserId, layout, query, groupBy, sortBy, zoom, fields, visibleFields, sliceBy, sliceValue, sliceOptions, sumBy, descending, financial, shared, sharedRoles, canShare,
+  onSelect, onLayout, onQuery, onGroup, onSort, onZoom, onToggleField, onMoveField, onSliceBy, onSliceValue, onSum, onDirection, onRename, onMoveView, onShared, onSharedRoles,
   onSave, onDuplicate, onDelete,
 }: {
   views: SavedProjectView[]; activeId: number | null; currentUserId: number; layout: ViewLayout; query: string; advancedQuery?: string;
@@ -365,7 +365,7 @@ export function ViewTools({
         <p className="project-filter-help">Filtros rápidos: texto livre, status, supplier, sprint, priority, label, approval, due, created, has/no e field.ID. Use vírgulas para opções alternativas e “-” para excluir. Ex.: <code>status:review,-label:urgente,due:2026-11-01..2026-12-31</code></p>
         <div className="project-view-save">
           <label aria-label="Nome da visualização"><input value={newName} onChange={(event) => setNewName(event.target.value)} placeholder="Nome da nova visualização" /></label>
-          {canShare && <div className="share-view-option"><label><input type="checkbox" checked={shared} onChange={(event) => onShared(event.target.checked)} /> Compartilhar visualização</label>{shared && <div className="share-role-options" aria-label="Públicos com acesso"><span>Perfis internos:</span>{(["admin", "manager", "internal"] as const).map((role) => <label key={role}><input type="checkbox" checked={sharedRoles.includes(role)} onChange={(event) => onSharedRoles(event.target.checked ? [...sharedRoles, role] : sharedRoles.filter((item) => item !== role))} />{{admin:"Administradores",manager:"Gestores",internal:"Equipe interna"}[role]}</label>)}{groups.length > 0 && <><span>Grupos:</span>{groups.map((group) => <label key={group.id}><input type="checkbox" checked={sharedGroupIds.includes(group.id)} onChange={(event) => onSharedGroupIds(event.target.checked ? [...sharedGroupIds, group.id] : sharedGroupIds.filter((id) => id !== group.id))} />{group.name}</label>)}</>}</div>}</div>}
+          {canShare && <div className="share-view-option"><label><input type="checkbox" checked={shared} onChange={(event) => onShared(event.target.checked)} /> Compartilhar visualização</label>{shared && <div className="share-role-options" aria-label="Públicos com acesso"><span>Perfis:</span>{(["admin", "manager"] as const).map((role) => <label key={role}><input type="checkbox" checked={sharedRoles.includes(role)} onChange={(event) => onSharedRoles(event.target.checked ? [...sharedRoles, role] : sharedRoles.filter((item) => item !== role))} />{{admin:"Administradores",manager:"Gestores"}[role]}</label>)}</div>}</div>}
           <button onClick={() => { onSave(newName.trim() || undefined); setNewName(""); }}><Plus size={15} /> Salvar como nova</button>
           {activeId !== null && <>{activeOwned && <><button onClick={() => onSave()}><Save size={15} /> Salvar alterações</button><button onClick={onRename}><Pencil size={15} /> Renomear</button><button className="danger" onClick={onDelete}><Trash2 size={15} /> Excluir</button></>}<button onClick={onDuplicate}><Copy size={15} /> Duplicar</button></>}
         </div>

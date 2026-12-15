@@ -43,7 +43,7 @@ No aplicativo, o rodapé alinha as marcas Sebrae e Sprintfy lado a lado. A Sprin
 
 ## ✦ Uma visão compartilhada do trabalho
 
-Sprintfy reúne planejamento, execução e acompanhamento em uma aplicação web em português. A equipe organiza o backlog, personaliza cada card, planeja sprints e acompanha o Kanban. O profissional acessa suas atividades e informa horas; o gestor autorizado revisa os apontamentos e acompanha as entregas.
+Sprintfy reúne planejamento, execução e acompanhamento em uma aplicação web em português. A equipe organiza o backlog, personaliza cada card, planeja sprints e acompanha o Kanban. O profissional acessa suas atividades e informa horas; o gestor organiza os quadros e acompanha as entregas; o administrador do Sebrae aprova ou rejeita os apontamentos.
 
 Os relatórios conectam esse fluxo ao histórico: **quanto tempo um card passou em cada fase, quando foi movimentado, quantos ciclos teve e como a sprint evoluiu**. Informações financeiras seguem permissões específicas no servidor.
 
@@ -76,12 +76,16 @@ flowchart LR
 
 - **Quem cria o card** escolhe incluir horas previstas e se a resposta será obrigatória.
 - **O profissional responsável** informa as horas; horas utilizadas positivas são exigidas para revisão.
-- **O gestor com `approve_hours`** aprova ou rejeita a versão enviada. Somente gestor conclui, após aprovação.
+- **Somente o administrador** aprova ou rejeita a versão enviada. Administrador e gestor podem concluir o card após a aprovação das horas pelo administrador.
 - **O backend** valida escopo, transição, campos e versão antes de persistir qualquer alteração.
 
 ## 🗂️ Quadros separados por equipe
 
-A aplicação pode manter vários quadros independentes para, por exemplo, demandas internas e trabalho de profissionais. **Somente administradores** criam quadros e gerenciam quais contas têm acesso. O administrador vê todos os quadros; os demais usuários veem os quadros em que foram incluídos. Gestores e usuários internos não podem conceder acesso por conta própria.
+A aplicação pode manter vários quadros independentes para, por exemplo, demandas internas e trabalho de profissionais. **Administradores e gestores** criam quadros e gerenciam os acessos conforme seu escopo. O administrador vê todos os quadros; os demais usuários veem os quadros em que foram incluídos.
+
+Em **Quadros e acessos**, os botões **Criar quadro** e **Gerenciar acessos** abrem formulários flutuantes centralizados, no mesmo padrão dos demais cadastros. Eles mantêm os dados e seleções ao ocorrer um erro, mostram a mensagem na própria janela e permitem fechar por **Cancelar**, **X** ou **Esc**. Durante o salvamento, os controles ficam bloqueados para evitar envios duplicados.
+
+Na revisão anterior à publicação, passaram **51 casos distintos do backend**, incluindo migração, permissões, fotos, exclusão de cards, instalação em banco vazio e carga de demonstração executada duas vezes. As janelas de quadros também foram conferidas no Chrome em 390 e 1280 px, com dados simulados, salvamento, erro, teclado e controles visíveis durante a rolagem.
 
 Cada quadro isola tarefas, sprints, colunas, views, filtros, releases, componentes, capacidade, workflows, automações, dashboards e eventos de desenvolvimento. A seleção do quadro é enviada à API, que aplica o escopo no servidor em consultas, alterações e arquivos exportados. Ser membro de um quadro não amplia as permissões do papel: **profissionais continuam vendo apenas atividades atribuídas a eles**, sem tarifas, custos, relatórios ou auditoria interna.
 
@@ -108,9 +112,9 @@ O primeiro quadro preserva os dados anteriores à separação. A migração `004
 - Ao redimensionar a janela, o quadro ajusta as colunas ao espaço disponível e mantém títulos e controles legíveis. Quando a barra de navegação aparecer, use Tab para focá-la e as setas para rolar o quadro.
 - Fluxo nativo sequencial: Backlog → A fazer → Em produção → Homologação → Concluído. Pulos e retornos não autorizados são bloqueados no servidor.
 - Arrastar cards com prévia que acompanha o cursor; também é possível mover por menu/teclado. A ordem e a etapa são persistidas com controle de concorrência.
-- Admin e Gestor podem excluir quadros adicionais aos quais têm acesso e sprints planejadas sem vínculos. Somente Admin pode excluir atividades pelo Backlog ou pelo topo de um card. As exclusões preservam o histórico e os apontamentos.
-- Novas contas recebem as permissões padrão do perfil na criação. Gestores recebem os acessos de gestão, incluindo aprovação de horas, e administradores recebem acesso administrativo.
-- Ao criar uma conta de profissional pela administração, selecione o cadastro ativo e o quadro que a conta poderá acessar. Use **Vincular acesso** para completar contas criadas anteriormente.
+- Admin e Gestor podem excluir quadros adicionais aos quais têm acesso e sprints planejadas sem vínculos. Admin e Gestor podem excluir cards dos quadros a que têm acesso; Profissionais podem excluir apenas os atribuídos à própria conta, pela lixeira do card, pelo Backlog ou pelos detalhes. As exclusões preservam o histórico e os apontamentos.
+- Novas contas recebem as permissões padrão do perfil na criação. Gestores recebem os acessos de gestão, sem aprovação de horas, e administradores recebem acesso administrativo e decisão sobre horas.
+- Ao criar uma conta de profissional pela administração, selecione o cadastro ativo com O.S. vinculada. O acesso aos quadros dessas O.S. é automático, sem escolher um quadro no formulário. Use **Vincular acesso** para completar contas criadas anteriormente.
 - Ao criar contas de profissionais e gestores, use uma senha de pelo menos 8 caracteres com letras e números. Administradores e equipe interna também usam o mínimo de 8 caracteres.
 - Em **Perfil e contatos**, cada conta pode editar seu nome, foto e dados de acesso. Administradores podem restaurar o usuário e a senha iniciais de outras contas, encerrando as sessões em aberto. Para contas anteriores à migração, a restauração usa as credenciais vigentes no momento da migração. A foto do responsável aparece no rodapé do card do Kanban.
 - No menu **Gestão**, O.S., Catálogo de serviços, Projetos, Profissionais e Aprovações de horas aparecem somente para administradores. Relatórios segue as permissões do perfil.
@@ -153,16 +157,16 @@ Os gráficos são carregados sob demanda ao abrir o painel ou os relatórios, ap
 - Análise de card: tempo acumulado e atual em cada etapa, datas de entrada/saída, ciclos de produção e reabertura, lead time, idade, mudanças, relações e dados permitidos do card.
 - Análise ágil por sprint: burndown de cards e esforço, burnup, fluxo cumulativo, tempo de ciclo, control chart com dispersão e percentis, velocidade em horas planejadas, progresso e snapshot de encerramento.
 - Relatórios de release e épico incluem cards, status, prazo, esforço, componentes e hierarquia; filtros aplicados restringem tanto a tabela quanto os indicadores.
-- Em **Relatórios**, exporte o **Relatório de Atividades** e o **Relatório Técnico Mensal** em HTML a partir dos cards concluídos com aprovação vigente no mês. Admin e Gestor podem exportar. Descrição, O.S., projeto, serviço do catálogo e profissional são obrigatórios no cadastro e na edição. O técnico pode incluir faturamento com autorização financeira.
+- Em **Relatórios**, exporte o **Relatório de Atividades** e o **Relatório Técnico Mensal** em HTML a partir dos cards concluídos com aprovação vigente no mês. Admin e Gestor podem exportar. A aprovação das horas dos cards permanece exclusiva do Admin. Descrição, O.S., projeto, serviço do catálogo e profissional são obrigatórios no cadastro e na edição. O técnico pode incluir faturamento com autorização financeira.
 - Exportação real em **XLSX, PDF e HTML** respeita filtros, quadro, escopo do usuário e permissões financeiras. Profissionais não têm menu, rota API ou exportação de relatórios.
 - Métricas descrevem contagens, tempos corridos e horas registradas. Percentis de ciclo não são metas/SLA; idade média considera cards abertos. Custos consolidados usam horas aprovadas e snapshot tarifário.
 
 ### Usuários, contatos e notificações
 
-- Papéis: administrador, gestor, usuário interno e profissional. Concessões explícitas controlam ações como gestão de usuários, quadros, profissionais, tarifas, sprints, workflows, automações, capacidade, aprovação, finanças e exportações.
+- Papéis: administrador, gestor e profissional. O antigo perfil usuário interno foi convertido em gestor pela migração `0060`. Concessões explícitas controlam ações como gestão de usuários, quadros, profissionais, tarifas, sprints, workflows, automações, capacidade, aprovação, finanças e exportações.
 - O menu do perfil contém apenas **Editar perfil** e **Sair**. A edição reúne nome, contatos, fotografia e dados de acesso.
 - A alternância de tema claro/escuro fica no cabeçalho, ao lado das notificações, com preferência persistida no navegador.
-- **Administração e permissões** abre diretamente no cadastro e nos controles de acesso, sem seletor de quadro ou filtros gerais no topo. O campo **Quadro para acesso** do cadastro continua disponível.
+- **Administração e permissões** abre diretamente no cadastro e nos controles de acesso, sem seletor de quadro ou filtros gerais no topo. O campo **Quadro para acesso** aparece apenas na criação de gestores; profissionais herdam os quadros das O.S. do cadastro. Grupos internos foram retirados da administração.
 - Observadores por card, notificações internas e assinaturas diárias/semanais de filtros. E-mail e Web Push são opcionais e exigem configuração; mensagens externas são genéricas.
 - Profissional consulta somente cards atribuídos a sua conta no quadro autorizado, informa/edita horas e acompanha a decisão de aprovação. Não acessa profissional/tarifa, custos, relatórios, dashboards de gestão ou auditoria interna.
 
@@ -309,9 +313,8 @@ Em Linux/macOS, substitua os executáveis do virtualenv por `.venv/bin/python` e
 | Usuário | Experiência disponível |
 | :--- | :--- |
 | `admin` | Administração e todas as permissões |
-| `gestor` | Demandas, sprints, profissionais/tarifas, aprovação e acesso financeiro |
+| `gestor` | Demandas, sprints, profissionais/tarifas e acesso financeiro; sem aprovação de horas |
 | `gestor_sem_aprovacao` | Gestão operacional; sem aprovação de horas e sem finanças |
-| `interno` | Criação de tarefas, configuração de cards, sprints e exportações operacionais |
 | `fornecedor` | Ana Exemplo: tarefas próprias e horas; sem acesso a relatórios |
 | `fornecedor2` | Bruno Exemplo: mesmo isolamento, sem relatórios nem acesso às tarefas de Ana |
 
@@ -387,7 +390,7 @@ Gestao_de_Demandas/
 
 Sessões usam cookie **HttpOnly**, com `Secure` em HTTPS; mutações exigem proteção CSRF. Autorização e isolamento de profissionais são aplicados na API, inclusive nos detalhes por ID, anexos e exportações. Tarifas e custos não são enviados ao profissional. Configurações de card, transições, decisões de horas e mudanças relevantes têm trilha de auditoria.
 
-Papel e permissão são distintos: um gestor sem concessão explícita não aprova horas nem acessa finanças. Conflitos de versão exigem recarregar antes de tentar novamente. Consulte a [matriz de permissões](docs/PERMISSIONS.md) e as [decisões de negócio](docs/DECISIONS.md).
+Papel e permissão são distintos: somente administradores aprovam ou rejeitam horas, inclusive quando um gestor tem uma concessão antiga de aprovação. Finanças exigem perfil de gestão e as concessões correspondentes. Conflitos de versão exigem recarregar antes de tentar novamente. Consulte a [matriz de permissões](docs/PERMISSIONS.md) e as [decisões de negócio](docs/DECISIONS.md).
 
 ## ⚙️ Configuração e banco local
 
@@ -435,6 +438,28 @@ Acesse **[localhost:8080](http://localhost:8080)**. O volume `postgres-data` pre
 
 </details>
 
+## 🖼️ Fotos dos responsáveis e exclusão de cards
+
+As fotos dos responsáveis são consultadas pelo card e pelos quadros autorizados ao usuário, mesmo quando o navegador não envia o identificador do quadro na requisição da imagem. Trocar ou remover uma foto atualiza os dados das sessões online na consulta periódica. Imagens indisponíveis exibem a inicial do responsável; uma nova versão da foto volta a ser carregada.
+
+Cada card do Kanban tem uma **lixeira** para quem pode excluí-lo: **Admin e Gestor** nos quadros acessíveis, e **Profissional somente nos próprios cards atribuídos**. A mesma regra vale nos detalhes e no servidor. A exclusão pede confirmação, preserva histórico e apontamentos, respeita a versão do card e impede excluir pais com filhos ativos.
+
+Validação local de fotos e exclusão: **21 testes do backend**, **54 testes unitários do frontend**, **17 testes no Chrome** e compilação aprovados. Inclui foto atualizada entre duas sessões, imagem indisponível, cancelamento da exclusão e permissões por perfil. Os testes de navegador usam dados simulados; os testes de backend usam banco SQLite isolado.
+
+## 🔐 Três perfis e aprovação de horas pelo Sebrae
+
+| Perfil | Responsabilidade |
+| --- | --- |
+| **Administrador** | Representa o Sebrae, administra contas e configurações e é o único que pode aprovar ou rejeitar horas. |
+| **Gestor** | Organiza quadros, tarefas e sprints da equipe terceirizada. Não pode aprovar/rejeitar horas, mesmo com uma concessão antiga. |
+| **Profissional** | Registra horas nas próprias atividades e acessa os quadros das O.S. vinculadas ao seu cadastro. |
+
+Na criação e no vínculo de acesso profissional, escolha apenas o cadastro ativo que já tenha O.S. O sistema libera todos os quadros ativos correspondentes. Alterações das O.S. do profissional reconciliam os acessos. Grupos internos e suas opções de compartilhamento foram descontinuados; seus registros históricos permanecem no banco.
+
+**Migração necessária:** execute `alembic upgrade head` antes de iniciar esta versão. A migração `0060` converte contas `internal` para `manager`, mantendo IDs, nomes de usuário, senhas e quadros. Remove aprovação de horas dos não administradores e adapta as configurações de perfis. Configurações de campos recebem uma nova versão, preservando os retratos anteriores. Não reescreve apontamentos, decisões anteriores nem autoria do histórico. O downgrade não restaura automaticamente permissões ou perfis antigos.
+
+Validação local desta mudança: **27 testes do backend**, **54 testes unitários do frontend** e **12 testes no Chrome** aprovados, incluindo criação/vínculo profissional sem quadro manual, decisões de horas por perfil, sincronização do Kanban e o card flutuante de sucesso. A migração também foi conferida em uma cópia SQLite isolada; isso não substitui E2E com PostgreSQL. A compilação mantém o aviso já existente de JavaScript acima de 500 kB.
+
 ## 🔄 Tarefas vinculadas ao quadro e atualização entre pessoas
 
 - **O.S. automática e fixa:** a criação usa a O.S. vinculada ao quadro. Quadros sem vínculo pedem sua configuração antes de criar tarefas. O servidor também rejeita O.S. incompatível.
@@ -447,6 +472,8 @@ Acesse **[localhost:8080](http://localhost:8080)**. O volume `postgres-data` pre
 A sincronização usa consultas periódicas, sem WebSocket: não é instantânea e depende da conexão. Ao reabrir a página, avisos antigos não são reapresentados como novos. Nenhuma migração de banco é necessária. Consulte o [escopo e a validação](docs/BOARD-CONTEXT-SYNC.md).
 
 ## 🧭 Navegação e automações simplificadas
+
+As confirmações **Operação realizada** aparecem em um card flutuante centralizado na tela, inclusive com a página rolada. O aviso fecha após **3 segundos**, ao clicar fora ou no X. Cada nova operação reinicia esse prazo. O card acompanha os temas claro/escuro e o tamanho da tela; mensagens de erro continuam disponíveis para leitura, sem fechamento automático.
 
 O cabeçalho oferece o botão de tema ao lado das notificações. No menu do perfil, ficam apenas **Editar perfil** e **Sair**. Em telas de 320 px, os espaçamentos e a marca se ajustam para manter os botões inteiros e com área de toque preservada.
 

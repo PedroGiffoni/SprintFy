@@ -57,7 +57,7 @@ function nativeDefinition(key: NonNullable<Field["native_key"]>): Field {
     native_key: key,
     options: [],
     required_for: [],
-    visible_to: ["admin", "manager", "internal", "supplier"],
+    visible_to: ["admin", "manager", "supplier"],
     editable_by: ["estimated_minutes", "used_minutes"].includes(key)
       ? ["supplier"]
       : [],
@@ -411,8 +411,8 @@ export function FieldBuilder({ task, run }: { task: Task; run: Run }) {
           type: key,
           options: [],
           required_for: [],
-          visible_to: ["admin", "manager", "internal", "supplier"],
-          editable_by: ["admin", "manager", "internal", "supplier"],
+          visible_to: ["admin", "manager", "supplier"],
+          editable_by: ["admin", "manager", "supplier"],
         },
       ]);
   }
@@ -628,7 +628,7 @@ export function FieldBuilder({ task, run }: { task: Task; run: Run }) {
                               })
                             }
                           >
-                            {["admin", "manager", "internal", "supplier"].map(
+                            {["admin", "manager", "supplier"].map(
                               (role) => (
                                 <option key={role}>{role}</option>
                               ),

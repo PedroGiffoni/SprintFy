@@ -71,7 +71,7 @@ class PushSubscriptionInput(Input):
 class UserInput(Input):
     username: str = Field(min_length=3, max_length=120)
     password: str = Field(min_length=8, max_length=256)
-    role: str
+    role: Literal["admin", "manager", "supplier"]
     grants: list[str] = []
     professional_id: StrictInt | None = Field(default=None, gt=0)
     board_id: StrictInt | None = Field(default=None, gt=0)
@@ -79,7 +79,6 @@ class UserInput(Input):
 
 class ProfessionalAccessInput(Input):
     professional_id: StrictInt = Field(gt=0)
-    board_id: StrictInt = Field(gt=0)
 
 
 class CredentialsInput(Input):
@@ -237,7 +236,7 @@ class SavedViewInput(Input):
     layout: Literal["board", "table", "timeline", "calendar"] = "board"
     config: dict = Field(default_factory=dict)
     shared: bool = False
-    shared_roles: list[Literal["admin", "manager", "internal"]] = Field(
+    shared_roles: list[Literal["admin", "manager"]] = Field(
         default_factory=list, max_length=3
     )
     shared_group_ids: list[StrictInt] = Field(default_factory=list, max_length=50)
@@ -258,7 +257,7 @@ class SavedFilterInput(Input):
     name: str = Field(min_length=1, max_length=100)
     query: str = Field(max_length=1000)
     shared: bool = False
-    shared_roles: list[Literal["admin", "manager", "internal"]] = Field(
+    shared_roles: list[Literal["admin", "manager"]] = Field(
         default_factory=list, max_length=3
     )
     shared_group_ids: list[StrictInt] = Field(default_factory=list, max_length=50)
@@ -360,7 +359,7 @@ class CalendarExportInput(Input):
 
 class WorkflowTypeRule(Input):
     enabled: bool = True
-    roles: list[Literal["admin", "manager", "internal", "supplier"]] = Field(
+    roles: list[Literal["admin", "manager", "supplier"]] = Field(
         default_factory=list, max_length=4
     )
     required_fields: list[str] = Field(default_factory=list, max_length=20)
@@ -502,7 +501,7 @@ class WorkflowTransitionInput(Input):
     source: str = Field(min_length=1, max_length=60)
     target: str = Field(min_length=1, max_length=60)
     enabled: bool = True
-    roles: list[Literal["admin", "manager", "internal", "supplier"]] = Field(
+    roles: list[Literal["admin", "manager", "supplier"]] = Field(
         default_factory=list, max_length=4
     )
     work_types: list[Literal["epic", "story", "task", "bug", "subtask"]] = Field(
@@ -721,7 +720,7 @@ class DashboardWidgetInput(Input):
     result_columns: list[Literal["key", "summary", "status", "priority", "assignee", "supplier", "sprint", "due", "created_at", "work_type"]] = Field(default_factory=list, max_length=10)
     max_results: StrictInt = Field(default=50, ge=1, le=100)
     shared: bool = False
-    shared_roles: list[Literal["admin", "manager", "internal"]] = Field(
+    shared_roles: list[Literal["admin", "manager"]] = Field(
         default_factory=list, max_length=3
     )
     shared_group_ids: list[StrictInt] = Field(default_factory=list, max_length=50)
@@ -832,8 +831,8 @@ class FieldDefinition(Input):
     native_key: str | None = None
     options: list[str] = Field(default=[], max_length=100)
     required_for: list[str] = []
-    visible_to: list[str] = ["admin", "manager", "internal", "supplier"]
-    editable_by: list[str] = ["admin", "manager", "internal"]
+    visible_to: list[str] = ["admin", "manager", "supplier"]
+    editable_by: list[str] = ["admin", "manager"]
 
 
 class CardSchema(Version):

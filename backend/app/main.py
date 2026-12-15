@@ -432,6 +432,10 @@ def create_board(data: BoardInput, user=Depends(current_user), db=Depends(get_db
     db.flush()
     for identity in member_ids:
         db.add(BoardMember(board_id=row.id, user_id=identity, granted_by=user.id))
+    if row.order_code:
+        for professional in db.scalars(select(Supplier).where(Supplier.active.is_(True), Supplier.user_id.is_not(None))):
+            if professional.user_id not in member_ids and any(code and code.strip().lower() == row.order_code.strip().lower() for code in (professional.order_codes or [])):
+                db.add(BoardMember(board_id=row.id, user_id=professional.user_id, granted_by=user.id))
     provision_board_columns(db, row.id)
     previous_board = db.info.get("board_id")
     db.info["board_id"] = row.id
@@ -754,7 +758,16 @@ def update_my_credentials(
 
 @app.get(PREFIX + "/tasks/{identity}/responsible-photo")
 def get_responsible_photo(identity: int, user=Depends(current_user), db=Depends(get_db)):
-    task = get_task(db, user, identity)
+    visible_boards = [board.id for board in list_visible_boards(db, user)]
+    query = select(Task).execution_options(skip_board_scope=True).where(
+        Task.id == identity, Task.board_id.in_(visible_boards), Task.archived.is_(False),
+    )
+    if user.role == "supplier":
+        professional = supplier_for(db, user)
+        query = query.where(Task.supplier_id == (professional.id if professional else -1))
+    task = db.scalar(query)
+    if not task:
+        fail("Foto de perfil não encontrada.", 404, "NOT_FOUND")
     row = db.execute(responsible_photo_query(task).with_only_columns(
         User.profile_photo, User.profile_photo_type
     )).one_or_none()
@@ -779,7 +792,7 @@ def get_supplier_photo(identity: int, user=Depends(current_user), db=Depends(get
     return Response(
         content=row.profile_photo,
         media_type=row.profile_photo_type,
-        headers={"Cache-Control": "private, max-age=300", "X-Content-Type-Options": "nosniff"},
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
     )
 
 
@@ -863,171 +876,70 @@ def permissions(user=Depends(current_user)):
 
 
 def user_group_ids(db, user):
-    if user.role == "supplier":
-        return set()
-    return set(
-        db.scalars(
-            select(UserGroupMembership.group_id)
-            .join(UserGroup, UserGroup.id == UserGroupMembership.group_id)
-            .where(UserGroupMembership.user_id == user.id, UserGroup.active.is_(True))
-        )
-    )
+    return set()
 
 
 def shared_with_user(row, user, db):
-    if user.role == "supplier" or not row.shared:
-        return False
-    return user.role in (row.shared_roles or []) or bool(
-        user_group_ids(db, user).intersection(row.shared_group_ids or [])
-    )
+    return user.role in {"admin", "manager"} and row.shared and user.role in (row.shared_roles or [])
 
 
 def validate_shared_groups(db, identity_list):
-    if not identity_list:
-        return
-    active = set(
-        db.scalars(
-            select(UserGroup.id).where(UserGroup.id.in_(identity_list), UserGroup.active.is_(True))
-        )
-    )
-    if active != set(identity_list):
-        fail("Um ou mais grupos selecionados não estão disponíveis.")
+    if identity_list:
+        fail("Compartilhamento por grupos foi descontinuado. Selecione os perfis de acesso.")
 
 
 @app.get(PREFIX + "/directory/groups")
-def directory_groups(user=Depends(current_user), db=Depends(get_db)):
-    require(user, "manage_planning")
-    return [
-        {"id": row.id, "name": row.name}
-        for row in db.scalars(select(UserGroup).where(UserGroup.active.is_(True)).order_by(UserGroup.name))
-    ]
+def directory_groups(user=Depends(current_user)):
+    return []
 
 
 @app.get(PREFIX + "/user-groups")
-def list_user_groups(user=Depends(current_user), db=Depends(get_db)):
-    require(user, "manage_users")
-    rows = db.scalars(select(UserGroup).order_by(UserGroup.name))
-    result = []
-    for group in rows:
-        members = db.execute(
-            select(User.id, User.username, User.role)
-            .join(UserGroupMembership, UserGroupMembership.user_id == User.id)
-            .where(UserGroupMembership.group_id == group.id)
-            .order_by(User.username)
-        ).all()
-        result.append(
-            {
-                "id": group.id,
-                "name": group.name,
-                "description": group.description,
-                "active": group.active,
-                "members": [{"id": row.id, "username": row.username, "role": row.role} for row in members],
-            }
-        )
-    return result
+def list_user_groups(user=Depends(current_user)):
+    require_admin(user)
+    return []
 
 
-@app.post(PREFIX + "/user-groups", status_code=201)
-def create_user_group(data: UserGroupInput, user=Depends(current_user), db=Depends(get_db)):
-    require(user, "manage_users")
-    if user.role != "admin":
-        fail("Somente administrador pode gerenciar grupos internos.", 403)
-    if db.scalar(select(UserGroup.id).where(UserGroup.name == data.name)):
-        fail("Já existe um grupo com esse nome.", 409)
-    row = UserGroup(**data.model_dump(), author_id=user.id)
-    db.add(row)
-    db.flush()
-    audit(db, user, "user_group", row.id, "created", name=row.name, active=row.active)
-    db.commit()
-    return {"id": row.id, "name": row.name, "description": row.description, "active": row.active, "members": []}
-
-
+@app.post(PREFIX + "/user-groups")
 @app.put(PREFIX + "/user-groups/{identity}")
-def update_user_group(identity: int, data: UserGroupInput, user=Depends(current_user), db=Depends(get_db)):
-    require(user, "manage_users")
-    if user.role != "admin":
-        fail("Somente administrador pode gerenciar grupos internos.", 403)
-    row = db.get(UserGroup, identity)
-    if not row:
-        fail("Grupo não encontrado.", 404)
-    duplicate = db.scalar(select(UserGroup.id).where(UserGroup.name == data.name, UserGroup.id != identity))
-    if duplicate:
-        fail("Já existe um grupo com esse nome.", 409)
-    before = {"name": row.name, "description": row.description, "active": row.active}
-    row.name, row.description, row.active = data.name, data.description, data.active
-    audit(db, user, "user_group", row.id, "updated", before=before, after=data.model_dump())
-    db.commit()
-    return {"id": row.id, **data.model_dump()}
-
-
 @app.put(PREFIX + "/user-groups/{identity}/members")
-def replace_user_group_members(
-    identity: int, data: UserGroupMembersInput, user=Depends(current_user), db=Depends(get_db)
-):
-    require(user, "manage_users")
-    if user.role != "admin":
-        fail("Somente administrador pode gerenciar grupos internos.", 403)
-    group = db.get(UserGroup, identity)
-    if not group or not group.active:
-        fail("Grupo não encontrado ou inativo.", 404)
-    members = list(db.scalars(select(User).where(User.id.in_(data.user_ids)))) if data.user_ids else []
-    if len(members) != len(data.user_ids) or any(member.role == "supplier" or not member.active for member in members):
-        fail("Grupos internos aceitam somente contas internas ativas.")
-    previous = list(
-        db.scalars(select(UserGroupMembership.user_id).where(UserGroupMembership.group_id == identity))
-    )
-    db.query(UserGroupMembership).filter(UserGroupMembership.group_id == identity).delete(synchronize_session=False)
-    db.add_all(
-        UserGroupMembership(group_id=identity, user_id=member_id, author_id=user.id)
-        for member_id in data.user_ids
-    )
-    audit(db, user, "user_group", identity, "members_replaced", previous_user_ids=previous, user_ids=data.user_ids)
-    db.commit()
-    return {"ok": True, "group_id": identity, "user_ids": data.user_ids}
+def retired_user_groups(identity: int | None = None, user=Depends(current_user)):
+    require_admin(user)
+    fail("Grupos internos foram descontinuados.", 410)
 
 
-def grant_professional_order_boards(db, actor, user_id: int | None, order_codes: list[str] | None) -> list[int]:
-    if not user_id or not order_codes:
+def sync_professional_order_boards(db, actor, professional):
+    if not professional.user_id:
         return []
-    normalized = {code.strip().lower() for code in order_codes if code and code.strip()}
-    if not normalized:
-        return []
-    boards = list(
-        db.scalars(
-            select(Board).where(
-                Board.active.is_(True),
-                Board.order_code.is_not(None),
-                func.lower(Board.order_code).in_(normalized),
-            )
-        )
-    )
-    granted: list[int] = []
-    for board in boards:
-        if not db.get(BoardMember, (board.id, user_id)):
-            db.add(BoardMember(board_id=board.id, user_id=user_id, granted_by=actor.id))
-            granted.append(board.id)
-    return granted
+    codes = {code.strip().lower() for code in (professional.order_codes or []) if code and code.strip()} if professional.active else set()
+    boards = list(db.scalars(select(Board).where(Board.active.is_(True))))
+    allowed_ids = {board.id for board in boards if (board.order_code or "").strip().lower() in codes}
+    members = list(db.scalars(select(BoardMember).where(BoardMember.user_id == professional.user_id)))
+    current_ids = {member.board_id for member in members}
+    for member in members:
+        if member.board_id not in allowed_ids:
+            db.delete(member)
+    added = sorted(allowed_ids - current_ids)
+    for identity in added:
+        db.add(BoardMember(board_id=identity, user_id=professional.user_id, granted_by=actor.id))
+    return added
 
 
-def activate_professional_access(db, actor, account, professional_id, board_id):
+def activate_professional_access(db, actor, account, professional_id):
     if account.role != "supplier" or not account.active:
         fail("Selecione uma conta de profissional ativa.")
     professional = db.get(Supplier, professional_id, with_for_update=True)
-    board = db.get(Board, board_id, with_for_update=True)
     if not professional or not professional.active:
         fail("Selecione um profissional ativo.")
-    if not board or not board.active:
-        fail("Selecione um quadro ativo.")
+    if not professional.order_codes:
+        fail("Vincule o profissional a uma O.S. em Profissionais antes de liberar o acesso.")
     if professional.user_id not in (None, account.id):
         fail("O profissional já está vinculado a outra conta.", 409)
     linked = supplier_for(db, account)
     if linked and linked.id != professional.id:
         fail("A conta já está vinculada a outro profissional.", 409)
     professional.user_id = account.id
-    if not db.get(BoardMember, (board.id, account.id)):
-        db.add(BoardMember(board_id=board.id, user_id=account.id, granted_by=actor.id))
-    extra_boards = grant_professional_order_boards(db, actor, account.id, professional.order_codes or [])
-    audit(db, actor, "user", account.id, "professional_access_enabled", professional_id=professional.id, board_id=board.id, order_board_ids=extra_boards)
+    added = sync_professional_order_boards(db, actor, professional)
+    audit(db, actor, "user", account.id, "professional_access_enabled", professional_id=professional.id, order_board_ids=added)
 
 
 @app.put(PREFIX + "/users/{identity}/professional-access")
@@ -1036,7 +948,7 @@ def configure_professional_access(identity: int, data: ProfessionalAccessInput, 
     account = db.get(User, identity, with_for_update=True)
     if not account:
         fail("Usuário não encontrado.", 404)
-    activate_professional_access(db, user, account, data.professional_id, data.board_id)
+    activate_professional_access(db, user, account, data.professional_id)
     db.commit()
     return {"ok": True}
 
@@ -1046,19 +958,23 @@ def create_user(data: UserInput, user=Depends(current_user), db=Depends(get_db))
     require(user, "manage_users")
     if (
         user.role != "admin"
-        or data.role not in {"admin", "manager", "internal", "supplier"}
+        or data.role not in {"admin", "manager", "supplier"}
         or set(data.grants) - PERMISSIONS
     ):
         fail("Somente administrador pode atribuir acessos válidos.", 403)
     if data.role == "supplier" and data.grants:
         fail("Profissional não pode receber permissões internas.")
-    has_professional_access = data.role == "supplier" and (data.professional_id is not None or data.board_id is not None)
-    if has_professional_access and (not data.professional_id or not data.board_id):
-        fail("Para liberar o acesso profissional, selecione um profissional e um quadro.")
+    if data.role != "admin" and "approve_hours" in data.grants:
+        fail("Aprovação de horas é exclusiva do administrador.", 403)
+    has_professional_access = data.role == "supplier"
+    if has_professional_access and not data.professional_id:
+        fail("Selecione o cadastro profissional para criar esta conta.")
+    if has_professional_access and data.board_id is not None:
+        fail("O acesso profissional aos quadros é definido pelas O.S. do cadastro.")
     if data.professional_id is not None and data.role != "supplier":
         fail("Somente contas de profissional podem ser vinculadas a um cadastro profissional.")
     internal_board = None
-    if data.role in {"manager", "internal"} and data.board_id is not None:
+    if data.role == "manager" and data.board_id is not None:
         internal_board = db.get(Board, data.board_id, with_for_update=True)
         if not internal_board or not internal_board.active:
             fail("Selecione um quadro ativo.")
@@ -1077,7 +993,7 @@ def create_user(data: UserInput, user=Depends(current_user), db=Depends(get_db))
     try:
         db.flush()
         if has_professional_access:
-            activate_professional_access(db, user, row, data.professional_id, data.board_id)
+            activate_professional_access(db, user, row, data.professional_id)
         if internal_board:
             db.add(BoardMember(board_id=internal_board.id, user_id=row.id, granted_by=user.id))
         audit(db, user, "user", row.id, "created", role=row.role, grants=row.grants)
@@ -1116,6 +1032,8 @@ def update_grants(identity: int, grants: list[str], user=Depends(current_user), 
     row = db.get(User, identity)
     if not row:
         fail("Usuário não encontrado.", 404)
+    if row.role != "admin" and "approve_hours" in grants:
+        fail("Aprovação de horas é exclusiva do administrador.", 403)
     if set(grants) - PERMISSIONS or row.role == "supplier":
         fail("Permissões inválidas.")
     row.grants = grants
@@ -1277,7 +1195,7 @@ def create_professional(data: ProfessionalInput, user=Depends(current_user), db=
     db.add(row)
     db.flush()
     cents = set_professional_rate(db, user, row, data.rate_cents)
-    granted_boards = grant_professional_order_boards(db, user, row.user_id, row.order_codes or [])
+    granted_boards = sync_professional_order_boards(db, user, row)
     audit(db, user, "supplier", row.id, "professional_created", granted_board_ids=granted_boards)
     db.commit()
     return professional_payload(row, cents)
@@ -1290,8 +1208,6 @@ def update_professional(identity: int, data: ProfessionalInput, user=Depends(cur
     if not row:
         fail("Profissional não encontrado.", 404)
     previous_active = row.active
-    previous_user_id = row.user_id
-    previous_order_codes = {code.strip().lower() for code in (row.order_codes or []) if code and code.strip()}
     changes = data.model_dump(exclude={"user_id", "rate_cents"})
     if data.user_id is not None and data.user_id != row.user_id:
         if row.user_id is not None:
@@ -1301,28 +1217,7 @@ def update_professional(identity: int, data: ProfessionalInput, user=Depends(cur
     for field, value in changes.items():
         setattr(row, field, value)
     cents = set_professional_rate(db, user, row, data.rate_cents)
-    new_order_codes = {code.strip().lower() for code in (row.order_codes or []) if code and code.strip()}
-    codes_to_grant = (
-        list(row.order_codes or [])
-        if previous_user_id is None and row.user_id is not None
-        else [code for code in (row.order_codes or []) if code and code.strip().lower() not in previous_order_codes]
-    )
-    granted_boards = grant_professional_order_boards(db, user, row.user_id, codes_to_grant)
-    removed_codes = previous_order_codes - new_order_codes
-    if row.user_id and removed_codes:
-        boards_to_revoke = list(
-            db.scalars(
-                select(Board).where(
-                    Board.active.is_(True),
-                    Board.order_code.is_not(None),
-                    func.lower(Board.order_code).in_(removed_codes),
-                )
-            )
-        )
-        for board in boards_to_revoke:
-            membership = db.get(BoardMember, (board.id, row.user_id))
-            if membership:
-                db.delete(membership)
+    granted_boards = sync_professional_order_boards(db, user, row)
     audit(db, user, "supplier", row.id, "professional_updated", previous_active=previous_active, active=row.active, granted_board_ids=granted_boards)
     db.commit()
     return professional_payload(row, cents)
@@ -1336,6 +1231,7 @@ def update_professional_status(identity: int, data: ProfessionalStatus, user=Dep
         fail("Profissional não encontrado.", 404)
     previous_active = row.active
     row.active = data.active
+    sync_professional_order_boards(db, user, row)
     audit(db, user, "supplier", row.id, "professional_updated", previous_active=previous_active, active=row.active)
     db.commit()
     return professional_payload(row, current_professional_rate(db, identity))
@@ -1693,6 +1589,7 @@ def tasks(
             "used_minutes": 0,
             "fields": [],
             "board_read_only": True,
+            "can_delete": False,
         }
         for row in rows
     ]
@@ -1844,7 +1741,17 @@ def delete_filter_subscription(identity: int, user=Depends(current_user), db=Dep
 def workspace_updates(after: int | None = Query(None, ge=0), user=Depends(current_user), db=Depends(get_db)):
     board_ids = [board.id for board in list_visible_boards(db, user)]
     # Only revisions cross the professional boundary; status details are restricted below.
-    eligible = select(Audit).execution_options(skip_board_scope=True).where(Audit.board_id.in_(board_ids))
+    visible_tasks = select(Task).where(Task.board_id.in_(board_ids), Task.archived.is_(False))
+    if user.role == "supplier":
+        professional = supplier_for(db, user)
+        visible_tasks = visible_tasks.where(Task.supplier_id == (professional.id if professional else -1))
+    photo_user_ids = select(Supplier.user_id).where(Supplier.id.in_(visible_tasks.with_only_columns(Task.supplier_id)))
+    assignee_ids = visible_tasks.with_only_columns(Task.assignee_user_id)
+    eligible = select(Audit).execution_options(skip_board_scope=True).where(or_(
+        Audit.board_id.in_(board_ids),
+        (Audit.entity == "user_profile") & Audit.action.in_(["photo_updated", "photo_removed"]) &
+        (Audit.entity_id.in_(photo_user_ids) | Audit.entity_id.in_(assignee_ids)),
+    ))
     # Start at the current revision: an online session must not replay old alerts.
     if after is None:
         latest_row = db.scalar(eligible.order_by(Audit.id.desc()).limit(1))
@@ -3693,7 +3600,7 @@ def create_task(data: TaskCreate, user=Depends(current_user), db=Depends(get_db)
                         "required_for": ["production"]
                         if data.estimate_policy == "required"
                         else [],
-                        "visible_to": ["admin", "manager", "internal", "supplier"],
+                        "visible_to": ["admin", "manager", "supplier"],
                         "editable_by": ["supplier"],
                     }
                 ],
@@ -4073,8 +3980,8 @@ def put_hours(identity: int, data: HoursInput, user=Depends(current_user), db=De
 @app.post(PREFIX + "/tasks/{identity}/approval")
 def approve(identity: int, data: Decision, user=Depends(current_user), db=Depends(get_db)):
     require(user, "approve_hours")
-    if user.role not in {"admin", "manager"}:
-        fail("Aprovação exige gestor autorizado.", 403)
+    if user.role != "admin":
+        fail("Somente o administrador pode aprovar ou rejeitar horas.", 403)
     row = get_task(db, user, identity, True)
     existing = db.scalar(
         select(Approval).where(
@@ -5478,8 +5385,8 @@ def archive_sprint(
 def archive_task(
     identity: int, expected_version: int, user=Depends(current_user), db=Depends(get_db)
 ):
-    if user.role != "admin":
-        fail("Somente administradores podem excluir atividades.", 403, "FORBIDDEN")
+    if user.role not in {"admin", "manager", "supplier"}:
+        fail("Sem autorização para excluir esta atividade.", 403, "FORBIDDEN")
     row = get_task(db, user, identity, for_update=True)
     version(row, expected_version)
     active_child = db.scalar(

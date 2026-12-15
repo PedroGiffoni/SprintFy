@@ -46,6 +46,7 @@ export interface Task {
   report_service?: string | null;
   responsible_photo_url?: string;
   board_read_only?: boolean;
+  can_delete?: boolean;
   supplier_name?: string | null;
   work_type?: "epic" | "story" | "task" | "bug" | "subtask";
   parent_id?: number | null;

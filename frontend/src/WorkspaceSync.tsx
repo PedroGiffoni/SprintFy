@@ -23,7 +23,7 @@ export function WorkspaceSync({ account }: { account: Account }) {
       flushing = true;
       pending = false;
       try {
-        const keys = new Set(["board", "tasks", "task", "board-columns", "board-suppliers", "assignable-board-suppliers", "boards", "sprints", "sprint-creation-options", "comments", "task-hours-history"]);
+        const keys = new Set(["board", "tasks", "task", "suppliers", "board-columns", "board-suppliers", "assignable-board-suppliers", "boards", "sprints", "sprint-creation-options", "comments", "task-hours-history"]);
         await client.invalidateQueries({ predicate: (query) => keys.has(String(query.queryKey[0])) }, { throwOnError: true });
         retryAt = 0;
       } catch {

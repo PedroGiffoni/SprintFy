@@ -35,7 +35,7 @@ const triggerOptions = [
 const actionOptions: Array<[WorkflowAction["action"], string]> = [
   ["set_priority", "Definir prioridade"], ["add_label", "Adicionar etiqueta"], ["remove_label", "Remover etiqueta"],
   ["add_comment", "Adicionar comentário"], ["set_due_after_days", "Definir prazo após criação"],
-  ["assign_internal_user", "Atribuir responsável interno"], ["add_watcher", "Adicionar observador interno"],
+  ["assign_internal_user", "Atribuir responsável de gestão"], ["add_watcher", "Adicionar observador"],
   ["set_custom_fields", "Atualizar campos personalizados"],
 ];
 
@@ -199,7 +199,7 @@ export function AutomationFlowBuilder({ rule, setRule, actions, setActions, enab
               : rule.action === "set_priority" ? <label className="field-label">Prioridade numérica<input type="number" value={rule.priority} onChange={(event) => { update("priority", event.target.value); setActionDraftDirty(true); }} /></label>
                 : rule.action === "add_label" || rule.action === "remove_label" ? <><label className="field-label">Texto da etiqueta<input maxLength={40} value={rule.label} onChange={(event) => { update("label", event.target.value); setActionDraftDirty(true); }} /></label>{rule.action === "add_label" && <label className="field-label">Cor da etiqueta<input type="color" value={rule.color} onChange={(event) => { update("color", event.target.value); setActionDraftDirty(true); }} /></label>}</>
                   : rule.action === "set_due_after_days" ? <label className="field-label">Dias após a criação (0–3.650)<input type="number" min="0" max="3650" value={rule.due_days} onChange={(event) => { update("due_days", event.target.value); setActionDraftDirty(true); }} /></label>
-                    : rule.action === "assign_internal_user" || rule.action === "add_watcher" ? <label className="field-label">Pessoa interna<select value={rule.assignee_user} onChange={(event) => { update("assignee_user", event.target.value); setActionDraftDirty(true); }}><option value="">Selecione uma pessoa</option>{users.map((person) => <option key={person.id} value={person.id}>{person.username}</option>)}</select></label>
+                    : rule.action === "assign_internal_user" || rule.action === "add_watcher" ? <label className="field-label">Administrador ou gestor<select value={rule.assignee_user} onChange={(event) => { update("assignee_user", event.target.value); setActionDraftDirty(true); }}><option value="">Selecione uma pessoa</option>{users.map((person) => <option key={person.id} value={person.id}>{person.username}</option>)}</select></label>
                       : <label className="field-label">Comentário automático<textarea maxLength={1000} rows={4} value={rule.comment} onChange={(event) => { update("comment", event.target.value); setActionDraftDirty(true); }} placeholder="Escreva o comentário que será adicionado ao card" /></label>}
             {jsonError && <p className="rejection" role="alert">{jsonError}</p>}
           </>}

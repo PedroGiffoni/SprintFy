@@ -2,12 +2,13 @@ import { useEffect, useId, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
 import "./form-dialog.css";
 
-export function FormDialog({ title, description, onDismiss, busy = false, wide = false, children }: {
+export function FormDialog({ title, description, onDismiss, busy = false, wide = false, className = "", children }: {
   title: string;
   description?: string;
   onDismiss: () => void;
   busy?: boolean;
   wide?: boolean;
+  className?: string;
   children: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -29,7 +30,7 @@ export function FormDialog({ title, description, onDismiss, busy = false, wide =
   }, []);
   return <dialog
     ref={dialog}
-    className={`profile-dialog form-dialog${wide ? " form-dialog-wide" : ""}`}
+    className={`profile-dialog form-dialog${wide ? " form-dialog-wide" : ""}${className ? ` ${className}` : ""}`}
     aria-labelledby={titleId}
     aria-describedby={description ? descriptionId : undefined}
     aria-busy={busy}
