@@ -174,9 +174,8 @@ export function PlansView({
 
   return (
     <section className="plans-page">
-      <header className="plans-header">
+      <header className="page-intro">
         <div>
-          <h2>Meus quadros</h2>
           <p className="muted">Cada quadro representa um Kanban independente, com backlog próprio, sprints e visualizações.</p>
         </div>
         {canManage && (

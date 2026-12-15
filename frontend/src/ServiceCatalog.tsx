@@ -70,8 +70,8 @@ export function ServiceCatalog() {
   };
 
   return <section className="service-catalog-page">
-    <div className="section-title">
-      <div><h1>Catálogo de serviços</h1><p className="muted">Consulte os serviços e cadastre novas opções para as atividades.</p></div>
+    <div className="page-intro">
+      <p className="muted">Consulte os serviços e cadastre novas opções para as atividades.</p>
       <button type="button" className="primary" disabled={catalog.isPending || catalog.isError} onClick={() => { setError(""); setNotice(""); setCreating(true); }}><Plus size={16} aria-hidden="true" /> Novo serviço</button>
     </div>
     {notice && <p role="status">{notice}</p>}

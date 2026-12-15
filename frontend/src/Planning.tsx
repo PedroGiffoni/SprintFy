@@ -283,7 +283,7 @@ export function Planning({ suppliers, canPlan, canCapacity, canWorkflow, canAuto
   };
   const actionsAllowed = canPlan || canCapacity || canWorkflow || canAutomation;
   return <section className="planning-page">
-    <div className="section-title"><div><span className="eyebrow">Planejamento ampliado</span><h2>Releases, componentes e capacidade</h2></div><span>Versões de entrega e disponibilidade de recursos</span></div>
+    <div className="page-intro"><span className="eyebrow">Planejamento ampliado</span><p>Versões de entrega e disponibilidade de recursos</p></div>
     <nav className="tabs" aria-label="Áreas do planejamento">
       {canPlan && <button aria-pressed={tab === "releases"} onClick={() => selectTab("releases")}><Rocket size={16} /> Releases</button>}
       {canPlan && <button aria-pressed={tab === "components"} onClick={() => selectTab("components")}><Layers3 size={16} /> Componentes</button>}

@@ -65,8 +65,7 @@ export function WorkCatalog({ kind, canManage }: { kind: "orders" | "projects"; 
 
   return (
     <section className="panel">
-      <div className="section-title">
-        <h2>{title}</h2>
+      <div className="page-intro">
         {canManage && <button className="primary" type="button" disabled={busy || catalog.isPending || catalog.isError || (!isOrder && orders.length === 0)} onClick={() => { setError(""); setEditing("new"); }}>
           {isOrder ? "Nova O.S." : "Novo projeto"}
         </button>}

@@ -7,6 +7,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { AppShell } from "./AppShell";
 import { SprintfyLogo } from "./SprintfyLogo";
+import { PageHeader, pageTitles } from "./PageHeader";
 import { WorkCatalog, useWorkCatalog } from "./WorkCatalog";
 import { useTheme } from "./useTheme";
 import {
@@ -18,7 +19,6 @@ import {
   CalendarRange,
   ClipboardCheck,
   X,
-  CalendarDays,
 } from "lucide-react";
 import { HoursErrorDialog } from "./HoursErrorDialog";
 import { api, setActiveBoardId, setCsrf } from "./api";
@@ -403,14 +403,13 @@ export default function App() {
         }
       >
         <main id="conteudo" tabIndex={-1}>
-          {!isRegistryPage && <div className="page-heading">
-            <span className="date" style={{ marginInlineStart: "auto" }}>
-              <CalendarDays size={16} aria-hidden="true" />
-              {new Intl.DateTimeFormat("pt-BR", { dateStyle: "long" }).format(
-                new Date(),
-              )}
-            </span>
-          </div>}
+          <PageHeader
+            title={isPlanWorkspace
+              ? boards.data?.find((board) => board.id === (Number(pathname.match(/^\/planos\/(\d+)/i)?.[1]) || account.active_board_id))?.name ?? "Quadro Kanban"
+              : pageTitles[pathname.replace(/\/+$/, "").toLowerCase() || "/"] ?? "Página não encontrada"}
+            showDate={!isRegistryPage}
+            board={isPlanWorkspace}
+          />
           {hoursError && (
             <HoursErrorDialog
               message={hoursError}

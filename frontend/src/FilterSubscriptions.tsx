@@ -55,10 +55,9 @@ export function FilterSubscriptions({ run }: { run: Run }) {
 
   return (
     <section className="filter-subscriptions">
-      <div className="section-title">
+      <div className="page-intro">
         <div>
           <span className="eyebrow">BUSCA E ACOMPANHAMENTO</span>
-          <h2>Assinaturas de filtros</h2>
           <p className="muted">Receba avisos internos quando novas atividades entrarem nos resultados da sua consulta.</p>
         </div>
         <BellRing size={24} aria-hidden="true" />

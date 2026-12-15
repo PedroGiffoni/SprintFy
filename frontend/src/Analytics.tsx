@@ -39,8 +39,7 @@ export function Dashboard({ query, scopeLabel }: { query: string; scopeLabel?: s
   const d = data.data;
   return (
     <>
-      <div className="section-title">
-        <h2>Visão geral</h2>
+      <div className="page-intro">
         <span>{scopeLabel ? `Escopo: ${scopeLabel}` : "Indicadores do período selecionado"}</span>
       </div>
       <div className="metrics">

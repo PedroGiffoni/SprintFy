@@ -4,7 +4,7 @@ import { confirmAction } from "./confirmAction";
 import { Link } from "react-router-dom";
 import { HistoryTimeline } from "./HistoryTimeline";
 import { activityLabel, hourInput } from "./types";
-import { AlertCircle, ArrowDown, ArrowLeft, ArrowRight, BarChart3, BellRing, CalendarDays, Check, CheckCircle2, ChevronRight, Circle, Columns3, Eye, EyeOff, GripVertical, ListChecks, MessageSquare, Pencil, Plus, Send, Share2, Table2, Trash2, UserPlus, UserRound, X } from "lucide-react";
+import { AlertCircle, ArrowDown, ArrowLeft, ArrowRight, BarChart3, BellRing, CalendarDays, Check, CheckCircle2, Circle, Columns3, Eye, EyeOff, GripVertical, ListChecks, MessageSquare, Pencil, Plus, Send, Share2, Table2, Trash2, UserPlus, UserRound, X } from "lucide-react";
 import { useState, useEffect, useId, useRef } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
@@ -88,8 +88,7 @@ export function TaskList({
   });
   return (
     <section className="panel">
-      <div className="section-title">
-        <h2>Atividades</h2>
+      <div className="page-intro">
         {canCreate && (
           <button className="primary" aria-expanded={creating} onClick={() => setCreating(!creating)}>
             {creating ? "Fechar formulário" : "+ Nova atividade"}
@@ -1635,11 +1634,9 @@ export function Board({
   const sprintNameById = new Map(sprints.map((sprint) => [sprint.id, sprint.name]));
   return (
     <>
-      <div className="plan-board-header">
-        <div className="plan-breadcrumb">
+      <div className="page-intro">
+        <div className="plan-page-navigation">
           <Link to="/planos" className="plan-breadcrumb-root">Meus quadros</Link>
-          <ChevronRight size={15} aria-hidden="true" />
-          <h2 id="kanban-heading">{boardName ?? "Quadro Kanban"}</h2>
         </div>
         <div className="plan-header-actions">
           {onShareBoard && (

@@ -91,9 +91,8 @@ export function Sprints({
   };
   return (
     <section className="panel">
-      <div className="section-title">
+      <div className="page-intro">
         <div>
-          <h2>Configuração de Sprints</h2>
           <p className="muted">
             Cadastre sprints com nome, data de início e data de término. Elas
             servem como indicativo nos cards, filtros e relatórios.
@@ -338,8 +337,7 @@ export function Suppliers({
   };
   return (
     <section className="panel">
-      <div className="section-title">
-        <h2>Tarifas de profissionais</h2>
+      <div className="page-intro">
         {canManage && (
           <button
             className="primary"
@@ -590,7 +588,6 @@ export function Administration({ run, adminId, activeBoardId }: { run: Run; admi
   };
   return (
     <section className="panel">
-      <h2>Administração e permissões</h2>
       <p>
         A conta recebe as permissões padrão do perfil escolhido.
       </p>
@@ -879,9 +876,8 @@ export function Professionals({ run }: { run: Run }) {
   };
 
   return <section className="panel">
-    <div className="section-title">
+    <div className="page-intro">
       <div>
-        <h2>Profissionais</h2>
         <p className="muted">Cadastre cargo, senioridade, máximo de horas, valor-hora e as O.S. em que cada profissional atua.</p>
       </div>
       <button className="primary" onClick={() => startEditing("new")}>Novo profissional</button>
@@ -1139,8 +1135,8 @@ export function BoardAdministration({
   };
   const open = creating || editing !== null;
   return <section className="panel board-administration">
-    <div className="section-title">
-      <div><span className="eyebrow">CONFIGURAÇÃO DO ESPAÇO</span><h2>Quadros e acessos</h2><p className="muted">Profissionais vinculados a uma O.S. recebem acesso imediato ao quadro correspondente. Administradores e gestores podem adicionar ou remover acessos sem excluir o profissional.</p></div>
+    <div className="page-intro">
+      <div><span className="eyebrow">CONFIGURAÇÃO DO ESPAÇO</span><p className="muted">Profissionais vinculados a uma O.S. recebem acesso imediato ao quadro correspondente. Administradores e gestores podem adicionar ou remover acessos sem excluir o profissional.</p></div>
       {!open && <button className="primary" onClick={startCreate}>+ Criar quadro</button>}
     </div>
     {open && <form className="inline-form" onSubmit={submit}>

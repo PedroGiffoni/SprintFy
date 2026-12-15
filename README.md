@@ -37,7 +37,7 @@ No aplicativo, o rodapé alinha as marcas Sebrae e Sprintfy lado a lado. A Sprin
 ---
 
 > [!IMPORTANT]
-> **O ambiente publicado é uma demonstração para testes.** O backend usa PostgreSQL Free no Render, com expiração informada pelo provedor em **06/12/2026**. Utilize apenas dados fictícios e exporte o que precisar antes dessa data. A primeira resposta pode demorar quando o serviço estiver suspenso.
+> **O ambiente publicado é uma demonstração para testes.** Utilize apenas dados fictícios e mantenha cópias dos dados necessários. A disponibilidade e a retenção do banco dependem do plano contratado no provedor. A primeira resposta pode demorar quando o serviço estiver suspenso.
 >
 > A branch `DeveloperV5` publica este ambiente de comparação em [sprintfy-dev.vercel.app](https://sprintfy-dev.vercel.app) com backend próprio no Render ([verificar saúde da API](https://sprintfy-dev.vercel.app/api/v1/health)), separado da versão estável da branch `main` ([os-manager-phi.vercel.app](https://os-manager-phi.vercel.app)).
 
@@ -242,8 +242,8 @@ Menu móvel com fechamento por Escape, foco contido e retorno ao controle de ori
 ### 1. Obtenha a versão desta atualização
 
 ```powershell
-git clone --branch main https://github.com/PedroGiffoni/Gestao_de_Demandas.git
-cd Gestao_de_Demandas
+git clone --branch DeveloperV5 https://github.com/PedroGiffoni/SprintFy.git
+cd SprintFy
 ```
 
 ### 2. Prepare o ambiente com dados fictícios
@@ -432,6 +432,34 @@ Acesse **[localhost:8080](http://localhost:8080)**. O volume `postgres-data` pre
 **Estado de validação:** arquivos e health checks fornecidos; Docker Compose local não foi homologado neste ambiente porque o daemon estava indisponível. O build Docker do backend foi executado no Render. Veja [limitações conhecidas](docs/KNOWN_LIMITATIONS.md).
 
 </details>
+
+## 🔤 Títulos e organização das páginas
+
+As páginas autenticadas compartilham o mesmo cabeçalho principal, seguindo a referência do Catálogo de serviços. O título aparece em azul, com a mesma fonte e peso, alinhado antes das descrições, ações e filtros. O tamanho é de **40 px no computador** e **30 px no celular**, com quebra de linha para nomes longos. O tema escuro usa a cor de título definida nos tokens do tema.
+
+O cabeçalho é definido em [`PageHeader.tsx`](frontend/src/PageHeader.tsx), com estilos em [`page-header.css`](frontend/src/page-header.css). No Kanban, o título usa o nome do quadro selecionado. Os títulos internos de seções e das janelas de formulário mantêm sua hierarquia própria.
+
+![Página de profissionais com título azul padronizado, descrição e ações abaixo](docs/media/page-headings-desktop.jpg)
+
+<details>
+<summary><strong>Ver o padrão no celular</strong></summary>
+
+<br>
+
+<img src="docs/media/page-headings-mobile.jpg" width="280" alt="Relatórios no celular com título principal azul antes dos controles de exportação e filtros" />
+
+</details>
+
+Capturas reais da demonstração local, com dados fictícios. Conferência em **15/12/2026** em 14 telas, no computador e em 390 px, verificando fonte, cor, título único, quebra de linha e posição dos controles.
+
+| Validação desta alteração | Resultado |
+| --- | --- |
+| Compilação de produção · `npm run build` | Aprovada |
+| Testes unitários · `npm test` | 47 aprovados |
+| Chrome · cadastros, Kanban e diálogos de sprint | 11 aprovados, incluindo temas claro e escuro |
+| ESLint do novo cabeçalho | Aprovado |
+
+A compilação continua sinalizando arquivos JavaScript acima de 500 kB. Esta alteração é visual e não modifica API, banco, permissões ou regras dos filtros.
 
 ## 📝 Formulários de cadastro
 
