@@ -1,3 +1,4 @@
+import { WorkspaceSync } from "./WorkspaceSync";
 import { confirmAction } from "./confirmAction";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -292,7 +293,7 @@ export function AppShell({
         if (active) setPushConfiguration(null);
       }
     })();
-    const timer = window.setInterval(load, 60_000);
+    const timer = window.setInterval(load, 30_000);
     return () => { active = false; window.clearInterval(timer); };
   }, []);
   useEffect(() => {
@@ -505,6 +506,7 @@ export function AppShell({
   }, [menuOpen]);
   return (
     <div className="shell" data-collapsed={collapsed} aria-busy={busy}>
+      <WorkspaceSync account={account} />
       <a className="skip-link" href="#conteudo">
         Pular para o conteúdo
       </a>

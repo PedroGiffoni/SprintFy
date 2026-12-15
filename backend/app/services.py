@@ -6,6 +6,8 @@ from sqlalchemy import select
 from .audit_trail import notify_task_watchers, record_task_changes
 from .models import (
     Task,
+    Board,
+    BoardMember,
     Supplier,
     Rate,
     Assignment,
@@ -164,6 +166,24 @@ def assignment(db, task):
     )
 
 
+def validate_board_order(db, code):
+    board = db.get(Board, db.info.get("board_id", 1))
+    if not board or not board.order_code:
+        fail("Vincule uma O.S. ao quadro antes de criar tarefas.")
+    if board.order_code.strip().casefold() != code.strip().casefold():
+        fail("A O.S. da tarefa deve ser a mesma vinculada ao quadro.")
+
+
+def assignable_board_supplier(db, board, supplier):
+    if not board or not board.order_code or not supplier.active or not supplier.user_id:
+        return False
+    matches_order = any(code and code.strip().casefold() == board.order_code.strip().casefold() for code in (supplier.order_codes or []))
+    return matches_order and db.scalar(select(BoardMember.user_id).where(
+        BoardMember.board_id == board.id, BoardMember.user_id == supplier.user_id,
+        BoardMember.user_id.in_(select(User.id).where(User.active.is_(True))),
+    )) is not None
+
+
 def set_supplier(db, user, task, identity):
     if task.supplier_id == identity:
         return
@@ -180,6 +200,9 @@ def set_supplier(db, user, task, identity):
         supplier = db.get(Supplier, identity)
         if not supplier or not supplier.active:
             fail("Profissional indisponível.")
+        board = db.get(Board, task.board_id or db.info.get("board_id", 1))
+        if not assignable_board_supplier(db, board, supplier):
+            fail("Selecione um profissional ativo vinculado à O.S. e ao quadro.")
         rate = db.scalar(select(Rate).where(Rate.supplier_id == identity).order_by(Rate.id.desc()))
         if not rate:
             fail("Profissional sem tarifa vigente.")

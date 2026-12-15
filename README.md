@@ -435,6 +435,17 @@ Acesse **[localhost:8080](http://localhost:8080)**. O volume `postgres-data` pre
 
 </details>
 
+## 🔄 Tarefas vinculadas ao quadro e atualização entre pessoas
+
+- **O.S. automática e fixa:** a criação usa a O.S. vinculada ao quadro. Quadros sem vínculo pedem sua configuração antes de criar tarefas. O servidor também rejeita O.S. incompatível.
+- **Responsável do contexto:** as opções de atribuição exigem cadastro profissional ativo, conta ativa incluída no quadro e vínculo com a mesma O.S. Registros antigos mantêm o responsável atual; novas atribuições obedecem à regra.
+- **Etiquetas livres:** o editor oferece **Nova etiqueta**, com texto em branco e cor editável. Sprint e projeto continuam identificados automaticamente nos cards.
+- **Arraste controlado:** a rolagem horizontal automática começa perto da borda e avança com velocidade reduzida. O arraste fica restrito à área de rolagem do Kanban.
+- **Consulta a cada 30 segundos:** enquanto a página estiver visível, a aplicação consulta revisões dos quadros acessíveis e atualiza os dados sem recarregar a página inteira. Ao voltar para a página, consulta novamente. Formulários abertos e arrastes adiam a aplicação dos dados para preservar a interação.
+- **Avisos por perfil:** somente administradores e gestores recebem os avisos de mudança de status feita por outra pessoa. O aviso identifica a atividade, as etapas e o quadro. Profissionais recebem a atualização dos dados sem o aviso. O sino também recebe as notificações de status para os perfis autorizados.
+
+A sincronização usa consultas periódicas, sem WebSocket: não é instantânea e depende da conexão. Ao reabrir a página, avisos antigos não são reapresentados como novos. Nenhuma migração de banco é necessária. Consulte o [escopo e a validação](docs/BOARD-CONTEXT-SYNC.md).
+
 ## 🧭 Navegação e automações simplificadas
 
 O cabeçalho oferece o botão de tema ao lado das notificações. No menu do perfil, ficam apenas **Editar perfil** e **Sair**. Em telas de 320 px, os espaçamentos e a marca se ajustam para manter os botões inteiros e com área de toque preservada.

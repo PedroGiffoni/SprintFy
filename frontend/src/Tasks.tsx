@@ -44,6 +44,7 @@ import {
   type Account,
   type Task,
   type TaskLabel,
+  type PlanBoard,
   type ChecklistItem,
   type Supplier,
   type Sprint,
@@ -555,10 +556,28 @@ function TaskForm(props: TaskFormProps) {
   if (catalog.isPending) return <p role="status">Carregando O.S. e projetos…</p>;
   if (catalog.isError) return <p role="alert">{catalog.error.message}</p>;
   if (!catalog.data.services?.length) return <p role="status">Catálogo de serviços indisponível. <button type="button" onClick={() => void catalog.refetch()}>Tentar novamente</button></p>;
-  return <TaskFormFields {...props} catalog={catalog.data} />;
+  return <ScopedTaskForm {...props} catalog={catalog.data} />;
 }
 
-function TaskFormFields({ suppliers, selfAssigned, task, initialStatus, submit, catalog }: TaskFormProps & { catalog: WorkCatalogData }) {
+function ScopedTaskForm(props: TaskFormProps & { catalog: WorkCatalogData }) {
+  const boards = useQuery({ queryKey: ["boards"], queryFn: () => api<PlanBoard[]>("/boards") });
+  const boardId = Number(localStorage.getItem("os-manager-active-board"));
+  const board = boards.data?.find((item) => item.id === boardId);
+  const people = useQuery({ queryKey: ["assignable-board-suppliers", boardId], queryFn: () => api<Supplier[]>(`/boards/${boardId}/suppliers?assignable=true`), enabled: !!board });
+  if (boards.isPending || (board && people.isPending)) return <p role="status">Carregando O.S. e profissionais do quadro…</p>;
+  if (boards.isError || people.isError) return <p role="alert">Não foi possível carregar os vínculos do quadro. <button type="button" onClick={() => { void boards.refetch(); void people.refetch(); }}>Tentar novamente</button></p>;
+  if (!board?.order_code && !props.task) return <p role="alert">Vincule uma O.S. ao quadro antes de criar tarefas.</p>;
+  const order = props.catalog.orders.find((item) => item.code.toLowerCase() === (props.task?.report_os ?? board?.order_code)?.toLowerCase());
+  if (!order) return <p role="alert">A O.S. vinculada ao quadro não está disponível. Confira o cadastro do quadro.</p>;
+  const options = [...(people.data ?? [])];
+  if (props.task?.supplier_id && !options.some((person) => person.id === props.task?.supplier_id)) {
+    const previous = props.suppliers.find((person) => person.id === props.task?.supplier_id);
+    if (previous) options.push(previous);
+  }
+  return <>{!options.length && <p role="alert">Nenhum profissional ativo está vinculado à O.S. e ao quadro. Ajuste os vínculos antes de atribuir a tarefa.</p>}<TaskFormFields {...props} suppliers={options} lockedOrderId={order.id} /></>;
+}
+
+function TaskFormFields({ suppliers, selfAssigned, task, initialStatus, submit, catalog, lockedOrderId }: TaskFormProps & { catalog: WorkCatalogData; lockedOrderId: number }) {
   const { orders, projects, services } = catalog;
   const existingOrder = orders.find((order) => order.code === task?.report_os);
   const existingProject = projects.find((project) => project.id === task?.project_id)
@@ -594,7 +613,7 @@ function TaskFormFields({ suppliers, selfAssigned, task, initialStatus, submit, 
     defaultValues: {
       title: task?.title ?? "",
       description: task?.description ?? "",
-      orderId: String(existingProject?.order_id ?? existingOrder?.id ?? ""),
+      orderId: String(lockedOrderId),
       projectId: String(existingProject?.id ?? ""),
       report_service: task?.report_service ?? "",
       supplier_id: task?.supplier_id?.toString() ?? (selfAssigned ? String(suppliers[0]?.id ?? "") : ""),
@@ -647,10 +666,9 @@ function TaskFormFields({ suppliers, selfAssigned, task, initialStatus, submit, 
       </Label>
       <div className="card-form-grid">
         <Label title="O.S.">
-          <select {...register("orderId", { onChange: () => setValue("projectId", "", { shouldDirty: true }) })} required>
-            <option value="">Selecione uma O.S.</option>
-            {orders.map((order) => <option value={order.id} key={order.id}>{order.code} · {order.name}</option>)}
-          </select>
+          <input type="hidden" {...register("orderId")} />
+          <input aria-label="O.S." readOnly value={orders.filter((order) => order.id === lockedOrderId).map((order) => `${order.code} · ${order.name}`).join("")} />
+          <small>O.S. vinculada ao quadro.</small>
         </Label>
         <Label title="Projeto">
           <select {...register("projectId")} required disabled={!availableProjects.length}>
@@ -795,40 +813,14 @@ function TaskFormFields({ suppliers, selfAssigned, task, initialStatus, submit, 
                 onClick={() =>
                   setLabels((current) => [
                     ...current,
-                    { text: "Sprint ", color: "#16A34A" },
-                  ])
-                }
-              >
-                + Tag de Sprint
-              </button>
-              <button
-                type="button"
-                className="label-add"
-                disabled={labels.length >= 8}
-                onClick={() =>
-                  setLabels((current) => [
-                    ...current,
-                    { text: "Produto: ", color: "#005EB8" },
-                  ])
-                }
-              >
-                + Tag de Produto
-              </button>
-              <button
-                type="button"
-                className="label-add"
-                disabled={labels.length >= 8}
-                onClick={() =>
-                  setLabels((current) => [
-                    ...current,
                     { text: "", color: "#2B4EDA" },
                   ])
                 }
               >
-                + Outra etiqueta
+                + Nova etiqueta
               </button>
             </div>
-            <small>Até 8 etiquetas por card (tags de sprint, produto ou livres). Escolha o texto e a cor.</small>
+            <small>Até 8 etiquetas livres por card. As identificações de sprint e projeto são automáticas.</small>
           </fieldset>
           <div className="card-form-grid">
             <Label title="Tipo de trabalho">
@@ -1368,6 +1360,11 @@ export function Board({
     queryFn: () => api<Supplier[]>(`/boards/${activeBoardId}/suppliers`),
     enabled: Number.isInteger(activeBoardId) && activeBoardId > 0,
   });
+  const assignablePeople = useQuery({
+    queryKey: ["assignable-board-suppliers", activeBoardId],
+    queryFn: () => api<Supplier[]>(`/boards/${activeBoardId}/suppliers?assignable=true`),
+    enabled: Number.isInteger(activeBoardId) && activeBoardId > 0,
+  });
   const boardSuppliers = (boardSupplierQuery.data ?? []).filter((supplier) => supplier.active).sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
   const suppliers = [...new Map([...initialSuppliers, ...boardSuppliers].map((supplier) => [supplier.id, supplier])).values()];
   const [creating, setCreating] = useState(false);
@@ -1767,6 +1764,7 @@ export function Board({
         <>
         {layout === "charts" ? <PlanChartsView tasks={filteredTasks} columns={columns} suppliers={suppliers} /> : layout === "table" ? <ProjectTable tasks={filteredTasks} columns={columns} suppliers={suppliers} sprints={sprints} fields={availableFields} visibleFields={displayedFields} groupBy={groupBy} sumBy={sumBy} open={open} /> : layout === "timeline" ? <TimelineView tasks={filteredTasks} columns={columns} suppliers={suppliers} sprints={sprints} zoom={zoom} account={account} saveSchedule={saveSchedule} open={open} /> : layout === "calendar" ? <CalendarView tasks={filteredTasks} sprints={sprints} open={open} canSchedule={account.permissions.includes("create_tasks")} saveSchedule={saveSchedule} onExportCalendar={exportCalendar} calendarFeedActive={calendarFeed.data?.enabled ?? false} calendarFeedLoading={calendarFeed.isPending} calendarFeedUrl={calendarFeedUrl} calendarFeedSecret={calendarFeedSecret} onCreateCalendarFeed={createCalendarFeed} onRevokeCalendarFeed={revokeCalendarFeed} onCopyCalendarFeedUrl={() => run(() => navigator.clipboard.writeText(calendarFeedUrl))} onCopyCalendarFeedSecret={() => run(() => navigator.clipboard.writeText(calendarFeedSecret))} /> : <DndContext
           sensors={sensors}
+          autoScroll={{ acceleration: 2, interval: 20, threshold: { x: 0.08, y: 0.08 }, layoutShiftCompensation: false, canScroll: (element) => element.classList.contains("kanban") }}
           collisionDetection={(args) => {
             const columnKeys = new Set(columns.map((column) => column.key));
             const columnContainers = args.droppableContainers.filter((container) => columnKeys.has(String(container.id)));
@@ -1784,7 +1782,7 @@ export function Board({
           onDragStart={onDragStart}
           onDragCancel={() => setActiveTask(null)}
         >
-          <KanbanScrollArea>
+          <div data-board-dragging={activeTask ? "true" : undefined} style={{ display: "contents" }}><KanbanScrollArea>
             {columns.map((column, columnIndex) => (
               <Column
                 key={column.key}
@@ -1836,7 +1834,7 @@ export function Board({
                           key={task.id}
                           task={task}
                           suppliers={suppliers}
-                          boardSuppliers={boardSuppliers}
+                          boardSuppliers={assignablePeople.data ?? []}
                           sprintColors={getTaskSprintIds(task).map((id) => sprintColorById.get(id))}
                           sprintNames={getTaskSprintIds(task).map((id) => sprintNameById.get(id) ?? `Sprint #${id}`)}
                           onPriority={(item, priority) =>
@@ -1864,7 +1862,7 @@ export function Board({
               </Column>
             ))}
             {canManage && <button className="kanban-add-column" aria-label="Adicionar coluna ao Kanban" title="Adicionar coluna" onClick={addColumn}><Plus size={22} aria-hidden="true" /></button>}
-          </KanbanScrollArea>
+          </KanbanScrollArea></div>
           <DragOverlay dropAnimation={{ duration: 160, easing: "cubic-bezier(0.2, 0, 0, 1)" }}>
             {activeTask ? (
               <article className="kanban-card kanban-card-overlay" aria-hidden="true">

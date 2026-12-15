@@ -2502,3 +2502,8 @@ summary {
 
 
 /* === Meus Planos & Visualizações estilo Planner === */
+
+.workspace-status-alerts { position: fixed; z-index: 350; top: 100px; right: 16px; width: min(430px, calc(100vw - 32px)); max-height: 40vh; overflow: auto; padding: 16px; border: 1px solid hsl(var(--border)); border-radius: 12px; background: hsl(var(--card)); color: hsl(var(--foreground)); box-shadow: var(--shadow-lg); }
+.workspace-status-alerts > button { float: right; }
+.workspace-status-alerts ul { padding-left: 20px; }
+.workspace-status-alerts li + li { margin-top: 10px; }

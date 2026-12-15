@@ -147,6 +147,7 @@ from .schemas import (
     PushSubscriptionInput,
 )
 from .services import (
+    validate_board_order,
     fail,
     version,
     audit,
@@ -1150,11 +1151,12 @@ def supplier_payload(db, user, row):
 
 
 @app.get(PREFIX + "/boards/{identity}/suppliers")
-def board_suppliers(identity: int, user=Depends(current_user), db=Depends(get_db)):
+def board_suppliers(identity: int, assignable: bool = False, user=Depends(current_user), db=Depends(get_db)):
     board = next((row for row in list_visible_boards(db, user) if row.id == identity), None)
     if board is None:
         fail("Quadro não encontrado.", 404, "NOT_FOUND")
     member_ids = set(db.scalars(select(BoardMember.user_id).where(BoardMember.board_id == identity)))
+    active_member_ids = set(db.scalars(select(User.id).where(User.id.in_(member_ids), User.active.is_(True)))) if assignable else member_ids
     order_code = (board.order_code or "").strip().lower()
     query = select(Supplier).where(Supplier.active.is_(True))
     if user.role == "supplier":
@@ -1163,9 +1165,9 @@ def board_suppliers(identity: int, user=Depends(current_user), db=Depends(get_db
     return [
         supplier_payload(db, user, row)
         for row in rows
-        if row.user_id in member_ids or (
+        if (row.user_id in active_member_ids and order_code and any(code and code.strip().lower() == order_code for code in (row.order_codes or [])) if assignable else row.user_id in member_ids or (
             order_code and any(code and code.strip().lower() == order_code for code in (row.order_codes or []))
-        )
+        ))
     ]
 
 
@@ -1836,6 +1838,38 @@ def delete_filter_subscription(identity: int, user=Depends(current_user), db=Dep
     db.delete(row)
     db.commit()
     return {"ok": True}
+
+
+@app.get(PREFIX + "/workspace/updates")
+def workspace_updates(after: int | None = Query(None, ge=0), user=Depends(current_user), db=Depends(get_db)):
+    board_ids = [board.id for board in list_visible_boards(db, user)]
+    # Only revisions cross the professional boundary; status details are restricted below.
+    eligible = select(Audit).execution_options(skip_board_scope=True).where(Audit.board_id.in_(board_ids))
+    # Start at the current revision: an online session must not replay old alerts.
+    if after is None:
+        latest_row = db.scalar(eligible.order_by(Audit.id.desc()).limit(1))
+        return {"cursor": latest_row.id if latest_row else 0, "changed": False, "statuses": [], "more": False}
+    rows = list(db.scalars(eligible.where(Audit.id > after).order_by(Audit.id).limit(101)))
+    more = len(rows) > 100
+    rows = rows[:100]
+    statuses = []
+    if rows and user.role in {"admin", "manager"}:
+        titles = {(column.board_id, column.key): column.title for column in db.scalars(
+            select(KanbanColumn).execution_options(skip_board_scope=True).where(KanbanColumn.board_id.in_(board_ids)))}
+        board_names = {board.id: board.name for board in list_visible_boards(db, user)}
+        for event in rows:
+            if event.entity != "task" or event.action != "status_changed" or event.actor_id == user.id:
+                continue
+            task = db.scalar(select(Task).execution_options(skip_board_scope=True).where(Task.id == event.entity_id))
+            if task:
+                statuses.append({"id": event.id, "board_id": event.board_id, "task_id": task.id,
+                    "task_title": task.title, "activity_number": task.activity_number,
+                    "actor": event.details.get("actor_name", "Sistema"),
+                    "origin": event.details.get("origin", ""), "destination": event.details.get("destination", ""),
+                    "board_name": board_names.get(event.board_id, "Quadro"),
+                    "origin_title": titles.get((event.board_id, event.details.get("origin"))),
+                    "destination_title": titles.get((event.board_id, event.details.get("destination")))})
+    return {"cursor": rows[-1].id if rows else after, "changed": bool(rows), "statuses": statuses, "more": more}
 
 
 @app.get(PREFIX + "/notifications")
@@ -3614,6 +3648,7 @@ def create_task(data: TaskCreate, user=Depends(current_user), db=Depends(get_db)
     if user.role == "supplier" and data.parent_id is not None:
         get_task(db, user, data.parent_id, for_update=True)
     validate_parent(db, None, data.parent_id, data.work_type)
+    validate_board_order(db, data.report_os)
     project, order = resolve_card_project(db, data)
     validate_service(data.report_service, db=db)
     initial_status = (data.status or "backlog").strip()
@@ -3826,6 +3861,8 @@ def update_task(identity: int, data: TaskEdit, user=Depends(current_user), db=De
     }
     set_supplier(db, user, row, data.supplier_id)
     set_internal_assignee(db, user, row, data.assignee_user_id)
+    if data.report_os != row.report_os:
+        validate_board_order(db, data.report_os)
     row.title, row.description, row.priority, row.work_type, row.parent_id = (
         data.title,
         data.description,
