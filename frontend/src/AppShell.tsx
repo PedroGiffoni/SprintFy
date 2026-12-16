@@ -1,4 +1,5 @@
 import { WorkspaceSync } from "./WorkspaceSync";
+import { ROLE_LABELS as roleNames } from "./accessLabels";
 import { confirmAction } from "./confirmAction";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -57,11 +58,6 @@ const actionLabels: Record<string, string> = {
   filter_match: "encontrou uma nova atividade no filtro salvo",
 };
 
-const roleNames: Record<string, string> = {
-  admin: "Administrador",
-  manager: "Gestor",
-  supplier: "Profissional",
-};
 function Navigation({
   account,
   collapsed = false,
@@ -77,7 +73,6 @@ function Navigation({
 }) {
   const [search, setSearch] = useState("");
   const location = useLocation();
-  const activePlanningTab = new URLSearchParams(location.search).get("aba") ?? "releases";
   const items = [
     {
       to: "/",
@@ -108,7 +103,7 @@ function Navigation({
       visible: account.role === "supplier",
     },
     {
-      to: "/planejamento?aba=automations",
+      to: "/planejamento",
       label: "Automações",
       icon: Zap,
       group: "Configuração",
@@ -197,7 +192,7 @@ function Navigation({
             <div hidden={group === "Configuração" && !configurationOpen}>
               {links.map(({ to, label, icon: Icon }) => (
                 <NavLink
-                  end={to === "/" || to.startsWith("/planejamento?")}
+                  end={to === "/"}
                   key={to}
                   to={to}
                   className={({ isActive }) => {
@@ -205,10 +200,6 @@ function Navigation({
                       return location.pathname === "/planos" || location.pathname.startsWith("/planos/") || location.pathname === "/kanban"
                         ? "active"
                         : undefined;
-                    }
-                    if (to.startsWith("/planejamento?")) {
-                      const targetTab = new URLSearchParams(to.split("?")[1]).get("aba");
-                      return location.pathname === "/planejamento" && activePlanningTab === targetTab ? "active" : undefined;
                     }
                     return isActive ? "active" : undefined;
                   }}

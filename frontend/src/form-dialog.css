@@ -1,10 +1,14 @@
-.form-dialog { margin: auto; max-height: calc(100dvh - 32px); }
-.form-dialog-wide { width: min(800px, calc(100vw - 24px)); }
+.profile-dialog.form-dialog { margin: auto; max-height: calc(100dvh - 32px); overflow: hidden; }
+.profile-dialog.form-dialog-wide { width: min(800px, calc(100vw - 24px)); }
+.form-dialog[open] { display: flex; flex-direction: column; }
+.form-dialog-heading, .form-dialog-description { flex-shrink: 0; }
 .form-dialog-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 24px 24px 0; }
 .form-dialog-heading h2 { margin: 0; font-size: 22px; overflow-wrap: anywhere; }
 .form-dialog-heading .icon-button { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; flex: 0 0 auto; }
 .form-dialog-description { margin: 12px 24px 0; line-height: 1.5; }
-.form-dialog form { min-width: 0; }
+.profile-dialog.form-dialog form { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden; }
+.form-dialog-fields-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 3px; }
+.form-dialog .profile-dialog-actions, .form-dialog-error, .board-dialog-error { flex-shrink: 0; }
 .form-dialog fieldset { min-width: 0; border: 0; padding: 0; margin: 0; }
 .form-dialog-error { margin: 0; color: hsl(var(--destructive)); overflow-wrap: anywhere; }
 .form-dialog textarea { width: 100%; min-height: 88px; resize: vertical; }

@@ -38,36 +38,6 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
-.profile-dialog.board-access-dialog {
-  width: min(800px, calc(100vw - 24px));
-  max-height: calc(100dvh - 32px);
-  overflow: hidden;
-}
-.board-access-dialog[open] {
-  display: flex;
-  flex-direction: column;
-}
-.board-access-dialog .form-dialog-heading,
-.board-access-dialog .form-dialog-description,
-.board-access-form .profile-dialog-actions,
-.board-access-form .board-dialog-error {
-  flex-shrink: 0;
-}
-.profile-dialog .board-access-form {
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: hidden;
-}
-.board-access-fields {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: auto;
-}
-.board-access-fields > .board-dialog-fields {
-  padding: 3px;
-}
 .board-access-dialog .board-member-picker {
   border: 1px solid hsl(var(--border));
   border-radius: 12px;

@@ -57,7 +57,7 @@ for (const width of [390, 1280]) test(`administração com três perfis e acesso
   await expect(dialog).toHaveCount(0);
   expect(calls.find((call) => call.path === "/users/4/professional-access")?.data).toEqual({ professional_id: 12 });
   await page.getByRole("button", { name: "Configurar acesso", exact: true }).click();
-  await expect(page.getByRole("checkbox", { name: "approve_hours", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("checkbox", { name: "Aprovar e rejeitar horas", exact: true })).toHaveCount(0);
   expect(calls.some((call) => /user-groups|directory\/groups/.test(call.path))).toBe(false);
   await page.screenshot({ path: testInfo.outputPath(`administracao-${width}.png`), fullPage: true });
 });

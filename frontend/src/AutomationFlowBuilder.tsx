@@ -165,7 +165,6 @@ export function AutomationFlowBuilder({ rule, setRule, actions, setActions, enab
           <button type="button" className="automation-add-step" onClick={openNewAction} disabled={actions.length >= 10}><Plus size={17} /> Adicionar ação</button>
           <p className="automation-flow-hint"><CircleHelp size={14} /> As etapas são executadas de cima para baixo. Cada regra aceita até 10 ações.</p>
         </div>
-        <div className="automation-canvas-zoom" aria-hidden="true"><button type="button">−</button><span>100%</span><button type="button">＋</button></div>
       </main>
 
       {pane && <aside className="automation-config-panel" aria-label="Configurar etapa">

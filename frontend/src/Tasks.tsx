@@ -1,4 +1,5 @@
 import { sprintColorStyle } from "./sprintColor";
+import { roleLabel } from "./accessLabels";
 import { taskSchema } from "./taskSchema";
 import { confirmAction } from "./confirmAction";
 import { Link } from "react-router-dom";
@@ -565,7 +566,7 @@ function ScopedTaskForm(props: TaskFormProps & { catalog: WorkCatalogData }) {
   const people = useQuery({ queryKey: ["assignable-board-suppliers", boardId], queryFn: () => api<Supplier[]>(`/boards/${boardId}/suppliers?assignable=true`), enabled: !!board });
   if (boards.isPending || (board && people.isPending)) return <p role="status">Carregando O.S. e profissionais do quadro…</p>;
   if (boards.isError || people.isError) return <p role="alert">Não foi possível carregar os vínculos do quadro. <button type="button" onClick={() => { void boards.refetch(); void people.refetch(); }}>Tentar novamente</button></p>;
-  if (!board?.order_code && !props.task) return <p role="alert">Vincule uma O.S. ao quadro antes de criar tarefas.</p>;
+  if (!board?.order_code && !props.task) return <p role="alert">Vincule uma O.S. ao quadro antes de criar tarefas. <Link to="/quadros">Configurar vínculo do quadro</Link>.</p>;
   const order = props.catalog.orders.find((item) => item.code.toLowerCase() === (props.task?.report_os ?? board?.order_code)?.toLowerCase());
   if (!order) return <p role="alert">A O.S. vinculada ao quadro não está disponível. Confira o cadastro do quadro.</p>;
   const options = [...(people.data ?? [])];
@@ -849,7 +850,7 @@ function TaskFormFields({ suppliers, selfAssigned, task, initialStatus, submit, 
                 <option value="">Não atribuído</option>
                 {assignees.data?.map((row) => (
                   <option key={row.id} value={row.id}>
-                    {row.username} · {row.role}
+                    {row.username} · {roleLabel(row.role)}
                   </option>
                 ))}
               </select>

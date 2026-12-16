@@ -95,6 +95,7 @@ export function ServiceCatalog() {
     </>}
     {creating && <FormDialog title="Novo serviço" description="Cadastre o serviço que ficará disponível no catálogo e na seleção dos cards." onDismiss={() => setCreating(false)} busy={busy} wide>
       <form onSubmit={(event) => void submit(event)}>
+        <div className="form-dialog-fields-scroll">
         <fieldset disabled={busy} className="service-catalog-fields">
           <label className="service-catalog-full"><span>Nome do serviço</span><input name="name" required maxLength={200} placeholder="Ex.: Revisão de qualidade dos dados" /></label>
           <label><span>Perfil profissional</span><input name="profile" list="catalog-service-profiles" maxLength={160} placeholder="Ex.: Analista de Dados" /><datalist id="catalog-service-profiles">{profiles.map((value) => <option key={value} value={value} />)}</datalist></label>
@@ -102,6 +103,7 @@ export function ServiceCatalog() {
           <label className="service-catalog-full"><span>Complexidade</span><select name="complexity" defaultValue=""><option value="">Não definida</option>{["Baixa", "Média", "Alta", "Especializada"].map((value) => <option key={value}>{value}</option>)}</select></label>
           {detailFields.map(([key, label]) => <label key={key} className="service-catalog-full"><span>{label}</span><textarea name={key} maxLength={10000} rows={3} /></label>)}
         </fieldset>
+        </div>
         {error && <p className="form-dialog-error" role="alert">{error}</p>}
         <div className="profile-dialog-actions"><button type="submit" className="primary" disabled={busy}>{busy ? "Salvando…" : "Criar serviço"}</button><button type="button" disabled={busy} onClick={() => setCreating(false)}>Cancelar</button></div>
       </form>

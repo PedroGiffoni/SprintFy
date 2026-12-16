@@ -50,7 +50,7 @@ beforeEach(() => {
   });
   vi.mocked(api).mockImplementation(async (path, method) => {
     if (path === "/boards/eligible-members")
-      return [{ id: 2, username: "Colega", role: "internal", active: true }];
+      return [{ id: 2, username: "Colega", role: "manager", active: true }];
     if (method === "POST") return { id: 20 };
     return { ok: true };
   });
@@ -76,7 +76,7 @@ const board: PlanBoard = {
   description: "Descrição atual",
   order_code: "OS 01",
   active: true,
-  members: [{ id: 2, username: "Colega", role: "internal", active: true }],
+  members: [{ id: 2, username: "Colega", role: "manager", active: true }],
   privacy: "shared",
 };
 const account: Account = {
@@ -130,7 +130,7 @@ describe("janela de quadros", () => {
       target: { value: "Objetivo do quadro" },
     });
     fireEvent.change(
-      within(dialog).getByLabelText("O.S. vinculada (opcional)"),
+      within(dialog).getByLabelText("O.S. vinculada"),
       { target: { value: "OS 01" } },
     );
     fireEvent.click(

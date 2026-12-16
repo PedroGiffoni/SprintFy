@@ -1,6 +1,7 @@
 import { confirmAction } from "./confirmAction";
 import { useMemo, useState, type FormEvent } from "react";
 import { FormDialog } from "./FormDialog";
+import { roleLabel } from "./accessLabels";
 import "./board-dialog.css";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -117,6 +118,10 @@ export function PlansView({
   const submitPlan = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (saving || form.name.trim().length < 2) return;
+    if (!form.order_code) {
+      setSaveError("Selecione a O.S. vinculada para que o quadro possa receber tarefas.");
+      return;
+    }
     setSaving(true);
     setSaveError("");
     void run(async () => {
@@ -237,6 +242,7 @@ export function PlansView({
           wide
         >
           <form className="board-dialog-form" onSubmit={submitPlan} aria-busy={saving}>
+            <div className="form-dialog-fields-scroll">
             <fieldset className="board-dialog-fields" disabled={saving}>
               <Label title="Nome do quadro">
                 <input
@@ -250,8 +256,10 @@ export function PlansView({
                   placeholder="Ex.: Capacita Dados ou OS-2026-01"
                 />
               </Label>
-              <Label title="O.S. vinculada (opcional)">
+              <Label title="O.S. vinculada">
                 <select
+                  required
+                  aria-describedby="plan-board-order-help"
                   value={form.order_code}
                   onChange={(event) => {
                     const code = event.target.value;
@@ -263,10 +271,13 @@ export function PlansView({
                     }));
                   }}
                 >
-                  <option value="">Sem O.S. vinculada</option>
+                  <option value="">Selecione uma O.S.</option>
+                  {form.order_code && !orders.some((order) => order.code === form.order_code) && <option value={form.order_code}>{form.order_code}</option>}
                   {orders.map((order) => <option key={order.id} value={order.code}>{order.code} · {order.name}</option>)}
                 </select>
               </Label>
+              <small id="plan-board-order-help">As tarefas usarão automaticamente a O.S. do quadro.</small>
+              {!orders.length && !form.order_code && <small role="status">{account.role === "admin" ? "Cadastre uma O.S. na página Ordens de serviço antes de criar o quadro." : "Peça ao administrador para cadastrar uma O.S. antes de criar o quadro."}</small>}
               <Label title="Descrição (opcional)">
                 <textarea
                   name="description"
@@ -293,7 +304,7 @@ export function PlansView({
                             }))}
                           />
                           <span>{user.username}</span>
-                          <small className="muted">({user.role})</small>
+                          <small className="muted">({roleLabel(user.role)})</small>
                         </label>
                       ))}
                       {!users.data?.some((user) => user.active) && <p className="muted">Nenhuma pessoa disponível para compartilhar.</p>}
@@ -302,9 +313,10 @@ export function PlansView({
                 </div>
               )}
             </fieldset>
+            </div>
             {saveError && <p role="alert" className="board-dialog-error">{saveError}</p>}
             <div className="profile-dialog-actions">
-              <button type="submit" className="primary" disabled={saving || form.name.trim().length < 2}>
+              <button type="submit" className="primary" disabled={saving || form.name.trim().length < 2 || !form.order_code}>
                 {saving ? "Salvando…" : editingBoard ? "Salvar alterações" : "Criar quadro"}
               </button>
               <button type="button" disabled={saving} onClick={() => setCreating(false)}>Cancelar</button>

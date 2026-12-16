@@ -1,6 +1,7 @@
 import "./professional-form.css";
 import "./board-dialog.css";
 import { FormDialog } from "./FormDialog";
+import { ROLE_LABELS as roleLabels, permissionLabel } from "./accessLabels";
 import { confirmAction } from "./confirmAction";
 import { Link } from "react-router-dom";
 import { X } from "lucide-react";
@@ -620,7 +621,7 @@ export function Administration({ run, adminId, activeBoardId }: { run: Run; admi
             <legend>Permissões explícitas</legend>
             <div className="permissions">
               {permissions.data?.filter((permission) => permission !== "approve_hours").map((permission) => (
-                <Label key={permission} title={permission}>
+                <Label key={permission} title={permissionLabel(permission)}>
                   <input
                     type="checkbox"
                     checked={selected.includes(permission)}
@@ -705,7 +706,7 @@ export function Administration({ run, adminId, activeBoardId }: { run: Run; admi
                   </div>}
                 </td>
                 <td>
-                  {user.grants.filter((permission: string) => user.role === "admin" || permission !== "approve_hours").join(", ") || "Nenhuma concessão adicional"}
+                  {user.grants.filter((permission: string) => user.role === "admin" || permission !== "approve_hours").map(permissionLabel).join(", ") || "Nenhuma concessão adicional"}
                 </td>
                 <td>
                   {adminId !== undefined && user.role !== "supplier" && user.role !== "admin" && (
@@ -746,9 +747,6 @@ type ManagedBoard = {
 };
 type EligibleBoardMember = { id: number; username: string; role: string; active: boolean; professional_name?: string | null };
 type EligibleBoardProfessional = { id: number; name: string; function: string; user_id: number | null; order_codes: string[] };
-const roleLabels: Record<string, string> = {
-  admin: "Administrador", manager: "Gestor", supplier: "Profissional",
-};
 type ManagedUser = { id: number; username: string; role: string; active: boolean };
 type Professional = {
   id: number;
@@ -1017,6 +1015,7 @@ export function BoardAdministration({
   currentUserId?: number;
   currentUserRole?: string;
 }) {
+  const catalog = useWorkCatalog();
   const boards = useQuery({ queryKey: ["boards"], queryFn: () => api<ManagedBoard[]>("/boards") });
   const membersQuery = useQuery({
     queryKey: ["board-eligible-members"],
@@ -1035,6 +1034,7 @@ export function BoardAdministration({
   const [creating, setCreating] = useState(false);
   const [selected, setSelected] = useState<number[]>([]);
   const [selectedProfs, setSelectedProfs] = useState<number[]>([]);
+  const [orderCode, setOrderCode] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [expandedBoards, setExpandedBoards] = useState<Record<number, boolean>>({});
@@ -1042,10 +1042,11 @@ export function BoardAdministration({
     if (saving) return;
     setEditing(null); setCreating(false); setSelected([]); setSelectedProfs([]); setSaveError("");
   };
-  const startCreate = () => { setSaveError(""); setEditing(null); setSelected([]); setSelectedProfs([]); setCreating(true); };
+  const startCreate = () => { setSaveError(""); setOrderCode(""); setEditing(null); setSelected([]); setSelectedProfs([]); setCreating(true); };
   const startEdit = (board: ManagedBoard) => {
     setSaveError("");
     setEditing(board);
+    setOrderCode(board.order_code ?? "");
     setSelected(board.members.filter((member) => eligibleUsers.some((user) => user.id === member.id)).map((member) => member.id));
     setSelectedProfs((board.order_professionals ?? []).map((prof) => prof.id));
     setCreating(false);
@@ -1053,6 +1054,10 @@ export function BoardAdministration({
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (saving) return;
+    if (!orderCode) {
+      setSaveError("Selecione a O.S. vinculada para que o quadro possa receber tarefas.");
+      return;
+    }
     const values = new FormData(event.currentTarget);
     setSaving(true);
     setSaveError("");
@@ -1061,7 +1066,7 @@ export function BoardAdministration({
         await api(editing ? `/boards/${editing.id}` : "/boards", editing ? "PUT" : "POST", {
           name: String(values.get("name") ?? "").trim(),
           description: String(values.get("description") ?? "").trim(),
-          order_code: editing?.order_code ?? null,
+          order_code: orderCode,
           user_ids: selected,
           ...(editing?.order_code ? { professional_ids: selectedProfs } : {}),
         });
@@ -1125,16 +1130,40 @@ export function BoardAdministration({
       className="board-access-dialog"
     >
     <form className="board-dialog-form board-access-form" onSubmit={submit} aria-busy={saving}>
-      <div className="board-access-fields">
+      <div className="board-access-fields form-dialog-fields-scroll">
       <fieldset className="board-dialog-fields" disabled={saving}>
       <div className="form-grid">
         <Label title="Nome do quadro"><input name="name" minLength={2} maxLength={120} defaultValue={editing?.name} required placeholder="Ex.: Demandas internas" /></Label>
         <Label title="Descrição"><input name="description" maxLength={1000} defaultValue={editing?.description} placeholder="Finalidade ou equipe responsável" /></Label>
       </div>
+      <Label title="O.S. vinculada">
+        {editing?.order_code ? <input value={orderCode} readOnly aria-describedby="access-board-order-help" /> : <select
+          name="order_code"
+          aria-describedby="access-board-order-help"
+          value={orderCode}
+          required
+          disabled={catalog.isPending || catalog.isError || membersQuery.isPending || membersQuery.isError || profsQuery.isPending || profsQuery.isError}
+          onChange={(event) => {
+            const code = event.target.value;
+            setOrderCode(code);
+            const matchingIds = eligibleProfs.filter((person) => (person.order_codes ?? []).some((item) => item.trim().toLowerCase() === code.trim().toLowerCase()) && eligibleUsers.some((member) => member.id === person.user_id)).map((person) => person.user_id!);
+            const professionalAccounts = new Set(eligibleProfs.map((person) => person.user_id));
+            setSelected((current) => [...new Set([...current.filter((id) => !professionalAccounts.has(id)), ...matchingIds])]);
+          }}
+        >
+          <option value="">Selecione uma O.S.</option>
+          {catalog.data?.orders.map((order) => <option key={order.id} value={order.code}>{order.code} · {order.name}</option>)}
+        </select>}
+      </Label>
+        <small id="access-board-order-help">As tarefas usarão automaticamente a O.S. do quadro.</small>
+        {!editing?.order_code && (catalog.isPending || membersQuery.isPending || profsQuery.isPending) && <small role="status">Carregando O.S. e acessos disponíveis…</small>}
+        {!editing?.order_code && catalog.isError && <small role="alert">Não foi possível carregar as O.S. <button type="button" onClick={() => void catalog.refetch()}>Tentar novamente</button></small>}
+        {!editing?.order_code && profsQuery.isError && <small role="alert">Não foi possível carregar os profissionais. <button type="button" onClick={() => void profsQuery.refetch()}>Tentar novamente</button></small>}
+        {!editing?.order_code && catalog.data && !catalog.data.orders.length && <small role="status">{currentUserRole === "admin" ? <Link to="/os">Cadastre uma O.S. antes de criar o quadro.</Link> : "Peça ao administrador para cadastrar uma O.S. antes de criar o quadro."}</small>}
       <fieldset className="board-member-picker"><legend>Usuários e contas autorizadas</legend>
         <p className="muted">Marque para adicionar ou desmarque para remover o acesso a este quadro.</p>
         {membersQuery.isPending && <p role="status">Carregando contas…</p>}
-        {membersQuery.isError && <p role="alert">Não foi possível carregar as contas. Feche a janela e tente novamente.</p>}
+        {membersQuery.isError && <p role="alert">Não foi possível carregar as contas. <button type="button" onClick={() => void membersQuery.refetch()}>Tentar novamente</button></p>}
         <div className="board-member-list">{eligibleUsers.map((member) => <label key={member.id}>
           <input type="checkbox" checked={selected.includes(member.id)} disabled={currentUserRole === "manager" && member.id === currentUserId} onChange={(event) => setSelected((current) => event.target.checked ? [...current, member.id] : current.filter((id) => id !== member.id))} />
           <span><strong>{member.professional_name ? `${member.professional_name} (${member.username})` : member.username}</strong><small>{({ admin: "Administrador · acesso global", manager: "Gestor", supplier: "Profissional · somente cards atribuídos" } as Record<string, string>)[member.role] ?? member.role}</small></span>
@@ -1159,7 +1188,7 @@ export function BoardAdministration({
       </div>
       {saveError && <p role="alert" className="board-dialog-error">{saveError}</p>}
       <div className="profile-dialog-actions">
-        <button type="submit" className="primary" disabled={saving || !membersQuery.data}>{saving ? "Salvando…" : editing ? "Salvar quadro e acessos" : "Criar quadro"}</button>
+        <button type="submit" className="primary" disabled={saving || !membersQuery.data || !orderCode}>{saving ? "Salvando…" : editing ? "Salvar quadro e acessos" : "Criar quadro"}</button>
         <button type="button" disabled={saving} onClick={closeForm}>Cancelar</button>
       </div>
     </form>
