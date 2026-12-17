@@ -6,6 +6,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from .db import get_db
+from .manager_access import manager_users_for_order
 from .models import Board, BoardMember, CatalogOrder, CatalogProject, CatalogService, KanbanColumn, Supplier, Task, User
 from .schemas import CatalogOrderInput, CatalogProjectInput, CatalogServiceInput
 from .services import fail
@@ -247,8 +248,9 @@ def catalog_router(current_user, require_admin):
             _provision_order_board_columns(db, board.id)
 
             member_ids = set(
-                db.scalars(select(User.id).where(User.active.is_(True), User.role != "supplier"))
+                db.scalars(select(User.id).where(User.active.is_(True), User.role == "admin"))
             )
+            member_ids.update(manager_users_for_order(db, row.code))
             member_ids.add(user.id)
             code_lower = row.code.strip().lower()
             for sup in db.scalars(

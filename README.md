@@ -83,6 +83,12 @@ flowchart LR
 
 A aplicação pode manter vários quadros independentes para, por exemplo, demandas internas e trabalho de profissionais. **Administradores e gestores** criam quadros e gerenciam os acessos conforme seu escopo. O administrador vê todos os quadros; os demais usuários veem os quadros em que foram incluídos.
 
+No cadastro de **gestores**, o administrador pode marcar várias **O.S. para acesso**, com busca por código ou nome. A seleção libera os quadros ativos dessas O.S. e fica disponível em **Configurar acesso** para alterações posteriores. Novos quadros vinculados às O.S. selecionadas também incluem esses gestores. Criar outra O.S. não libera automaticamente seu quadro para todos os gestores. A aprovação e a rejeição de horas continuam exclusivas do administrador.
+
+No celular, **Meus quadros** usa cards com nome, O.S., privacidade, compartilhamento e ações de acordo com o perfil. A busca ocupa a largura disponível e os filtros se distribuem em duas colunas. No computador, a listagem permanece em tabela.
+
+Validação local desse ajuste: **20 testes do backend** (incluindo migração e carga de demonstração), **54 testes unitários do frontend**, **18 cenários no Chrome**, compilação e ESLint dos componentes alterados aprovados. Os cenários de navegador usam API simulada, larguras de 320 a 1280 px e toque emulado; não substituem uma conferência em iPhone físico. Uma execução adicional de `test_catalog.py` e `test_boards.py` encontrou oito falhas também reproduzidas no commit anterior `44cd9da`; essa parte antiga da suíte permanece pendente de atualização.
+
 Em **Quadros e acessos**, os botões **Criar quadro** e **Gerenciar acessos** abrem formulários flutuantes centralizados, no mesmo padrão dos demais cadastros. Eles mantêm os dados e seleções ao ocorrer um erro, mostram a mensagem na própria janela e permitem fechar por **Cancelar**, **X** ou **Esc**. Durante o salvamento, os controles ficam bloqueados para evitar envios duplicados.
 
 Os formulários de **Meus quadros** e **Quadros e acessos** exigem escolher a **O.S. vinculada**, usada automaticamente pelas tarefas. Quadros antigos sem esse vínculo podem ser corrigidos em **Gerenciar acessos**; o aviso na criação da tarefa oferece um atalho para essa configuração. Os cadastros de quadros e serviços compartilham largura e rolagem, com título, fechamento e ações sempre visíveis. Perfis e concessões aparecem em português. Os cards de quadros usam as cores semânticas nos dois temas, e o menu de Automações reconhece entradas diretas e endereços antigos com parâmetros. O controle de zoom decorativo do editor foi retirado.
@@ -170,7 +176,7 @@ Os gráficos são carregados sob demanda ao abrir o painel ou os relatórios, ap
 - Papéis: administrador, gestor e profissional. O antigo perfil usuário interno foi convertido em gestor pela migração `0060`. Concessões explícitas controlam ações como gestão de usuários, quadros, profissionais, tarifas, sprints, workflows, automações, capacidade, aprovação, finanças e exportações.
 - O menu do perfil contém apenas **Editar perfil** e **Sair**. A edição reúne nome, contatos, fotografia e dados de acesso.
 - A alternância de tema claro/escuro fica no cabeçalho, ao lado das notificações, com preferência persistida no navegador.
-- **Administração e permissões** abre diretamente no cadastro e nos controles de acesso, sem seletor de quadro ou filtros gerais no topo. O campo **Quadro para acesso** aparece apenas na criação de gestores; profissionais herdam os quadros das O.S. do cadastro. Grupos internos foram retirados da administração.
+- **Administração e permissões** abre diretamente no cadastro e nos controles de acesso, sem seletor de quadro ou filtros gerais no topo. Gestores usam a seleção de várias **O.S. para acesso**, na criação e na edição. Profissionais herdam os quadros das O.S. do cadastro profissional. Grupos internos foram retirados da administração.
 - Observadores por card, notificações internas e assinaturas diárias/semanais de filtros. E-mail e Web Push são opcionais e exigem configuração; mensagens externas são genéricas.
 - Profissional consulta somente cards atribuídos a sua conta no quadro autorizado, informa/edita horas e acompanha a decisão de aprovação. Não acessa profissional/tarifa, custos, relatórios, dashboards de gestão ou auditoria interna.
 
@@ -334,7 +340,7 @@ O seed exige `OS_MANAGER_ALLOW_DEMO_SEED=true` e recusa modificar um banco que j
 3. **Personalize.** Abra o construtor individual, adicione campos, configure opções, ordem e obrigatoriedade por etapa; salve a configuração.
 4. **Planeje a sprint.** Crie uma sprint, inclua o card e inicie. O vínculo leva a atividade a A fazer.
 5. **Execute como profissional.** Entre como `fornecedor`. Se a estimativa foi configurada como obrigatória, informe-a antes da produção. Informe o total utilizado antes de enviar à revisão.
-6. **Revise como gestor.** Rejeite com justificativa, veja a sinalização ao profissional e faça uma nova submissão. Aprove como gestor autorizado e conclua o card.
+6. **Revise como administrador.** Rejeite com justificativa, veja a sinalização ao profissional e faça uma nova submissão. Aprove como administrador; o administrador ou gestor pode então concluir o card.
 7. **Analise.** Em Relatórios, filtre a atividade, consulte fases/ciclos, abra o histórico e exporte Excel, PDF ou HTML. Custos dependem das permissões financeiras.
 8. **Feche o ciclo.** Encerre a sprint com outra tarefa pendente: ela volta ao backlog, preservando horas, configuração e histórico da sprint encerrada.
 
@@ -460,7 +466,7 @@ Validação local de fotos e exclusão: **21 testes do backend**, **54 testes un
 
 Na criação e no vínculo de acesso profissional, escolha apenas o cadastro ativo que já tenha O.S. O sistema libera todos os quadros ativos correspondentes. Alterações das O.S. do profissional reconciliam os acessos. Grupos internos e suas opções de compartilhamento foram descontinuados; seus registros históricos permanecem no banco.
 
-**Migração necessária:** execute `alembic upgrade head` antes de iniciar esta versão. A migração `0060` converte contas `internal` para `manager`, mantendo IDs, nomes de usuário, senhas e quadros. Remove aprovação de horas dos não administradores e adapta as configurações de perfis. Configurações de campos recebem uma nova versão, preservando os retratos anteriores. Não reescreve apontamentos, decisões anteriores nem autoria do histórico. O downgrade não restaura automaticamente permissões ou perfis antigos.
+**Migração necessária:** execute `alembic upgrade head` antes de iniciar esta versão. A migração `0061` registra as O.S. de gestores a partir dos vínculos existentes com quadros ativos e preserva esses acessos. A migração `0060` converte contas `internal` para `manager`, mantendo IDs, nomes de usuário, senhas e quadros. Remove aprovação de horas dos não administradores e adapta as configurações de perfis. Configurações de campos recebem uma nova versão, preservando os retratos anteriores. Não reescreve apontamentos, decisões anteriores nem autoria do histórico. O downgrade não restaura automaticamente permissões ou perfis antigos.
 
 Validação local desta mudança: **27 testes do backend**, **54 testes unitários do frontend** e **12 testes no Chrome** aprovados, incluindo criação/vínculo profissional sem quadro manual, decisões de horas por perfil, sincronização do Kanban e o card flutuante de sucesso. A migração também foi conferida em uma cópia SQLite isolada; isso não substitui E2E com PostgreSQL. A compilação mantém o aviso já existente de JavaScript acima de 500 kB.
 

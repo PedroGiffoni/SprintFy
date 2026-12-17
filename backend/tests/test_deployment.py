@@ -128,6 +128,7 @@ def test_private_cloud_seed_is_idempotent_and_does_not_log_password(tmp_path):
     with sqlite3.connect(database) as conn:
         assert conn.execute("select count(*) from users").fetchone()[0] == 5
         assert conn.execute("select id from roles order by id").fetchall() == [("admin",), ("manager",), ("supplier",)]
+        assert conn.execute("select count(*) from manager_order_access").fetchone()[0] == 2
         stored = conn.execute("select password_hash from users where username='admin'").fetchone()[
             0
         ]

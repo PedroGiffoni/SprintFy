@@ -75,6 +75,24 @@ class UserInput(Input):
     grants: list[str] = []
     professional_id: StrictInt | None = Field(default=None, gt=0)
     board_id: StrictInt | None = Field(default=None, gt=0)
+    order_ids: list[StrictInt] | None = Field(default=None, max_length=500)
+
+    @model_validator(mode="after")
+    def valid_order_ids(self):
+        if self.order_ids is not None and (any(identity <= 0 for identity in self.order_ids) or len(set(self.order_ids)) != len(self.order_ids)):
+            raise ValueError("Selecione O.S. válidas, sem repetições.")
+        return self
+
+
+class ManagerAccessInput(Input):
+    order_ids: list[StrictInt] = Field(max_length=500)
+    grants: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def valid_order_ids(self):
+        if any(identity <= 0 for identity in self.order_ids) or len(set(self.order_ids)) != len(self.order_ids):
+            raise ValueError("Selecione O.S. válidas, sem repetições.")
+        return self
 
 
 class ProfessionalAccessInput(Input):
@@ -155,6 +173,7 @@ class TaskInput(Input):
     supplier_id: StrictInt = Field(gt=0)
     assignee_user_id: StrictInt | None = None
     due: date | None = None
+    planned_start: date | None = None
     priority: StrictInt = 0
     work_type: Literal["epic", "story", "task", "bug", "subtask"] = "task"
     parent_id: StrictInt | None = None
@@ -175,10 +194,12 @@ class ChecklistItem(Input):
 
 
 class ChecklistUpdate(Input):
+    version: StrictInt | None = Field(default=None, gt=0)
     checklist: list[ChecklistItem] = Field(default_factory=list, max_length=50)
 
 
 class TaskSprintsUpdate(Input):
+    version: StrictInt | None = Field(default=None, gt=0)
     sprint_ids: list[StrictInt] = Field(default_factory=list, max_length=50)
 
 

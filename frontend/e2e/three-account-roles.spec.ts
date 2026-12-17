@@ -42,7 +42,7 @@ for (const width of [390, 1280]) test(`administração com três perfis e acesso
   await expect(page.getByText("Grupos internos", { exact: true })).toHaveCount(0);
   await form.getByRole("combobox", { name: /^Perfil/ }).selectOption("manager");
   await expect(page.locator("#account-profile-description")).toContainText("Não aprova nem rejeita horas");
-  await expect(form.getByRole("combobox", { name: "Quadro para acesso", exact: true })).toBeVisible();
+  await expect(form.getByRole("group", { name: "O.S. para acesso", exact: true })).toBeVisible();
   await form.getByRole("combobox", { name: /^Perfil/ }).selectOption("supplier");
   await form.getByLabel("Usuário", { exact: true }).fill("novo_prof");
   await form.getByLabel(/Senha inicial/).fill("Prof12345");

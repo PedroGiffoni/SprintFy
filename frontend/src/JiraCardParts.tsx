@@ -1,17 +1,37 @@
 import {
+  Baseline,
   Bold,
+  Calendar,
   CheckSquare,
   ChevronDown,
   Code,
   Download,
+  Eye,
   FileText,
+  Heading1,
+  Heading2,
+  Heading3,
+  Image as ImageIcon,
   Italic,
   Link2,
   List,
   ListOrdered,
+  Mic,
+  MicOff,
+  Minus,
   Paperclip,
+  Plus,
+  Quote,
+  Redo2,
   Send,
+  Smile,
+  Sparkles,
+  Strikethrough,
+  Table2,
   Trash2,
+  Type,
+  Underline,
+  Undo2,
   Upload,
 } from "lucide-react";
 import {
@@ -19,14 +39,20 @@ import {
   useRef,
   useState,
   type FocusEventHandler,
+  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   type RefObject,
 } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { api, upload } from "./api";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, download, upload } from "./api";
 import type { Run } from "./App";
+import { confirmAction } from "./confirmAction";
 import { HistoryTimeline } from "./HistoryTimeline";
+import { JiraRichContent, LUCIDE_ICON_CATALOG, plainDescriptionPreview } from "./richText";
+import { useDismissiblePopover } from "./taskQueries";
 import { formatTimestamp } from "./types";
+
+export { JiraRichContent, LUCIDE_ICON_CATALOG, plainDescriptionPreview };
 
 export interface JiraChatComment {
   id: number;
@@ -43,7 +69,76 @@ export interface MentionPerson {
   photo_url?: string | null;
 }
 
+const EMOJI_CATALOG = [
+  "✅", "⚠️", "🚀", "💡", "📌", "🔥", "📊", "🎯",
+  "🐛", "📝", "👍", "👏", "📎", "🔗", "🔒", "⏱️",
+  "📅", "🧩", "🛠️", "✨", "📢", "📁", "🧾", "💬",
+];
+
+const TEXT_COLOR_SWATCHES = [
+  { label: "Padrão", value: "" },
+  { label: "Azul Sebrae", value: "#005EB8" },
+  { label: "Vermelho", value: "#DC2626" },
+  { label: "Verde", value: "#15803D" },
+  { label: "Laranja", value: "#B45309" },
+  { label: "Roxo", value: "#7C3AED" },
+  { label: "Cinza", value: "#64748B" },
+];
+
+const BG_COLOR_SWATCHES = [
+  { label: "Sem destaque", value: "" },
+  { label: "Amarelo", value: "#FEF08A" },
+  { label: "Azul claro", value: "#DBEAFE" },
+  { label: "Verde claro", value: "#DCFCE7" },
+  { label: "Rosa claro", value: "#FEE2E2" },
+  { label: "Roxo claro", value: "#EDE9FE" },
+];
+
+const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
+const ALLOWED_ATTACHMENT_TYPES = new Set([
+  "application/pdf",
+  "image/png",
+  "image/jpeg",
+  "text/plain",
+]);
+
+type BrowserSpeechResultItem = { transcript: string };
+type BrowserSpeechResultList = ArrayLike<ArrayLike<BrowserSpeechResultItem>>;
+type BrowserSpeechEvent = { results: BrowserSpeechResultList };
+type BrowserSpeechInstance = {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((event: BrowserSpeechEvent) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+};
+type BrowserSpeechConstructor = new () => BrowserSpeechInstance;
+
+function getSpeechRecognitionCtor(): BrowserSpeechConstructor | null {
+  if (typeof window === "undefined") return null;
+  const win = window as Window & {
+    SpeechRecognition?: BrowserSpeechConstructor;
+    webkitSpeechRecognition?: BrowserSpeechConstructor;
+  };
+  return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
+}
+
+type ActivePopover =
+  | null
+  | "styles"
+  | "format"
+  | "list"
+  | "color"
+  | "image"
+  | "icons"
+  | "plus"
+  | "link";
+
 export function JiraRichTextarea({
+  id,
   value,
   onChange,
   placeholder,
@@ -53,12 +148,15 @@ export function JiraRichTextarea({
   ariaLabel,
   name,
   onBlur,
-  onOpenChecklist,
   onTriggerAttachment,
   footer,
+  footerLeft,
+  enableVoiceInput = true,
   textareaRef: externalRef,
   autoFocus = false,
+  resetKey,
 }: {
+  id?: string;
   value: string;
   onChange: (next: string) => void;
   placeholder?: string;
@@ -68,39 +166,122 @@ export function JiraRichTextarea({
   ariaLabel?: string;
   name?: string;
   onBlur?: FocusEventHandler<HTMLTextAreaElement>;
-  onOpenChecklist?: () => void;
   onTriggerAttachment?: () => void;
   footer?: ReactNode;
+  footerLeft?: ReactNode;
+  enableVoiceInput?: boolean;
   textareaRef?: RefObject<HTMLTextAreaElement | null>;
   autoFocus?: boolean;
+  resetKey?: string | number;
 }) {
   const internalRef = useRef<HTMLTextAreaElement>(null);
   const inputRef = externalRef ?? internalRef;
-  const [listMenuOpen, setListMenuOpen] = useState(false);
-  const listMenuRef = useRef<HTMLDivElement>(null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const [popover, setPopover] = useState<ActivePopover>(null);
+  const [previewMode, setPreviewMode] = useState(false);
+
+  const [historyState, setHistoryState] = useState<{ stack: string[]; index: number }>({
+    stack: [value],
+    index: 0,
+  });
+  const skipHistoryRef = useRef(false);
+
+  const [iconTab, setIconTab] = useState<"lucide" | "emoji">("lucide");
+  const [iconSearch, setIconSearch] = useState("");
+  const [linkUrl, setLinkUrl] = useState("https://");
+  const [linkLabel, setLinkLabel] = useState("");
+  const [imgUrl, setImgUrl] = useState("https://");
+  const [imgAlt, setImgAlt] = useState("");
+
+  const [recording, setRecording] = useState(false);
+  const [voiceMessage, setVoiceMessage] = useState("");
+  const speechRef = useRef<BrowserSpeechInstance | null>(null);
+  const valueRef = useRef(value);
+  const onChangeRef = useRef(onChange);
+  valueRef.current = value;
+  onChangeRef.current = onChange;
 
   useEffect(() => {
-    if (!listMenuOpen) return;
-    const handleOutside = (event: MouseEvent) => {
-      if (listMenuRef.current && !listMenuRef.current.contains(event.target as Node)) {
-        setListMenuOpen(false);
+    setHistoryState({ stack: [value], index: 0 });
+    setPopover(null);
+    setPreviewMode(false);
+  }, [resetKey]);
+
+  useEffect(() => {
+    if (skipHistoryRef.current) {
+      skipHistoryRef.current = false;
+      return;
+    }
+    setHistoryState((prev) => {
+      if (prev.stack[prev.index] === value) return prev;
+      const nextStack = [...prev.stack.slice(0, prev.index + 1), value];
+      if (nextStack.length > 60) nextStack.shift();
+      return { stack: nextStack, index: nextStack.length - 1 };
+    });
+  }, [value]);
+
+  useDismissiblePopover(toolbarRef, popover !== null, () => setPopover(null));
+
+  useEffect(() => {
+    return () => {
+      if (speechRef.current) {
+        speechRef.current.onresult = null;
+        speechRef.current.onerror = null;
+        speechRef.current.onend = null;
+        speechRef.current.stop();
+        speechRef.current = null;
       }
     };
-    document.addEventListener("mousedown", handleOutside);
-    return () => document.removeEventListener("mousedown", handleOutside);
-  }, [listMenuOpen]);
+  }, []);
+
+  const commitValue = (nextRaw: string) => {
+    onChangeRef.current(nextRaw.slice(0, maxLength));
+  };
+
+  const canUndo = historyState.index > 0;
+  const canRedo = historyState.index < historyState.stack.length - 1;
+
+  const handleUndo = () => {
+    if (historyState.index <= 0) return;
+    const nextIdx = historyState.index - 1;
+    const targetValue = historyState.stack[nextIdx];
+    skipHistoryRef.current = true;
+    setHistoryState((prev) => ({ ...prev, index: nextIdx }));
+    onChange(targetValue);
+  };
+
+  const handleRedo = () => {
+    if (historyState.index >= historyState.stack.length - 1) return;
+    const nextIdx = historyState.index + 1;
+    const targetValue = historyState.stack[nextIdx];
+    skipHistoryRef.current = true;
+    setHistoryState((prev) => ({ ...prev, index: nextIdx }));
+    onChange(targetValue);
+  };
+
+  const stripTagsFromSelection = (pattern: RegExp) => {
+    const el = inputRef.current;
+    const start = el?.selectionStart ?? 0;
+    const end = el?.selectionEnd ?? value.length;
+    if (start === end) {
+      commitValue(value.replace(pattern, "$1"));
+      return;
+    }
+    const cleaned = value.slice(start, end).replace(pattern, "$1");
+    commitValue(value.slice(0, start) + cleaned + value.slice(end));
+  };
 
   const applyWrap = (before: string, after: string, fallbackText: string) => {
     const el = inputRef.current;
     if (!el) {
-      onChange(`${value}${before}${fallbackText}${after}`);
+      commitValue(`${value}${before}${fallbackText}${after}`);
       return;
     }
     const start = el.selectionStart ?? value.length;
     const end = el.selectionEnd ?? value.length;
     const selected = value.slice(start, end) || fallbackText;
     const next = value.slice(0, start) + before + selected + after + value.slice(end);
-    onChange(next.slice(0, maxLength));
+    commitValue(next);
     window.requestAnimationFrame(() => {
       el.focus();
       const cursorStart = start + before.length;
@@ -108,13 +289,33 @@ export function JiraRichTextarea({
     });
   };
 
+  const insertAtCursor = (snippet: string) => {
+    const el = inputRef.current;
+    const current = valueRef.current;
+    const start = el?.selectionStart ?? current.length;
+    const end = el?.selectionEnd ?? current.length;
+    const next = current.slice(0, start) + snippet + current.slice(end);
+    commitValue(next);
+    window.requestAnimationFrame(() => {
+      el?.focus();
+      const pos = start + snippet.length;
+      el?.setSelectionRange(pos, pos);
+    });
+  };
+
   const insertLinePrefix = (prefix: string) => {
     const el = inputRef.current;
     const start = el?.selectionStart ?? value.length;
-    const needsNewline = start > 0 && value[start - 1] !== "\n";
+    const lineStart = value.lastIndexOf("\n", Math.max(0, start - 1)) + 1;
+    const currentLine = value.slice(lineStart, start);
+    if (!prefix) {
+      const cleaned = currentLine.replace(/^(#{1,3}\s+|>\s+|- \[[ xX]\]\s+|- \s+|\d+\.\s+)/, "");
+      commitValue(value.slice(0, lineStart) + cleaned + value.slice(start));
+      return;
+    }
+    const needsNewline = start > 0 && value[start - 1] !== "\n" && currentLine.trim().length > 0;
     const insertion = (needsNewline ? "\n" : "") + prefix;
-    const next = value.slice(0, start) + insertion + value.slice(start);
-    onChange(next.slice(0, maxLength));
+    commitValue(value.slice(0, start) + insertion + value.slice(start));
     window.requestAnimationFrame(() => {
       el?.focus();
       const pos = start + insertion.length;
@@ -122,110 +323,592 @@ export function JiraRichTextarea({
     });
   };
 
+  const toggleVoiceInput = () => {
+    setVoiceMessage("");
+    if (recording) {
+      speechRef.current?.stop();
+      setRecording(false);
+      return;
+    }
+    const SpeechCtor = getSpeechRecognitionCtor();
+    if (!SpeechCtor) {
+      setVoiceMessage("Ditado por voz não suportado neste navegador.");
+      return;
+    }
+    try {
+      const recognition = new SpeechCtor();
+      recognition.lang = "pt-BR";
+      recognition.continuous = false;
+      recognition.interimResults = false;
+      recognition.onresult = (event) => {
+        const transcript = Array.from({ length: event.results.length })
+          .map((_, idx) => event.results[idx]?.[0]?.transcript ?? "")
+          .join(" ")
+          .trim();
+        if (transcript) {
+          const cur = valueRef.current;
+          const prefix = cur && !cur.endsWith(" ") && !cur.endsWith("\n") ? " " : "";
+          insertAtCursor(prefix + transcript);
+        }
+      };
+      recognition.onerror = () => {
+        setRecording(false);
+        setVoiceMessage("Não foi possível capturar o áudio.");
+      };
+      recognition.onend = () => {
+        setRecording(false);
+      };
+      speechRef.current = recognition;
+      recognition.start();
+      setRecording(true);
+    } catch {
+      setRecording(false);
+      setVoiceMessage("Falha ao iniciar o microfone.");
+    }
+  };
+
+  const openLinkPopover = () => {
+    const el = inputRef.current;
+    const selected = el ? value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0) : "";
+    setLinkLabel(selected);
+    setLinkUrl("https://");
+    setPopover((cur) => (cur === "link" ? null : "link"));
+  };
+
+  const handleTextareaKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+    const mod = event.ctrlKey || event.metaKey;
+    if (!mod) return;
+    const key = event.key.toLowerCase();
+
+    if (key === "b" && !event.altKey && !event.shiftKey) {
+      event.preventDefault();
+      applyWrap("**", "**", "texto em negrito");
+    } else if (key === "b" && event.altKey) {
+      event.preventDefault();
+      setPopover((cur) => (cur === "color" ? null : "color"));
+    } else if (key === "i" && !event.shiftKey) {
+      event.preventDefault();
+      applyWrap("*", "*", "texto em itálico");
+    } else if (key === "k" && !event.shiftKey) {
+      event.preventDefault();
+      openLinkPopover();
+    } else if (key === "z" && !event.shiftKey) {
+      if (canUndo) {
+        event.preventDefault();
+        handleUndo();
+      }
+    } else if ((key === "y" && !event.shiftKey) || (key === "z" && event.shiftKey)) {
+      if (canRedo) {
+        event.preventDefault();
+        handleRedo();
+      }
+    } else if (event.shiftKey && event.key === "8") {
+      event.preventDefault();
+      insertLinePrefix("- ");
+    } else if (event.shiftKey && event.key === "7") {
+      event.preventDefault();
+      insertLinePrefix("1. ");
+    } else if (event.shiftKey && event.key === "6") {
+      event.preventDefault();
+      insertLinePrefix("- [ ] ");
+    } else if (key === "m" && event.ctrlKey && !event.metaKey && enableVoiceInput) {
+      event.preventDefault();
+      toggleVoiceInput();
+    }
+  };
+
+  const normalizedSearch = iconSearch.trim().toLowerCase();
+  const filteredLucide =
+    popover === "icons"
+      ? LUCIDE_ICON_CATALOG.filter(
+          (item) =>
+            !normalizedSearch ||
+            item.name.includes(normalizedSearch) ||
+            item.label.toLowerCase().includes(normalizedSearch) ||
+            item.keywords.includes(normalizedSearch),
+        )
+      : [];
+
+  const togglePopover = (target: Exclude<ActivePopover, null>) =>
+    setPopover((cur) => (cur === target ? null : target));
+
+  const voiceButton = enableVoiceInput ? (
+    <button
+      type="button"
+      className={`jira-mic-btn${recording ? " recording" : ""}`}
+      title={recording ? "Parar entrada de voz (Ctrl+M)" : "Clique para iniciar a entrada de voz (Ctrl+M)"}
+      aria-label={recording ? "Parar entrada de voz" : "Entrada de voz (Ctrl+M)"}
+      aria-pressed={recording}
+      onClick={toggleVoiceInput}
+    >
+      {recording ? <MicOff size={15} aria-hidden="true" /> : <Mic size={15} aria-hidden="true" />}
+      {recording && <span>Ouvindo…</span>}
+    </button>
+  ) : null;
+
   return (
     <div className="jira-rich-box">
-      <div className="jira-rich-toolbar" role="toolbar" aria-label="Formatação de texto">
-        <button
-          type="button"
-          className="jira-rich-tool-btn"
-          title="Negrito"
-          aria-label="Negrito"
-          onClick={() => applyWrap("**", "**", "texto em negrito")}
-        >
-          <Bold size={14} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          className="jira-rich-tool-btn"
-          title="Itálico"
-          aria-label="Itálico"
-          onClick={() => applyWrap("*", "*", "texto em itálico")}
-        >
-          <Italic size={14} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          className="jira-rich-tool-btn"
-          title="Código inline"
-          aria-label="Código"
-          onClick={() => applyWrap("`", "`", "código")}
-        >
-          <Code size={14} aria-hidden="true" />
-        </button>
-        <span className="jira-rich-sep" aria-hidden="true" />
-        <div className="jira-rich-list-picker" ref={listMenuRef}>
+      <div className="jira-rich-toolbar" ref={toolbarRef} role="toolbar" aria-label="Formatação de texto">
+        <div className="jira-rich-list-picker">
           <button
             type="button"
             className="jira-rich-tool-btn"
-            title="Listas e Lista de Tarefas"
-            aria-label="Listas e Lista de Tarefas"
-            aria-expanded={listMenuOpen}
-            onClick={() => setListMenuOpen((open) => !open)}
+            title="Estilos de texto"
+            aria-label="Estilos de texto"
+            aria-haspopup="menu"
+            aria-expanded={popover === "styles"}
+            disabled={previewMode}
+            onClick={() => togglePopover("styles")}
           >
-            <List size={14} aria-hidden="true" />
-            <ChevronDown size={12} aria-hidden="true" />
+            <Type size={14} aria-hidden="true" />
+            <ChevronDown size={11} aria-hidden="true" />
           </button>
-          {listMenuOpen && (
+          {popover === "styles" && (
             <div className="jira-rich-dropdown" role="menu">
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setListMenuOpen(false);
-                  insertLinePrefix("- ");
-                }}
-              >
-                <List size={14} aria-hidden="true" /> Lista com marcadores
+              <button type="button" role="menuitem" onClick={() => { setPopover(null); insertLinePrefix(""); }}>
+                <Type size={14} aria-hidden="true" /> Texto normal
               </button>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setListMenuOpen(false);
-                  insertLinePrefix("1. ");
-                }}
-              >
-                <ListOrdered size={14} aria-hidden="true" /> Lista numerada
+              <button type="button" role="menuitem" onClick={() => { setPopover(null); insertLinePrefix("# "); }}>
+                <Heading1 size={14} aria-hidden="true" /> Título 1
               </button>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setListMenuOpen(false);
-                  if (onOpenChecklist) onOpenChecklist();
-                  else insertLinePrefix("- [ ] ");
-                }}
-              >
-                <CheckSquare size={14} aria-hidden="true" /> Lista de Tarefas
+              <button type="button" role="menuitem" onClick={() => { setPopover(null); insertLinePrefix("## "); }}>
+                <Heading2 size={14} aria-hidden="true" /> Título 2
+              </button>
+              <button type="button" role="menuitem" onClick={() => { setPopover(null); insertLinePrefix("### "); }}>
+                <Heading3 size={14} aria-hidden="true" /> Título 3
+              </button>
+              <button type="button" role="menuitem" onClick={() => { setPopover(null); insertLinePrefix("> "); }}>
+                <Quote size={14} aria-hidden="true" /> Citação
               </button>
             </div>
           )}
         </div>
-        <button
-          type="button"
-          className="jira-rich-tool-btn"
-          title="Inserir link"
-          aria-label="Inserir link"
-          onClick={() => applyWrap("[", "](https://)", "descrição do link")}
-        >
-          <Link2 size={14} aria-hidden="true" />
-        </button>
-        {onTriggerAttachment && (
+
+        <div className="jira-rich-tool-combo">
           <button
             type="button"
             className="jira-rich-tool-btn"
-            title="Anexar arquivo"
-            aria-label="Anexar arquivo"
-            onClick={onTriggerAttachment}
+            title="Negrito (Ctrl+B)"
+            aria-label="Negrito"
+            disabled={previewMode}
+            onClick={() => applyWrap("**", "**", "texto em negrito")}
           >
-            <Paperclip size={14} aria-hidden="true" />
+            <Bold size={14} aria-hidden="true" />
           </button>
-        )}
+          <button
+            type="button"
+            className="jira-rich-tool-btn compact"
+            title="Mais formatações"
+            aria-label="Mais formatações"
+            aria-haspopup="menu"
+            aria-expanded={popover === "format"}
+            disabled={previewMode}
+            onClick={() => togglePopover("format")}
+          >
+            <ChevronDown size={11} aria-hidden="true" />
+          </button>
+          {popover === "format" && (
+            <div className="jira-rich-dropdown" role="menu">
+              <button type="button" role="menuitem" onClick={() => { setPopover(null); applyWrap("*", "*", "texto em itálico"); }}>
+                <Italic size={14} aria-hidden="true" /> Itálico (Ctrl+I)
+              </button>
+              <button type="button" role="menuitem" onClick={() => { setPopover(null); applyWrap("++", "++", "sublinhado"); }}>
+                <Underline size={14} aria-hidden="true" /> Sublinhado
+              </button>
+              <button type="button" role="menuitem" onClick={() => { setPopover(null); applyWrap("~~", "~~", "tachado"); }}>
+                <Strikethrough size={14} aria-hidden="true" /> Tachado
+              </button>
+              <button type="button" role="menuitem" onClick={() => { setPopover(null); applyWrap("`", "`", "código"); }}>
+                <Code size={14} aria-hidden="true" /> Código inline
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="jira-rich-list-picker">
+          <button
+            type="button"
+            className="jira-rich-tool-btn"
+            title="Listas no texto"
+            aria-label="Listas e marcadores"
+            aria-haspopup="menu"
+            aria-expanded={popover === "list"}
+            disabled={previewMode}
+            onClick={() => togglePopover("list")}
+          >
+            <List size={14} aria-hidden="true" />
+            <ChevronDown size={11} aria-hidden="true" />
+          </button>
+          {popover === "list" && (
+            <div className="jira-rich-dropdown" role="menu">
+              <button type="button" role="menuitem" onClick={() => { setPopover(null); insertLinePrefix("- "); }}>
+                <List size={14} aria-hidden="true" /> Lista com marcadores
+              </button>
+              <button type="button" role="menuitem" onClick={() => { setPopover(null); insertLinePrefix("1. "); }}>
+                <ListOrdered size={14} aria-hidden="true" /> Lista numerada
+              </button>
+              <button type="button" role="menuitem" onClick={() => { setPopover(null); insertLinePrefix("- [ ] "); }}>
+                <CheckSquare size={14} aria-hidden="true" /> Checklist no texto (- [ ])
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="jira-rich-list-picker">
+          <button
+            type="button"
+            className="jira-rich-tool-btn"
+            title="Cor do texto e de destaque (Ctrl+Alt+B)"
+            aria-label="Cor do texto e de destaque"
+            aria-expanded={popover === "color"}
+            disabled={previewMode}
+            onClick={() => togglePopover("color")}
+          >
+            <Baseline size={14} aria-hidden="true" />
+          </button>
+          {popover === "color" && (
+            <div className="jira-rich-popover" role="dialog" aria-label="Cores de texto e destaque">
+              <span className="jira-color-section-title">Cor do texto</span>
+              <div className="jira-swatch-grid">
+                {TEXT_COLOR_SWATCHES.map((swatch) => (
+                  <button
+                    key={swatch.label}
+                    type="button"
+                    className="jira-swatch-btn"
+                    title={swatch.label}
+                    aria-label={`Cor do texto ${swatch.label}`}
+                    style={{
+                      background: swatch.value || "hsl(var(--background))",
+                      color: swatch.value ? "#fff" : "hsl(var(--foreground))",
+                    }}
+                    onClick={() => {
+                      setPopover(null);
+                      if (swatch.value) applyWrap(`{color:${swatch.value}}`, "{/color}", "texto colorido");
+                      else stripTagsFromSelection(/\{color:#[0-9a-fA-F]{6}\}([\s\S]*?)\{\/color\}/g);
+                    }}
+                  >
+                    A
+                  </button>
+                ))}
+              </div>
+              <span className="jira-color-section-title">Cor de destaque</span>
+              <div className="jira-swatch-grid">
+                {BG_COLOR_SWATCHES.map((swatch) => (
+                  <button
+                    key={swatch.label}
+                    type="button"
+                    className="jira-swatch-btn"
+                    title={swatch.label}
+                    aria-label={`Destaque ${swatch.label}`}
+                    style={{
+                      background: swatch.value || "hsl(var(--background))",
+                      color: swatch.value ? "#0f172a" : "hsl(var(--foreground))",
+                    }}
+                    onClick={() => {
+                      setPopover(null);
+                      if (swatch.value) applyWrap(`{bg:${swatch.value}}`, "{/bg}", "texto destacado");
+                      else stripTagsFromSelection(/\{bg:#[0-9a-fA-F]{6}\}([\s\S]*?)\{\/bg\}/g);
+                    }}
+                  >
+                    {swatch.value ? "H" : "∅"}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <span className="jira-rich-sep" aria-hidden="true" />
+
+        <div className="jira-rich-list-picker">
+          <button
+            type="button"
+            className="jira-rich-tool-btn"
+            title="Adicionar imagem por URL ou anexo"
+            aria-label="Adicionar imagem ou arquivo"
+            aria-expanded={popover === "image"}
+            disabled={previewMode}
+            onClick={() => togglePopover("image")}
+          >
+            <ImageIcon size={14} aria-hidden="true" />
+          </button>
+          {popover === "image" && (
+            <div className="jira-rich-popover" role="dialog" aria-label="Inserir imagem">
+              {onTriggerAttachment && (
+                <button
+                  type="button"
+                  className="jira-quick-pill"
+                  onClick={() => {
+                    setPopover(null);
+                    onTriggerAttachment();
+                  }}
+                >
+                  <Upload size={13} aria-hidden="true" /> Carregar arquivo do computador
+                </button>
+              )}
+              <div className="jira-popover-form">
+                <label>
+                  URL da imagem
+                  <input value={imgUrl} onChange={(e) => setImgUrl(e.target.value)} placeholder="https://..." />
+                </label>
+                <label>
+                  Descrição (alt)
+                  <input value={imgAlt} onChange={(e) => setImgAlt(e.target.value)} placeholder="Captura da tela" />
+                </label>
+                <div className="jira-popover-actions">
+                  <button type="button" onClick={() => setPopover(null)}>Cancelar</button>
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={!imgUrl.trim() || imgUrl.trim() === "https://"}
+                    onClick={() => {
+                      insertAtCursor(`![${imgAlt.trim() || "imagem"}](${imgUrl.trim()})`);
+                      setPopover(null);
+                      setImgUrl("https://");
+                      setImgAlt("");
+                    }}
+                  >
+                    Inserir
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <button
+          type="button"
+          className="jira-rich-tool-btn"
+          title="Trecho de código (```)"
+          aria-label="Trecho de código"
+          disabled={previewMode}
+          onClick={() => applyWrap("\n```\n", "\n```\n", "código")}
+        >
+          <Code size={14} aria-hidden="true" />
+        </button>
+
+        <div className="jira-rich-list-picker">
+          <button
+            type="button"
+            className="jira-rich-tool-btn"
+            title="Inserir ícone Lucide ou Emoji (:)"
+            aria-label="Inserir ícone Lucide ou Emoji"
+            aria-expanded={popover === "icons"}
+            disabled={previewMode}
+            onClick={() => {
+              setIconSearch("");
+              togglePopover("icons");
+            }}
+          >
+            <Smile size={14} aria-hidden="true" />
+          </button>
+          {popover === "icons" && (
+            <div className="jira-rich-popover right" role="dialog" aria-label="Seletor de ícones Lucide e emojis">
+              <div className="jira-picker-tabs" role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={iconTab === "lucide"}
+                  onClick={() => setIconTab("lucide")}
+                >
+                  <Sparkles size={12} aria-hidden="true" style={{ marginRight: 4 }} /> Ícones Lucide
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={iconTab === "emoji"}
+                  onClick={() => setIconTab("emoji")}
+                >
+                  Emojis
+                </button>
+              </div>
+              {iconTab === "lucide" ? (
+                <>
+                  <input
+                    type="search"
+                    aria-label="Buscar ícone Lucide"
+                    className="jira-picker-search"
+                    placeholder="Buscar ícone (ex.: foguete, bug, alerta)…"
+                    value={iconSearch}
+                    autoFocus
+                    onChange={(e) => setIconSearch(e.target.value)}
+                  />
+                  <div className="jira-lucide-grid">
+                    {filteredLucide.map(({ name: iconName, label, Icon }) => (
+                      <button
+                        key={iconName}
+                        type="button"
+                        className="jira-lucide-item"
+                        title={`${label} (Lucide: ${iconName})`}
+                        aria-label={`Inserir ícone ${label}`}
+                        onClick={() => {
+                          insertAtCursor(`:icon[${iconName}]: `);
+                          setPopover(null);
+                        }}
+                      >
+                        <Icon size={16} aria-hidden="true" />
+                      </button>
+                    ))}
+                  </div>
+                  <small className="muted">Biblioteca gratuita Lucide Icons ({filteredLucide.length} ícones).</small>
+                </>
+              ) : (
+                <div className="jira-lucide-grid">
+                  {EMOJI_CATALOG.map((emoji) => (
+                    <button
+                      key={emoji}
+                      type="button"
+                      className="jira-lucide-item"
+                      aria-label={`Inserir emoji ${emoji}`}
+                      onClick={() => {
+                        insertAtCursor(`${emoji} `);
+                        setPopover(null);
+                      }}
+                    >
+                      {emoji}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="jira-rich-list-picker">
+          <button
+            type="button"
+            className="jira-rich-tool-btn"
+            title="Inserir elemento"
+            aria-label="Inserir elemento"
+            aria-haspopup="menu"
+            aria-expanded={popover === "plus"}
+            disabled={previewMode}
+            onClick={() => togglePopover("plus")}
+          >
+            <Plus size={14} aria-hidden="true" />
+          </button>
+          {popover === "plus" && (
+            <div className="jira-rich-dropdown" role="menu">
+              <button type="button" role="menuitem" onClick={() => { setPopover(null); insertAtCursor("\n---\n"); }}>
+                <Minus size={14} aria-hidden="true" /> Linha divisória
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setPopover(null);
+                  insertAtCursor("\n| Item | Status |\n| --- | --- |\n| Exemplo | Pendente |\n");
+                }}
+              >
+                <Table2 size={14} aria-hidden="true" /> Tabela simples
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setPopover(null);
+                  const today = new Intl.DateTimeFormat("pt-BR").format(new Date());
+                  insertAtCursor(`${today} `);
+                }}
+              >
+                <Calendar size={14} aria-hidden="true" /> Data de hoje
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="jira-rich-list-picker">
+          <button
+            type="button"
+            className="jira-rich-tool-btn"
+            title="Link (Ctrl+K)"
+            aria-label="Inserir link"
+            aria-expanded={popover === "link"}
+            disabled={previewMode}
+            onClick={openLinkPopover}
+          >
+            <Link2 size={14} aria-hidden="true" />
+          </button>
+          {popover === "link" && (
+            <div className="jira-rich-popover right" role="dialog" aria-label="Inserir link">
+              <div className="jira-popover-form">
+                <label>
+                  URL
+                  <input value={linkUrl} onChange={(e) => setLinkUrl(e.target.value)} placeholder="https://..." autoFocus />
+                </label>
+                <label>
+                  Texto exibido
+                  <input value={linkLabel} onChange={(e) => setLinkLabel(e.target.value)} placeholder="Descrição do link" />
+                </label>
+                <div className="jira-popover-actions">
+                  <button type="button" onClick={() => setPopover(null)}>Cancelar</button>
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={!linkUrl.trim() || linkUrl.trim() === "https://"}
+                    onClick={() => {
+                      const label = linkLabel.trim() || linkUrl.trim();
+                      insertAtCursor(`[${label}](${linkUrl.trim()})`);
+                      setPopover(null);
+                    }}
+                  >
+                    Aplicar
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <span className="jira-rich-sep" aria-hidden="true" />
+
+        <button
+          type="button"
+          className="jira-rich-tool-btn"
+          title="Desfazer (Ctrl+Z)"
+          aria-label="Desfazer"
+          disabled={!canUndo || previewMode}
+          onClick={handleUndo}
+        >
+          <Undo2 size={14} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className="jira-rich-tool-btn"
+          title="Refazer (Ctrl+Y)"
+          aria-label="Refazer"
+          disabled={!canRedo || previewMode}
+          onClick={handleRedo}
+        >
+          <Redo2 size={14} aria-hidden="true" />
+        </button>
+
+        <button
+          type="button"
+          className="jira-rich-tool-btn"
+          style={{ marginLeft: "auto" }}
+          title={previewMode ? "Voltar à edição" : "Visualizar formatação e ícones"}
+          aria-label={previewMode ? "Editar texto" : "Visualizar"}
+          aria-pressed={previewMode}
+          onClick={() => {
+            setPopover(null);
+            setPreviewMode((p) => !p);
+          }}
+        >
+          <Eye size={14} aria-hidden="true" />
+        </button>
       </div>
+
+      {previewMode && (
+        <div className="jira-rich-preview">
+          <JiraRichContent text={value} placeholder={placeholder ?? "Nada digitado ainda."} />
+        </div>
+      )}
       <textarea
+        id={id}
         ref={inputRef}
         name={name}
-        className="jira-rich-textarea"
+        className={previewMode ? "visually-hidden" : "jira-rich-textarea"}
         rows={rows}
         maxLength={maxLength}
         required={required}
@@ -234,11 +917,29 @@ export function JiraRichTextarea({
         value={value}
         autoFocus={autoFocus}
         onBlur={onBlur}
-        onChange={(event) => onChange(event.target.value)}
+        onKeyDown={handleTextareaKeyDown}
+        onChange={(event) => commitValue(event.target.value)}
       />
-      {footer}
+
+      {(footer || footerLeft || enableVoiceInput || voiceMessage) && (
+        <div className="jira-comment-composer-footer">
+          <div className="jira-mention-strip">
+            {footerLeft}
+            {voiceMessage && <span className="jira-voice-hint" role="status">{voiceMessage}</span>}
+          </div>
+          <div className="actions" style={{ alignItems: "center" }}>
+            {voiceButton}
+            {footer}
+          </div>
+        </div>
+      )}
     </div>
   );
+}
+
+export interface QueuedAttachment {
+  id: string;
+  file: File;
 }
 
 export function JiraAttachmentsSection({
@@ -254,15 +955,22 @@ export function JiraAttachmentsSection({
   taskId: number | null;
   readOnly?: boolean;
   run?: Run;
-  queuedFiles?: File[];
+  queuedFiles?: QueuedAttachment[];
   onQueueFiles?: (files: File[]) => void;
-  onRemoveQueuedFile?: (index: number) => void;
+  onRemoveQueuedFile?: (id: string) => void;
   fileInputRef: RefObject<HTMLInputElement | null>;
   forceOpen?: boolean;
 }) {
+  const queryClient = useQueryClient();
+  const [localError, setLocalError] = useState("");
+  const [uploading, setUploading] = useState(false);
+
   const attachments = useQuery({
     queryKey: ["attachments", taskId],
-    queryFn: () => api<{ id: number; name: string; size: number; created_at: string }[]>(`/tasks/${taskId}/attachments`),
+    queryFn: () =>
+      api<{ id: number; name: string; size: number; created_at: string }[]>(
+        `/tasks/${taskId}/attachments`,
+      ),
     enabled: taskId !== null,
   });
 
@@ -276,55 +984,93 @@ export function JiraAttachmentsSection({
         className="visually-hidden"
         type="file"
         accept="application/pdf,image/png,image/jpeg,text/plain"
-        multiple={taskId === null}
+        multiple
         aria-label="Selecionar anexo"
         onChange={(event) => {
+          setLocalError("");
           const picked = Array.from(event.target.files ?? []);
+          event.target.value = "";
           if (!picked.length) return;
+
+          const validFiles: File[] = [];
+          for (const file of picked) {
+            if (file.size <= 0 || file.size > MAX_ATTACHMENT_BYTES) {
+              setLocalError(`“${file.name}” excede o limite de 5 MiB ou está vazio.`);
+              continue;
+            }
+            if (file.type && !ALLOWED_ATTACHMENT_TYPES.has(file.type)) {
+              setLocalError(`Tipo não suportado para “${file.name}”. Envie PDF, PNG, JPEG ou TXT.`);
+              continue;
+            }
+            validFiles.push(file);
+          }
+          if (!validFiles.length) return;
+
           if (taskId === null) {
-            onQueueFiles?.(picked);
-          } else if (run) {
-            void run(async () => {
-              for (const file of picked) {
+            onQueueFiles?.(validFiles);
+            return;
+          }
+
+          const performUpload = async () => {
+            setUploading(true);
+            try {
+              for (const file of validFiles) {
                 await upload(`/tasks/${taskId}/attachments`, file);
               }
               await attachments.refetch();
-            });
+              await queryClient.invalidateQueries({ queryKey: ["audit", taskId] });
+            } catch (err) {
+              setLocalError((err as Error).message || "Falha ao enviar o anexo.");
+            } finally {
+              setUploading(false);
+            }
+          };
+
+          if (run) {
+            void run(performUpload).catch((err) =>
+              setLocalError((err as Error).message || "Falha ao enviar o anexo."),
+            );
+          } else {
+            void performUpload();
           }
-          event.target.value = "";
         }}
       />
-      {(forceOpen || hasItems) && (
+      {(forceOpen || hasItems || Boolean(localError)) && (
         <section className="jira-section-card" aria-label="Anexos da atividade">
           <div className="jira-section-card-header">
             <h4>
-              <Paperclip size={15} aria-hidden="true" /> Anexos ({taskId === null ? queuedFiles.length : existing.length})
+              <Paperclip size={15} aria-hidden="true" /> Anexos (
+              {taskId === null ? queuedFiles.length : existing.length})
             </h4>
             {!readOnly && (
               <button
                 type="button"
                 className="jira-quick-pill"
+                disabled={uploading}
                 onClick={() => fileInputRef.current?.click()}
               >
-                <Upload size={13} aria-hidden="true" /> Carregar arquivo
+                <Upload size={13} aria-hidden="true" /> {uploading ? "Enviando…" : "Carregar arquivo"}
               </button>
             )}
           </div>
+          {localError && <p role="alert" className="jira-inline-error">{localError}</p>}
           {taskId === null ? (
             queuedFiles.length > 0 ? (
               <ul className="jira-attachments-list">
-                {queuedFiles.map((file, idx) => (
-                  <li key={`${file.name}-${idx}`} className="jira-attachment-row">
+                {queuedFiles.map((entry) => (
+                  <li key={entry.id} className="jira-attachment-row">
                     <div className="jira-attachment-info">
                       <FileText size={14} aria-hidden="true" />
-                      <strong>{file.name}</strong>
-                      <small className="muted">{Math.ceil(file.size / 1024)} KiB · será enviado ao salvar</small>
+                      <strong>{entry.file.name}</strong>
+                      <small className="muted">
+                        {Math.ceil(entry.file.size / 1024)} KiB · será enviado ao salvar
+                      </small>
                     </div>
                     <button
                       type="button"
                       className="icon-button"
-                      aria-label={`Remover ${file.name}`}
-                      onClick={() => onRemoveQueuedFile?.(idx)}
+                      aria-label={`Remover ${entry.file.name}`}
+                      onClick={() => onRemoveQueuedFile?.(entry.id)}
                     >
                       <Trash2 size={14} aria-hidden="true" />
                     </button>
@@ -340,21 +1086,69 @@ export function JiraAttachmentsSection({
                 <li key={file.id} className="jira-attachment-row">
                   <div className="jira-attachment-info">
                     <FileText size={14} aria-hidden="true" />
-                    <a href={`/api/v1/attachments/${file.id}`}>{file.name}</a>
+                    <button
+                      type="button"
+                      className="link"
+                      onClick={() =>
+                        void download(`/attachments/${file.id}`, file.name).catch((err) =>
+                          setLocalError((err as Error).message || "Não foi possível baixar o anexo."),
+                        )
+                      }
+                    >
+                      {file.name}
+                    </button>
                     <small className="muted">
                       {Math.ceil(file.size / 1024)} KiB · {formatTimestamp(file.created_at)}
                     </small>
                   </div>
-                  <a className="jira-quick-pill" href={`/api/v1/attachments/${file.id}`} title="Baixar anexo">
-                    <Download size={13} aria-hidden="true" />
-                  </a>
+                  <div className="actions" style={{ gap: 4 }}>
+                    <button
+                      type="button"
+                      className="jira-quick-pill"
+                      title={`Baixar ${file.name}`}
+                      aria-label={`Baixar ${file.name}`}
+                      onClick={() =>
+                        void download(`/attachments/${file.id}`, file.name).catch((err) =>
+                          setLocalError((err as Error).message || "Não foi possível baixar o anexo."),
+                        )
+                      }
+                    >
+                      <Download size={13} aria-hidden="true" />
+                    </button>
+                    {!readOnly && (
+                      <button
+                        type="button"
+                        className="icon-button"
+                        aria-label={`Excluir anexo ${file.name}`}
+                        title={`Excluir ${file.name}`}
+                        onClick={async () => {
+                          if (!await confirmAction(`Excluir o anexo “${file.name}”?`)) return;
+                          setLocalError("");
+                          try {
+                            const exec = async () => {
+                              await api(`/tasks/${taskId}/attachments/${file.id}`, "DELETE");
+                              await attachments.refetch();
+                            };
+                            if (run) await run(exec);
+                            else await exec();
+                          } catch (err) {
+                            setLocalError((err as Error).message || "Não foi possível excluir o anexo.");
+                          }
+                        }}
+                      >
+                        <Trash2 size={14} aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
                 </li>
               ))}
             </ul>
           ) : (
             <small className="muted">Nenhum arquivo anexado ainda (PDF, PNG, JPEG ou texto até 5 MiB).</small>
           )}
-          {attachments.error && <p role="alert" className="rejection">{attachments.error.message}</p>}
+          {attachments.error && (
+            <p role="alert" className="jira-inline-error">{attachments.error.message}</p>
+          )}
         </section>
       )}
     </>
@@ -365,20 +1159,18 @@ export function JiraActivityFeed({
   taskId,
   canViewHistory,
   readOnly = false,
+  shortcutEnabled = true,
   run,
-  pendingComments = [],
-  onAddPendingComment,
   mentionPeople = [],
   avatarInitial,
   avatarColor,
   roleLabels,
 }: {
-  taskId: number | null;
+  taskId: number;
   canViewHistory: boolean;
   readOnly?: boolean;
+  shortcutEnabled?: boolean;
   run?: Run;
-  pendingComments?: string[];
-  onAddPendingComment?: (body: string) => void;
   mentionPeople?: MentionPerson[];
   avatarInitial: (name: string) => string;
   avatarColor: (seed: string) => string;
@@ -387,16 +1179,24 @@ export function JiraActivityFeed({
   const [filter, setFilter] = useState<"all" | "comments" | "history">("comments");
   const [composing, setComposing] = useState(false);
   const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState("");
   const composerRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    setFilter("comments");
+    setComposing(false);
+    setDraft("");
+    setSendError("");
+  }, [taskId]);
 
   const comments = useQuery({
     queryKey: ["comments", taskId],
     queryFn: () => api<JiraChatComment[]>(`/tasks/${taskId}/comments`),
-    enabled: taskId !== null,
   });
 
   useEffect(() => {
-    if (taskId === null || readOnly) return;
+    if (readOnly || !shortcutEnabled) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "m" && event.key !== "M") return;
       if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -409,24 +1209,27 @@ export function JiraActivityFeed({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [taskId, readOnly]);
+  }, [readOnly, shortcutEnabled]);
 
-  const handleSend = () => {
+  const handleSend = async () => {
     const body = draft.trim();
-    if (!body) return;
-    if (taskId === null) {
-      onAddPendingComment?.(body);
+    if (!body || sending) return;
+    setSendError("");
+    setSending(true);
+    try {
+      const exec = async () => {
+        await api(`/tasks/${taskId}/comments`, "POST", { body });
+        await comments.refetch();
+      };
+      if (run) await run(exec);
+      else await exec();
       setDraft("");
       setComposing(false);
-      return;
+    } catch (err) {
+      setSendError((err as Error).message || "Não foi possível publicar o comentário.");
+    } finally {
+      setSending(false);
     }
-    if (!run) return;
-    setDraft("");
-    setComposing(false);
-    void run(async () => {
-      await api(`/tasks/${taskId}/comments`, "POST", { body });
-      await comments.refetch();
-    });
   };
 
   const quickMentions = mentionPeople.slice(0, 4);
@@ -437,12 +1240,8 @@ export function JiraActivityFeed({
         <h3>Atividade</h3>
         <span className="jira-activity-rule" aria-hidden="true" />
         <div className="jira-activity-pills" role="group" aria-label="Filtrar atividade">
-          {taskId !== null && canViewHistory && (
-            <button
-              type="button"
-              aria-pressed={filter === "all"}
-              onClick={() => setFilter("all")}
-            >
+          {canViewHistory && (
+            <button type="button" aria-pressed={filter === "all"} onClick={() => setFilter("all")}>
               Tudo
             </button>
           )}
@@ -453,7 +1252,7 @@ export function JiraActivityFeed({
           >
             Comentários
           </button>
-          {taskId !== null && canViewHistory && (
+          {canViewHistory && (
             <button
               type="button"
               aria-pressed={filter === "history"}
@@ -476,21 +1275,23 @@ export function JiraActivityFeed({
             }}
           >
             <span>Faça um comentário ou pressione M</span>
-            {taskId !== null && <kbd>M</kbd>}
+            <kbd>M</kbd>
           </button>
         ) : (
-          <JiraRichTextarea
-            textareaRef={composerRef}
-            value={draft}
-            onChange={setDraft}
-            rows={3}
-            maxLength={5000}
-            ariaLabel="Escrever comentário"
-            placeholder="Escreva um comentário e mencione alguém com @ se necessário…"
-            autoFocus
-            footer={
-              <div className="jira-comment-composer-footer">
-                <div className="jira-mention-strip">
+          <div>
+            {sendError && <p role="alert" className="jira-inline-error" style={{ marginBottom: 8 }}>{sendError}</p>}
+            <JiraRichTextarea
+              textareaRef={composerRef}
+              value={draft}
+              onChange={setDraft}
+              rows={3}
+              maxLength={5000}
+              ariaLabel="Escrever comentário"
+              placeholder="Escreva um comentário e mencione alguém com @ se necessário…"
+              autoFocus
+              resetKey={taskId}
+              footerLeft={
+                <>
                   {quickMentions.map((person) => (
                     <button
                       key={person.id}
@@ -514,13 +1315,17 @@ export function JiraActivityFeed({
                       <span>{person.name.split(" ")[0]} +</span>
                     </button>
                   ))}
-                </div>
-                <div className="actions">
+                </>
+              }
+              footer={
+                <>
                   <button
                     type="button"
+                    disabled={sending}
                     onClick={() => {
                       setComposing(false);
                       setDraft("");
+                      setSendError("");
                     }}
                   >
                     Cancelar
@@ -528,40 +1333,21 @@ export function JiraActivityFeed({
                   <button
                     type="button"
                     className="primary"
-                    disabled={!draft.trim()}
-                    onClick={handleSend}
+                    disabled={!draft.trim() || sending}
+                    onClick={() => void handleSend()}
                   >
-                    <Send size={13} aria-hidden="true" /> Enviar
+                    <Send size={13} aria-hidden="true" /> {sending ? "Enviando…" : "Enviar"}
                   </button>
-                </div>
-              </div>
-            }
-          />
+                </>
+              }
+            />
+          </div>
         )
       )}
 
       {filter !== "history" && (
         <div className="jira-comment-list">
-          {taskId === null ? (
-            pendingComments.length > 0 ? (
-              pendingComments.map((msg, idx) => (
-                <div key={idx} className="jira-comment-item">
-                  <span className="jira-comment-avatar" style={{ background: "#1e3a8a" }}>
-                    V
-                  </span>
-                  <div className="jira-comment-body">
-                    <div className="jira-comment-meta">
-                      <strong>Você</strong>
-                      <span>será publicado ao salvar</span>
-                    </div>
-                    <p>{msg}</p>
-                  </div>
-                </div>
-              ))
-            ) : (
-              <small className="muted">Adicione um comentário inicial que será salvo junto com a atividade.</small>
-            )
-          ) : comments.isPending ? (
+          {comments.isPending ? (
             <p className="muted">Carregando comentários…</p>
           ) : comments.data && comments.data.length > 0 ? (
             comments.data.map((comment) => {
@@ -578,7 +1364,7 @@ export function JiraActivityFeed({
                       {role && <span>· {role}</span>}
                       <span>{formatTimestamp(comment.created_at)}</span>
                     </div>
-                    <p>{comment.body}</p>
+                    <JiraRichContent text={comment.body} />
                   </div>
                 </div>
               );
@@ -589,7 +1375,7 @@ export function JiraActivityFeed({
         </div>
       )}
 
-      {taskId !== null && canViewHistory && (filter === "history" || filter === "all") && (
+      {canViewHistory && (filter === "history" || filter === "all") && (
         <HistoryTimeline identity={taskId} />
       )}
     </section>

@@ -82,6 +82,7 @@ from .models import (
     NotificationPreference,
     PushSubscription,
 )
+from .manager_access import manager_users_for_order, order_access_by_user, set_manager_orders, validate_manager_orders
 from .security import (
     current_user,
     require,
@@ -103,6 +104,7 @@ from .schemas import (
     CredentialsInput,
     ProfessionalAccessInput,
     UserInput,
+    ManagerAccessInput,
     SupplierInput,
     ProfessionalInput,
     ProfessionalStatus,
@@ -147,6 +149,7 @@ from .schemas import (
     PushSubscriptionInput,
 )
 from .services import (
+    STATUSES,
     validate_board_order,
     fail,
     version,
@@ -432,6 +435,10 @@ def create_board(data: BoardInput, user=Depends(current_user), db=Depends(get_db
     db.flush()
     for identity in member_ids:
         db.add(BoardMember(board_id=row.id, user_id=identity, granted_by=user.id))
+    for identity in manager_users_for_order(db, row.order_code):
+        if identity not in member_ids:
+            db.add(BoardMember(board_id=row.id, user_id=identity, granted_by=user.id))
+            member_ids.append(identity)
     if row.order_code:
         for professional in db.scalars(select(Supplier).where(Supplier.active.is_(True), Supplier.user_id.is_not(None))):
             if professional.user_id not in member_ids and any(code and code.strip().lower() == row.order_code.strip().lower() for code in (professional.order_codes or [])):
@@ -857,6 +864,7 @@ def logout(request: Request, response: Response, user=Depends(current_user), db=
 @app.get(PREFIX + "/users")
 def users(user=Depends(current_user), db=Depends(get_db)):
     require(user, "manage_users")
+    manager_orders = order_access_by_user(db)
     return [
         {
             "id": row.id,
@@ -864,6 +872,7 @@ def users(user=Depends(current_user), db=Depends(get_db)):
             "role": row.role,
             "grants": row.grants,
             "active": row.active,
+            "order_ids": manager_orders.get(row.id, []),
         }
         for row in db.scalars(select(User).order_by(User.id))
     ]
@@ -967,6 +976,12 @@ def create_user(data: UserInput, user=Depends(current_user), db=Depends(get_db))
     if data.role != "admin" and "approve_hours" in data.grants:
         fail("Aprovação de horas é exclusiva do administrador.", 403)
     has_professional_access = data.role == "supplier"
+    if data.order_ids is not None:
+        if data.role != "manager" or data.board_id is not None:
+            fail("Selecione O.S. apenas para contas de gestor, sem combinar com um quadro individual.")
+        if not data.order_ids:
+            fail("Selecione ao menos uma O.S. para o gestor.")
+        validate_manager_orders(db, data.order_ids)
     if has_professional_access and not data.professional_id:
         fail("Selecione o cadastro profissional para criar esta conta.")
     if has_professional_access and data.board_id is not None:
@@ -996,7 +1011,9 @@ def create_user(data: UserInput, user=Depends(current_user), db=Depends(get_db))
             activate_professional_access(db, user, row, data.professional_id)
         if internal_board:
             db.add(BoardMember(board_id=internal_board.id, user_id=row.id, granted_by=user.id))
-        audit(db, user, "user", row.id, "created", role=row.role, grants=row.grants)
+        if data.order_ids is not None:
+            set_manager_orders(db, user, row, data.order_ids)
+        audit(db, user, "user", row.id, "created", role=row.role, grants=row.grants, order_ids=data.order_ids)
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -1023,6 +1040,24 @@ def reset_user_access(identity: int, user=Depends(current_user), db=Depends(get_
         db.rollback()
         fail("O nome de usuário inicial está em uso.", 409)
     return {"id": row.id, "username": row.username}
+
+
+@app.put(PREFIX + "/users/{identity}/manager-access")
+def configure_manager_access(identity: int, data: ManagerAccessInput, user=Depends(current_user), db=Depends(get_db)):
+    require_admin(user)
+    account = db.get(User, identity, with_for_update=True)
+    if not account or account.role != "manager":
+        fail("Selecione uma conta de gestor válida.", 404)
+    if "approve_hours" in data.grants:
+        fail("Aprovação de horas é exclusiva do administrador.", 403)
+    if set(data.grants) - PERMISSIONS:
+        fail("Permissões inválidas.")
+    before_grants = list(account.grants)
+    before_orders = set_manager_orders(db, user, account, data.order_ids)
+    account.grants = sorted(set(data.grants))
+    audit(db, user, "user", account.id, "manager_access_changed", before={"grants": before_grants, "order_ids": before_orders}, after={"grants": account.grants, "order_ids": sorted(data.order_ids)})
+    db.commit()
+    return {"ok": True}
 
 
 @app.put(PREFIX + "/users/{identity}/grants")
@@ -1525,6 +1560,7 @@ def tasks(
     status: str | None = None,
     sprint_id: int | None = None,
     supplier_id: int | None = None,
+    parent_id: int | None = None,
     starts: date | None = None,
     ends: date | None = None,
     offset: int = Query(0, ge=0),
@@ -1536,11 +1572,14 @@ def tasks(
     db=Depends(get_db),
 ):
     board_cards = kanban and user.role == "supplier"
+    base_query = filtered_tasks(
+        db, user, q, status, sprint_id, supplier_id, starts, ends,
+        order_id=order_id, project_id=project_id, board_cards=board_cards,
+    )
+    if parent_id is not None:
+        base_query = base_query.where(Task.parent_id == parent_id)
     query = apply_query(
-        filtered_tasks(
-            db, user, q, status, sprint_id, supplier_id, starts, ends,
-            order_id=order_id, project_id=project_id, board_cards=board_cards,
-        ),
+        base_query,
         jql,
         allow_configuration_history=user.role == "admin",
         actor_user_id=user.id,
@@ -1579,6 +1618,7 @@ def tasks(
             "status": row.status,
             "priority": row.priority,
             "due": row.due,
+            "planned_start": row.planned_start,
             "supplier_id": row.supplier_id,
             "supplier_name": names.get(row.supplier_id),
             "sprint_id": row.sprint_id,
@@ -2038,7 +2078,9 @@ def validate_parent(db, task, parent_id, work_type):
     if work_type == "epic" and parent_id is not None:
         fail("Um épico não pode ter card pai.")
     if task is not None and task.work_type != work_type:
-        children = db.scalars(select(Task).where(Task.parent_id == task.id)).all()
+        children = db.scalars(
+            select(Task).where(Task.parent_id == task.id, Task.archived.is_(False))
+        ).all()
         incompatible = [
             child
             for child in children
@@ -2268,7 +2310,9 @@ def update_task_planning_links(
     db=Depends(get_db),
 ):
     require(user, "manage_planning")
-    task = get_task(db, user, identity, True)
+    task = get_task(db, user, identity, True, for_update=True)
+    if task.status == "done":
+        fail("Reabra a atividade antes de alterar versões ou componentes.", 409)
     if (
         len(releases) > 20
         or len(set(releases)) != len(releases)
@@ -2310,7 +2354,9 @@ def create_task_link(
     identity: int, data: TaskLinkInput, user=Depends(current_user), db=Depends(get_db)
 ):
     require(user, "manage_planning")
-    source = get_task(db, user, identity, True)
+    source = get_task(db, user, identity, True, for_update=True)
+    if source.status == "done":
+        fail("Reabra a atividade antes de vincular dependências.", 409)
     target = get_task(db, user, data.target_task_id, True)
     if data.link_type == "blocks" and blocking_path_exists(db, target.id, source.id):
         fail(
@@ -2354,7 +2400,9 @@ def create_task_link(
 @app.delete(PREFIX + "/tasks/{identity}/links/{link_id}")
 def delete_task_link(identity: int, link_id: int, user=Depends(current_user), db=Depends(get_db)):
     require(user, "manage_planning")
-    task = get_task(db, user, identity, True)
+    task = get_task(db, user, identity, True, for_update=True)
+    if task.status == "done":
+        fail("Reabra a atividade antes de remover dependências.", 409)
     link = db.get(TaskDependency, link_id)
     if not link or task.id not in {link.source_task_id, link.target_task_id}:
         fail("Relação não encontrada.", 404)
@@ -3422,17 +3470,29 @@ def delete_saved_view(identity: int, user=Depends(current_user), db=Depends(get_
 def update_task_schedule(
     identity: int, data: TaskScheduleInput, user=Depends(current_user), db=Depends(get_db)
 ):
-    require(user, "create_tasks")
-    row = get_task(db, user, identity, True)
-    version(row, data.version)
-    if row.status == "done":
-        fail("Reabra a atividade antes de alterar o cronograma.", 409)
-    previous_due = row.due
-    if data.planned_start and data.due and data.due < data.planned_start:
-        fail("O prazo deve ser igual ou posterior ao início planejado.")
-    row.planned_start = data.planned_start.isoformat() if data.planned_start else None
-    row.due = data.due.isoformat() if data.due else None
-    row.version += 1
+    if user.role == "supplier":
+        row = get_task(db, user, identity, True, for_update=True)
+        version(row, data.version)
+        if row.status == "done":
+            fail("Reabra a atividade antes de alterar a data de início.", 409)
+        requested_due = data.due.isoformat() if data.due else None
+        if requested_due != row.due:
+            fail("Apenas gestores ou administradores podem alterar o prazo.", 403)
+        previous_due = row.due
+        row.planned_start = data.planned_start.isoformat() if data.planned_start else None
+        row.version += 1
+    else:
+        require(user, "create_tasks")
+        row = get_task(db, user, identity, True, for_update=True)
+        version(row, data.version)
+        if row.status == "done":
+            fail("Reabra a atividade antes de alterar o cronograma.", 409)
+        previous_due = row.due
+        if data.planned_start and data.due and data.due < data.planned_start and requested_due_changed(row, data):
+            fail("O prazo deve ser igual ou posterior ao início planejado.")
+        row.planned_start = data.planned_start.isoformat() if data.planned_start else None
+        row.due = data.due.isoformat() if data.due else None
+        row.version += 1
     audit(
         db, user, "task", row.id, "schedule_changed", planned_start=row.planned_start, due=row.due
     )
@@ -3448,9 +3508,14 @@ def update_task_schedule(
     return task_payload(db, user, row)
 
 
+def requested_due_changed(row, data) -> bool:
+    return (data.due.isoformat() if data.due else None) != row.due
+
+
 def eligible_creation_sprints(user):
     return select(Sprint).execution_options(skip_board_scope=True).where(
         Sprint.archived.is_(False),
+        Sprint.state != "closed",
     )
 
 
@@ -3526,12 +3591,18 @@ def link_labeled_tasks_to_sprint(db, sprint: Sprint):
 
 @app.post(PREFIX + "/tasks", status_code=201)
 def create_task(data: TaskCreate, user=Depends(current_user), db=Depends(get_db)):
-    if user.role == "supplier":
+    if user.role == "manager":
+        require(user, "create_tasks")
+    elif user.role == "supplier":
         professional = supplier_for(db, user)
         if not professional:
             fail("Perfil profissional não vinculado.", 403)
         if data.assignee_user_id is not None:
             fail("O profissional não pode definir responsável interno.", 403)
+        if data.supplier_id != professional.id:
+            fail("Você só pode criar atividades atribuídas ao seu próprio perfil.", 403)
+    elif user.role != "admin":
+        fail("Sem autorização para criar atividades.", 403)
     label_sprint_ids = resolve_sprint_ids_from_labels(db, data.labels or [])
     requested_sprint_ids = list(dict.fromkeys(
         [int(sid) for sid in (data.sprint_ids or []) if sid and sid > 0]
@@ -3562,6 +3633,8 @@ def create_task(data: TaskCreate, user=Depends(current_user), db=Depends(get_db)
     if initial_status not in {"backlog", "backlog_sprint", "todo", "production", "review", "done"}:
         if not get_column(db, initial_status):
             fail("Coluna de destino inválida.")
+    if initial_status in {"review", "done"}:
+        fail("Não é possível criar uma atividade diretamente em Homologação ou Concluído.", 422)
     if initial_status in {"backlog_sprint", "todo"} and not requested_sprint_ids:
         fail("Selecione ao menos uma sprint para criar uma tarefa em Backlog Sprint ou A fazer.")
     row = Task(
@@ -3576,6 +3649,7 @@ def create_task(data: TaskCreate, user=Depends(current_user), db=Depends(get_db)
         labels=[label.model_dump() for label in data.labels or []],
         checklist=[item.model_dump() for item in data.checklist or []],
         due=data.due.isoformat() if data.due else None,
+        planned_start=data.planned_start.isoformat() if data.planned_start else None,
         priority=data.priority,
         creator_id=user.id,
     )
@@ -3613,7 +3687,7 @@ def create_task(data: TaskCreate, user=Depends(current_user), db=Depends(get_db)
         row.id,
         "created",
         estimate_policy=data.estimate_policy,
-        status="backlog",
+        status=initial_status,
         initial={
             key: getattr(row, key)
             for key in [
@@ -3626,6 +3700,7 @@ def create_task(data: TaskCreate, user=Depends(current_user), db=Depends(get_db)
                 "parent_id",
                 "labels",
                 "due",
+                "planned_start",
                 "priority",
                 "supplier_id",
                 "assignee_user_id",
@@ -3640,6 +3715,8 @@ def create_task(data: TaskCreate, user=Depends(current_user), db=Depends(get_db)
                 db.add(SprintTask(task_id=row.id, sprint_id=extra_sid, active_key=None))
     if data.status and row.status != initial_status:
         row.status = initial_status
+        if initial_status not in STATUSES:
+            row.board_origin_status = "todo" if requested_sprint_ids else "backlog"
     run_automations(db, user, row, "card_created")
     db.commit()
     return task_payload(db, user, row)
@@ -3653,6 +3730,10 @@ def update_task_checklist(
     db=Depends(get_db),
 ):
     row = get_task(db, user, identity, True, for_update=True)
+    if data.version is not None:
+        version(row, data.version)
+    if row.status == "done":
+        fail("Reabra a atividade antes de alterar a lista de verificação.", 409)
     row.checklist = [item.model_dump() for item in data.checklist]
     row.version += 1
     audit(db, user, "task", row.id, "checklist_updated", total=len(row.checklist), done=sum(1 for i in row.checklist if i.get("done")))
@@ -3668,6 +3749,8 @@ def update_task_sprints(
     db=Depends(get_db),
 ):
     row = get_task(db, user, identity, True, for_update=True)
+    if data.version is not None:
+        version(row, data.version)
     if row.status == "done":
         fail("Reabra a atividade antes de alterar as sprints.", 409)
     previous_sids = list(row.sprint_ids or ([row.sprint_id] if row.sprint_id else []))
@@ -3731,10 +3814,6 @@ def update_task_supplier(
     version(row, data.version)
     if row.status == "done":
         fail("Reabra a atividade antes de alterar o profissional.", 409)
-    if user.role == "supplier":
-        own_supplier = supplier_for(db, user)
-        if data.supplier_id is not None and (not own_supplier or data.supplier_id != own_supplier.id):
-            fail("Você só pode atribuir atividades para o seu próprio perfil.", 403)
     set_supplier(db, user, row, data.supplier_id)
     db.commit()
     return task_payload(db, user, row)
@@ -3762,6 +3841,7 @@ def update_task(identity: int, data: TaskEdit, user=Depends(current_user), db=De
             "sprint_ids",
             "priority",
             "due",
+            "planned_start",
             "supplier_id",
             "assignee_user_id",
         ]
@@ -3827,6 +3907,8 @@ def update_task(identity: int, data: TaskEdit, user=Depends(current_user), db=De
             for link in db.scalars(select(SprintTask).where(SprintTask.task_id == row.id)):
                 db.delete(link)
     row.due = data.due.isoformat() if data.due else None
+    if "planned_start" in data.model_fields_set:
+        row.planned_start = data.planned_start.isoformat() if data.planned_start else None
     after = {key: getattr(row, key) for key in before}
     audit(
         db,
@@ -4342,6 +4424,14 @@ def sprint_action(
 def audit_history(entity: str, identity: int, user=Depends(current_user), db=Depends(get_db)):
     if user.role == "supplier":
         fail("Auditoria restrita a usuários internos.", 403)
+    allowed_entities = {
+        "task", "security", "supplier", "sprint", "board",
+        "user", "rate", "automation", "release", "component",
+    }
+    if entity not in allowed_entities:
+        fail("Entidade de auditoria inválida.")
+    if entity != "task" and user.role != "admin":
+        fail("Auditoria desta entidade restrita a administradores.", 403)
     if entity == "task":
         if not db.get(Task, identity):
             fail("Atividade não encontrada.", 404)
@@ -5387,8 +5477,12 @@ def archive_task(
 ):
     if user.role not in {"admin", "manager", "supplier"}:
         fail("Sem autorização para excluir esta atividade.", 403, "FORBIDDEN")
+    if user.role == "manager":
+        require(user, "create_tasks")
     row = get_task(db, user, identity, for_update=True)
     version(row, expected_version)
+    if row.status == "done" or row.approval == "approved":
+        fail("Não é possível excluir uma atividade concluída ou com horas aprovadas.", 409)
     active_child = db.scalar(
         select(Task.id).where(Task.parent_id == row.id, Task.archived.is_(False)).limit(1)
     )
@@ -5414,6 +5508,8 @@ def reorder(items: list[ReorderItem], user=Depends(current_user), db=Depends(get
         fail("Sem autorização para reordenar.", 403)
     if len({(row.sprint_id, row.status) for row in rows}) != 1:
         fail("Ordene somente cards da mesma etapa e sprint.")
+    if any(row.status == "done" for row in rows):
+        fail("Reabra a atividade antes de reordenar um card concluído.", 409)
     for row, item in zip(rows, items):
         version(row, item.version)
     positions = sorted(row.priority for row in rows)

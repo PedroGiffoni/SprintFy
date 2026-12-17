@@ -304,7 +304,12 @@ def task_payload(db, user, task):
             "created_at",
         )
     }
-    result["can_delete"] = user.role in {"admin", "manager", "supplier"}
+    result["can_delete"] = (
+        user.role in {"admin", "manager", "supplier"}
+        and (user.role != "manager" or allowed(user, "create_tasks"))
+        and task.status != "done"
+        and task.approval != "approved"
+    )
     if task.parent_id:
         parent_query = scoped_tasks(db, user) if user.role == "supplier" else select(Task)
         parent = db.scalar(parent_query.where(Task.id == task.parent_id))
@@ -569,7 +574,12 @@ def task_payloads_batch(db, user, tasks):
                 "created_at",
             )
         }
-        result["can_delete"] = user.role in {"admin", "manager", "supplier"}
+        result["can_delete"] = (
+            user.role in {"admin", "manager", "supplier"}
+            and (user.role != "manager" or allowed(user, "create_tasks"))
+            and task.status != "done"
+            and task.approval != "approved"
+        )
         if task.parent_id:
             if task.parent_id in parent_numbers:
                 result["parent_activity_number"] = parent_numbers[task.parent_id]
@@ -738,6 +748,8 @@ def move_task(db, user, task, data):
             fail("Seu perfil não pode executar esta transição.", 403)
     if not manager and (origin not in STATUSES or data.status not in STATUSES):
         fail("Somente gestor pode mover atividades em colunas adicionais.", 403)
+    if origin_is_done and data.status == origin:
+        fail("Reabra a atividade antes de alterar um card concluído.", 409)
     if data.status == origin:
         previous_priority = task.priority
         task.priority = data.priority
@@ -920,6 +932,10 @@ def move_task(db, user, task, data):
                     or (
                         by_id[identity]["type"] == "checkbox"
                         and field_value(task, schema, by_id[identity]) is not True
+                    )
+                    or (
+                        by_id[identity]["type"] == "attachment"
+                        and not field_value(task, schema, by_id[identity])
                     )
                 )
             ]

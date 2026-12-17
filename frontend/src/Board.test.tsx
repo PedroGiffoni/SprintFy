@@ -229,4 +229,19 @@ describe("contagem do Kanban sem WIP", () => {
       container.querySelector(".kanban-column-wip, .wip-exceeded, .wip-over"),
     ).toBeNull();
   });
+
+  it("exibe a data de início da atividade visivelmente dentro do card na coluna", async () => {
+    const previousTasks = tasks.map((t) => ({ ...t }));
+    tasks[0] = { ...tasks[0], planned_start: "2026-12-10", due: "2026-12-20" };
+    try {
+      const { container } = renderBoard();
+      await screen.findByRole("button", { name: tasks[0].title });
+      const startBadge = container.querySelector(".kanban-start-date");
+      expect(startBadge).not.toBeNull();
+      expect(startBadge).toHaveTextContent("Início 10/12/2026");
+      expect(container).toHaveTextContent("Prazo 20/12/2026");
+    } finally {
+      tasks.splice(0, tasks.length, ...previousTasks);
+    }
+  });
 });

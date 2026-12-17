@@ -4,11 +4,33 @@ import { roleLabel } from "./accessLabels";
 import { taskSchema } from "./taskSchema";
 import { confirmAction } from "./confirmAction";
 import { Link } from "react-router-dom";
-import { JiraActivityFeed, JiraAttachmentsSection, JiraRichTextarea } from "./JiraCardParts";
+import {
+  JiraActivityFeed,
+  JiraAttachmentsSection,
+  JiraRichContent,
+  JiraRichTextarea,
+  plainDescriptionPreview,
+  type QueuedAttachment,
+} from "./JiraCardParts";
+import { JiraSubtasksSection, type PendingSubtaskDraft } from "./JiraSubtasksSection";
+import { ModalDialog, PromptDialog } from "./ModalDialog";
+import {
+  avatarColorFor,
+  boardColumnsQueryOptions,
+  buildSubtaskPayload,
+  chatRoleLabels,
+  columnRequiresSprint,
+  formatDatePtBr,
+  initialsFor,
+  isCreationColumnAllowed,
+  sprintCreationOptionsQueryOptions,
+  taskSprintIds,
+  useDismissiblePopover,
+} from "./taskQueries";
 import { activityLabel, hourInput } from "./types";
-import { AlertCircle, AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, BarChart3, BellRing, CalendarDays, Check, CheckCircle2, CheckSquare, Circle, Columns3, Eye, EyeOff, GripVertical, Link2, ListChecks, MoreHorizontal, Paperclip, Pencil, Plus, Share2, Table2, Trash2, Upload, UserPlus, UserRound, X } from "lucide-react";
-import { useState, useEffect, useId, useRef } from "react";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { AlertCircle, AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, BarChart3, BellRing, CalendarDays, Check, CheckCircle2, CheckSquare, Circle, Columns3, Eye, EyeOff, GitBranchPlus, GripVertical, Link2, ListChecks, MoreHorizontal, Paperclip, Pencil, Plus, Share2, Table2, Trash2, UserPlus, UserRound, X } from "lucide-react";
+import { useMemo, useState, useEffect, useId, useRef } from "react";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -65,6 +87,8 @@ export function TaskList({
   suppliers,
   canCreate,
   canDelete = false,
+  selfAssigned = false,
+  boardId,
   run,
   open,
 }: {
@@ -72,6 +96,8 @@ export function TaskList({
   suppliers: Supplier[];
   canCreate: boolean;
   canDelete?: boolean;
+  selfAssigned?: boolean;
+  boardId?: number;
   run: Run;
   open: (task: Task) => void;
 }) {
@@ -81,6 +107,13 @@ export function TaskList({
   const [advanced, setAdvanced] = useState(false);
   const [jql, setJql] = useState("");
   const [creating, setCreating] = useState(false);
+  const [createDirty, setCreateDirty] = useState(false);
+  const requestCloseCreate = async () => {
+    if (!createDirty || await confirmAction("Descartar o preenchimento desta tarefa?")) {
+      setCreating(false);
+      setCreateDirty(false);
+    }
+  };
   const rows = useQuery({
     queryKey: ["tasks", query, page, search, jql],
     queryFn: () =>
@@ -92,14 +125,41 @@ export function TaskList({
     <section className="panel">
       <div className="page-intro">
         {canCreate && (
-          <button className="primary" aria-expanded={creating} onClick={() => setCreating(!creating)}>
-            {creating ? "Fechar formulário" : "+ Nova atividade"}
+          <button type="button" className="primary" aria-expanded={creating} onClick={() => setCreating(true)}>
+            + Nova atividade
           </button>
         )}
       </div>
-      {creating && (
-        <CreateTaskForm suppliers={suppliers} run={run} close={() => setCreating(false)} />
-      )}
+      <ModalDialog
+        open={creating}
+        ariaLabel="Nova atividade"
+        className="planner-modal jira-modal"
+        onRequestClose={() => void requestCloseCreate()}
+      >
+        <div className="jira-modal-topbar">
+          <div className="jira-breadcrumb">
+            <span className="jira-key-badge">Backlog</span>
+            <span>/</span>
+            <strong>Nova atividade</strong>
+          </div>
+          <div className="jira-topbar-actions">
+            <button type="button" className="jira-icon-btn" aria-label="Fechar" onClick={() => void requestCloseCreate()}>
+              <X size={18} aria-hidden="true" /> Fechar
+            </button>
+          </div>
+        </div>
+        <CreateTaskForm
+          suppliers={suppliers}
+          selfAssigned={selfAssigned}
+          boardId={boardId}
+          run={run}
+          onDirtyChange={setCreateDirty}
+          close={() => {
+            setCreating(false);
+            setCreateDirty(false);
+          }}
+        />
+      </ModalDialog>
       <Label title="Buscar atividades">
         <input
           value={search}
@@ -140,7 +200,7 @@ export function TaskList({
                   <tr key={task.id}>
                     <td>
                       <button className="link" onClick={() => open(task)}>
-                        #{task.id} · {task.title}
+                        {activityLabel(task.activity_number)} · {task.title}
                       </button>
                       <small>
                         {task.due
@@ -171,9 +231,9 @@ export function TaskList({
                       {task.fields.some(
                         (field) => field.native_key === "estimated_minutes",
                       )
-                        ? `${task.estimated_minutes / 60}h / `
+                        ? `${hourInput(task.estimated_minutes)}h / `
                         : "— / "}
-                      {task.used_minutes / 60}h
+                      {hourInput(task.used_minutes)}h
                     </td>
                     <td>{approvals[task.approval]}</td>
                   </tr>
@@ -261,45 +321,6 @@ function TaskParentField({ taskId, value, required, onChange }: {
     </div>
   );
 }
-type ChatComment = {
-  id: number;
-  body: string;
-  author_id: number;
-  author_name?: string;
-  author_role?: string;
-  created_at: string;
-};
-
-const chatRoleLabels: Record<string, string> = {
-  admin: "Admin",
-  manager: "Gestor",
-  supplier: "Profissional",
-};
-
-const AVATAR_PALETTE = [
-  "#1e3a8a",
-  "#0f766e",
-  "#6d28d9",
-  "#b91c1c",
-  "#0369a1",
-  "#15803d",
-  "#b45309",
-  "#4338ca",
-];
-
-function initialsFor(name: string) {
-  const first = name.trim()[0];
-  return first ? first.toUpperCase() : "?";
-}
-
-function avatarColorFor(seed: string) {
-  let hash = 0;
-  for (let i = 0; i < seed.length; i += 1) {
-    hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
-  }
-  return AVATAR_PALETTE[hash % AVATAR_PALETTE.length];
-}
-
 function ChecklistEditor({
   items,
   onChange,
@@ -365,6 +386,7 @@ function ChecklistEditor({
       {!disabled && (
         <div className="planner-checklist-add">
           <input
+            aria-label="Nova microatividade"
             value={draft}
             maxLength={300}
             placeholder="Adicionar uma etapa (microatividade)…"
@@ -388,62 +410,151 @@ function ChecklistEditor({
 type TaskFormProps = {
   suppliers: Supplier[];
   selfAssigned?: boolean;
+  boardId?: number;
   task?: Task;
   initialStatus?: string | null;
   jiraCreateLayout?: boolean;
-  pendingComments?: string[];
-  onAddPendingComment?: (body: string) => void;
-  pendingFiles?: File[];
+  pendingFiles?: QueuedAttachment[];
   onQueueFiles?: (files: File[]) => void;
-  onRemoveQueuedFile?: (index: number) => void;
+  onRemoveQueuedFile?: (id: string) => void;
+  pendingSubtasks?: PendingSubtaskDraft[];
+  onAddPendingSubtask?: (draft: PendingSubtaskDraft) => void;
+  onUpdatePendingSubtask?: (id: string, draft: PendingSubtaskDraft) => void;
+  onRemovePendingSubtask?: (id: string) => void;
+  onClearPendingSubtasks?: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
+  submitError?: string;
+  submitLabel?: string;
   submit: (values: object) => Promise<void>;
 };
 
-function CreateTaskForm({ suppliers, selfAssigned, initialStatus, run, close }: {
-  suppliers: Supplier[]; selfAssigned?: boolean; initialStatus?: string | null; run: Run; close: () => void;
+function CreateTaskForm({
+  suppliers,
+  selfAssigned,
+  boardId,
+  initialStatus,
+  run,
+  onDirtyChange,
+  close,
+}: {
+  suppliers: Supplier[];
+  selfAssigned?: boolean;
+  boardId?: number;
+  initialStatus?: string | null;
+  run: Run;
+  onDirtyChange?: (dirty: boolean) => void;
+  close: () => void;
 }) {
-  const createdTask = useRef<Task | null>(null);
-  const sentComments = useRef(0);
-  const sentFiles = useRef(0);
-  const [pendingComments, setPendingComments] = useState<string[]>([]);
-  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const queryClient = useQueryClient();
+  const [createdTask, setCreatedTask] = useState<Task | null>(null);
+  const [pendingFiles, setPendingFiles] = useState<QueuedAttachment[]>([]);
+  const [pendingSubtasks, setPendingSubtasks] = useState<PendingSubtaskDraft[]>([]);
+  const [formError, setFormError] = useState("");
+  const [formDirty, setFormDirty] = useState(false);
+
+  useEffect(() => {
+    onDirtyChange?.(
+      formDirty || pendingFiles.length > 0 || pendingSubtasks.length > 0 || createdTask !== null,
+    );
+  }, [onDirtyChange, formDirty, pendingFiles.length, pendingSubtasks.length, createdTask]);
+
   return (
     <TaskForm
       suppliers={suppliers}
       selfAssigned={selfAssigned}
+      boardId={boardId}
       initialStatus={initialStatus}
       jiraCreateLayout
-      pendingComments={pendingComments}
-      onAddPendingComment={(body) => setPendingComments((current) => [...current, body])}
       pendingFiles={pendingFiles}
-      onQueueFiles={(files) => setPendingFiles((current) => [...current, ...files])}
-      onRemoveQueuedFile={(index) => setPendingFiles((current) => current.filter((_, i) => i !== index))}
-      submit={(values) =>
-        run(async () => {
-          const created = createdTask.current ?? await api<Task>("/tasks", "POST", {
-            ...values,
-            ...(initialStatus ? { status: initialStatus } : {}),
-          });
-          createdTask.current = created;
-          if (created?.id) {
-            for (; sentComments.current < pendingComments.length; sentComments.current++) {
-              const body = pendingComments[sentComments.current];
-              await api(`/tasks/${created.id}/comments`, "POST", { body });
-            }
-            for (; sentFiles.current < pendingFiles.length; sentFiles.current++) {
-              const file = pendingFiles[sentFiles.current];
-              await upload(`/tasks/${created.id}/attachments`, file);
-            }
-          }
-          close();
-        })
+      onQueueFiles={(files) =>
+        setPendingFiles((current) => [
+          ...current,
+          ...files.map((file) => ({
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            file,
+          })),
+        ])
       }
+      onRemoveQueuedFile={(id) =>
+        setPendingFiles((current) => current.filter((item) => item.id !== id))
+      }
+      pendingSubtasks={pendingSubtasks}
+      onAddPendingSubtask={(draft) => setPendingSubtasks((current) => [...current, draft])}
+      onUpdatePendingSubtask={(id, nextDraft) =>
+        setPendingSubtasks((current) => current.map((item) => (item.id === id ? nextDraft : item)))
+      }
+      onRemovePendingSubtask={(id) =>
+        setPendingSubtasks((current) => current.filter((item) => item.id !== id))
+      }
+      onClearPendingSubtasks={() => setPendingSubtasks([])}
+      onDirtyChange={setFormDirty}
+      submitError={formError}
+      submitLabel={createdTask ? "Reenviar itens pendentes" : undefined}
+      submit={async (values) => {
+        setFormError("");
+        try {
+          await run(
+            async () => {
+              let parent = createdTask;
+              if (!parent) {
+                parent = await api<Task>("/tasks", "POST", {
+                  ...values,
+                  ...(initialStatus ? { status: initialStatus } : {}),
+                });
+                setCreatedTask(parent);
+              } else {
+                const { estimate_policy: _ignored, ...rest } = values as Record<string, unknown>;
+                void _ignored;
+                parent = await api<Task>(`/tasks/${parent.id}`, "PUT", {
+                  ...rest,
+                  version: parent.version,
+                });
+                setCreatedTask(parent);
+              }
+
+              if (parent?.id) {
+                for (const entry of [...pendingFiles]) {
+                  await upload(`/tasks/${parent.id}/attachments`, entry.file);
+                  setPendingFiles((current) => current.filter((item) => item.id !== entry.id));
+                }
+                for (const sub of [...pendingSubtasks]) {
+                  const subPayload = buildSubtaskPayload({
+                    title: sub.title,
+                    description: sub.description,
+                    orderCode: parent.report_os ?? "",
+                    projectName: sub.report_project || (parent.report_project ?? ""),
+                    projectId: sub.project_id ?? parent.project_id ?? null,
+                    service: sub.report_service || (parent.report_service ?? ""),
+                    supplierId: sub.supplier_id,
+                    due: sub.due,
+                    priority: sub.priority,
+                    parentId: parent.id,
+                    parentWorkType: parent.work_type,
+                    childWorkType: sub.work_type,
+                    status: sub.status,
+                    sprintIds: sub.sprint_ids,
+                  });
+                  await api<Task>("/tasks", "POST", subPayload);
+                  setPendingSubtasks((current) => current.filter((item) => item.id !== sub.id));
+                }
+              }
+              close();
+            },
+            { rethrow: true },
+          );
+        } catch (err) {
+          await queryClient.invalidateQueries({ queryKey: ["board"] });
+          await queryClient.invalidateQueries({ queryKey: ["tasks"] });
+          const msg = (err as Error).message || "Não foi possível salvar a atividade.";
+          setFormError(
+            createdTask
+              ? `Card pai (${activityLabel(createdTask.activity_number)}) já foi salvo, mas um item falhou: ${msg}`
+              : msg,
+          );
+        }
+      }}
     />
   );
-}
-
-function taskSprintIds(item: Task): number[] {
-  return item.sprint_ids?.length ? item.sprint_ids : item.sprint_id ? [item.sprint_id] : [];
 }
 
 function isDuplicateSprintLabel(labelText: string, sprintNames: string[]): boolean {
@@ -468,9 +579,13 @@ function TaskForm(props: TaskFormProps) {
 
 function ScopedTaskForm(props: TaskFormProps & { catalog: WorkCatalogData }) {
   const boards = useQuery({ queryKey: ["boards"], queryFn: () => api<PlanBoard[]>("/boards") });
-  const boardId = Number(localStorage.getItem("os-manager-active-board"));
-  const board = boards.data?.find((item) => item.id === boardId);
-  const people = useQuery({ queryKey: ["assignable-board-suppliers", boardId], queryFn: () => api<Supplier[]>(`/boards/${boardId}/suppliers?assignable=true`), enabled: !!board });
+  const activeBoardId = props.boardId ?? Number(localStorage.getItem("os-manager-active-board"));
+  const board = boards.data?.find((item) => item.id === activeBoardId);
+  const people = useQuery({
+    queryKey: ["assignable-board-suppliers", activeBoardId],
+    queryFn: () => api<Supplier[]>(`/boards/${activeBoardId}/suppliers?assignable=true`),
+    enabled: Number.isInteger(activeBoardId) && activeBoardId > 0 && !!board,
+  });
   if (boards.isPending || (board && people.isPending)) return <p role="status">Carregando O.S. e profissionais do quadro…</p>;
   if (boards.isError || people.isError) return <p role="alert">Não foi possível carregar os vínculos do quadro. <button type="button" onClick={() => { void boards.refetch(); void people.refetch(); }}>Tentar novamente</button></p>;
   if (!board?.order_code && !props.task) return <p role="alert">Vincule uma O.S. ao quadro antes de criar tarefas. <Link to="/quadros">Configurar vínculo do quadro</Link>.</p>;
@@ -479,101 +594,146 @@ function ScopedTaskForm(props: TaskFormProps & { catalog: WorkCatalogData }) {
   const options = [...(people.data ?? [])];
   if (props.task?.supplier_id && !options.some((person) => person.id === props.task?.supplier_id)) {
     const previous = props.suppliers.find((person) => person.id === props.task?.supplier_id);
-    if (previous) options.push(previous);
+    if (previous) options.push({ ...previous, active: false });
   }
-  return <>{!options.length && <p role="alert">Nenhum profissional ativo está vinculado à O.S. e ao quadro. Ajuste os vínculos antes de atribuir a tarefa.</p>}<TaskFormFields {...props} suppliers={options} lockedOrderId={order.id} /></>;
+  return <>{!options.length && <p role="alert">Nenhum profissional ativo está vinculado à O.S. e ao quadro. Ajuste os vínculos antes de atribuir a tarefa.</p>}<TaskFormFields {...props} boardId={activeBoardId} suppliers={options} lockedOrderId={order.id} /></>;
 }
 
 function TaskFormFields({
   suppliers,
   selfAssigned,
+  boardId,
   task,
   initialStatus,
   jiraCreateLayout = false,
-  pendingComments = [],
-  onAddPendingComment,
   pendingFiles = [],
   onQueueFiles,
   onRemoveQueuedFile,
+  pendingSubtasks = [],
+  onAddPendingSubtask,
+  onUpdatePendingSubtask,
+  onRemovePendingSubtask,
+  onClearPendingSubtasks,
+  onDirtyChange,
+  submitError = "",
+  submitLabel,
   submit,
   catalog,
   lockedOrderId,
 }: TaskFormProps & { catalog: WorkCatalogData; lockedOrderId: number }) {
   const { orders, projects, services } = catalog;
   const existingOrder = orders.find((order) => order.code === task?.report_os);
-  const existingProject = projects.find((project) => project.id === task?.project_id)
-    ?? projects.find((project) => project.order_id === existingOrder?.id && project.name === task?.report_project);
+  const existingProject =
+    projects.find((project) => project.id === task?.project_id) ??
+    projects.find(
+      (project) => project.order_id === existingOrder?.id && project.name === task?.report_project,
+    );
   const [estimatePolicy, setEstimatePolicy] = useState("absent");
   const [labels, setLabels] = useState<TaskLabel[]>(task?.labels ?? []);
   const [checklist, setChecklist] = useState<ChecklistItem[]>(task?.checklist ?? []);
   const [showChecklist, setShowChecklist] = useState(() => (task?.checklist?.length ?? 0) > 0);
   const [showAttachments, setShowAttachments] = useState(false);
-  const [addMenuOpen, setAddMenuOpen] = useState(false);
-  const addMenuRef = useRef<HTMLDivElement>(null);
+  const [subtaskComposerOpen, setSubtaskComposerOpen] = useState(false);
+  const [localError, setLocalError] = useState("");
+  const descInputId = useId();
   const createFileInputRef = useRef<HTMLInputElement>(null);
   const [selectedSprintIds, setSelectedSprintIds] = useState<number[]>(() =>
-    task?.sprint_ids?.length ? [...task.sprint_ids] : task?.sprint_id ? [task.sprint_id] : [],
+    task ? taskSprintIds(task) : [],
   );
-  const sprintRequiredForColumn = !task && (initialStatus === "backlog_sprint" || initialStatus === "todo");
-  const creationSprints = useQuery({
-    queryKey: ["sprint-creation-options"],
-    queryFn: () => api<{ id: number; name: string; color?: string; starts: string; ends: string; state: string }[]>("/sprints/creation-options"),
-  });
+  const targetColumn = task ? task.status : initialStatus;
+  const sprintRequiredForColumn = columnRequiresSprint(targetColumn);
+  const creationSprints = useQuery(sprintCreationOptionsQueryOptions());
   const canEditInternalAssignee = Boolean(task) && !selfAssigned;
-  const assignees = useQuery({ queryKey: ["task-assignees"], enabled: canEditInternalAssignee, queryFn: () => api<{ id: number; username: string; role: string }[]>("/directory/assignees") });
-  useEffect(() => {
-    setLabels(task?.labels ?? []);
-    setChecklist(task?.checklist ?? []);
-    setSelectedSprintIds(task?.sprint_ids?.length ? [...task.sprint_ids] : task?.sprint_id ? [task.sprint_id] : []);
-  }, [task?.id, task?.version]);
-  useEffect(() => {
-    if (!addMenuOpen) return;
-    const handleOutside = (event: MouseEvent) => {
-      if (addMenuRef.current && !addMenuRef.current.contains(event.target as Node)) {
-        setAddMenuOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleOutside);
-    return () => document.removeEventListener("mousedown", handleOutside);
-  }, [addMenuOpen]);
+  const assignees = useQuery({
+    queryKey: ["task-assignees"],
+    enabled: canEditInternalAssignee,
+    queryFn: () => api<{ id: number; username: string; role: string }[]>("/directory/assignees"),
+  });
   const toggleSprintId = (id: number) =>
-    setSelectedSprintIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+    setSelectedSprintIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
+
+  const buildDefaults = () => ({
+    title: task?.title ?? "",
+    description: task?.description ?? "",
+    orderId: String(lockedOrderId),
+    projectId: String(existingProject?.id ?? ""),
+    report_service: task?.report_service ?? "",
+    supplier_id: task?.supplier_id?.toString() ?? (selfAssigned ? String(suppliers[0]?.id ?? "") : ""),
+    assignee_user_id: task?.assignee_user_id?.toString() ?? "",
+    sprint_id: task?.sprint_id ? String(task.sprint_id) : "",
+    due: task?.due ?? "",
+    planned_start: task?.planned_start ?? "",
+    priority: task ? normalizePriority(task.priority) : 3,
+    work_type: task?.work_type ?? "task",
+    parent_id: task?.parent_id?.toString() ?? "",
+  });
+
   const {
     register,
     watch,
     setValue,
+    reset,
     handleSubmit,
-    formState: { errors, isSubmitting },
+    formState: { errors, isSubmitting, isDirty },
   } = useForm<z.input<typeof taskSchema>, unknown, z.output<typeof taskSchema>>({
     resolver: zodResolver(taskSchema),
-    defaultValues: {
-      title: task?.title ?? "",
-      description: task?.description ?? "",
-      orderId: String(lockedOrderId),
-      projectId: String(existingProject?.id ?? ""),
-      report_service: task?.report_service ?? "",
-      supplier_id: task?.supplier_id?.toString() ?? (selfAssigned ? String(suppliers[0]?.id ?? "") : ""),
-      assignee_user_id: task?.assignee_user_id?.toString() ?? "",
-      sprint_id: task?.sprint_id ? String(task.sprint_id) : "",
-      due: task?.due ?? "",
-      priority: task ? normalizePriority(task.priority) : 3,
-      work_type: task?.work_type ?? "task",
-      parent_id: task?.parent_id?.toString() ?? "",
-    },
+    defaultValues: buildDefaults(),
   });
+
+  useEffect(() => {
+    setLabels(task?.labels ?? []);
+    setChecklist(task?.checklist ?? []);
+    setSelectedSprintIds(task ? taskSprintIds(task) : []);
+    if (task) reset(buildDefaults());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [task?.id, task?.version]);
+
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [onDirtyChange, isDirty]);
+
   const orderId = watch("orderId");
+  const selectedProjectId = watch("projectId");
+  const selectedService = watch("report_service");
+  const selectedSupplierId = watch("supplier_id");
+  const selectedPriority = watch("priority");
   const descriptionValue = watch("description") ?? "";
   const descriptionField = register("description");
+  const lockedOrderCode = orders.find((order) => String(order.id) === orderId)?.code ?? "";
   const availableProjects = projects.filter((project) => String(project.order_id) === orderId);
+  const selectedProjectObj = availableProjects.find((p) => String(p.id) === selectedProjectId);
   const selectedWorkType = watch("work_type");
   const selectedParent = watch("parent_id");
   const workTypeField = register("work_type");
 
+  const labelNames = labels.map((label) => label.text.trim().toLowerCase());
+  const hasEmptyLabel = labelNames.some((name) => !name);
+  const hasDuplicateLabels = new Set(labelNames.filter(Boolean)).size !== labelNames.filter(Boolean).length;
+  const missingMandatorySprint = sprintRequiredForColumn && selectedSprintIds.length === 0;
+
   const submitForm = handleSubmit(({ orderId: selectedOrderId, projectId, assignee_user_id, sprint_id: _ignoredSprintId, ...values }) => {
     void _ignoredSprintId;
+    setLocalError("");
     const order = orders.find((item) => String(item.id) === selectedOrderId);
     const project = projects.find((item) => String(item.id) === projectId && item.order_id === order?.id);
-    if (!order || !project) return;
+    if (!order || !project) {
+      setLocalError("Selecione uma O.S. e um projeto válidos do catálogo.");
+      return;
+    }
+    if (hasEmptyLabel) {
+      setLocalError("Preencha o texto de todas as etiquetas adicionadas ou remova as vazias.");
+      return;
+    }
+    if (hasDuplicateLabels) {
+      setLocalError("As etiquetas do card precisam ter textos diferentes.");
+      return;
+    }
+    if (missingMandatorySprint) {
+      setLocalError("Selecione ao menos uma sprint para atividades em Backlog Sprint ou A fazer.");
+      return;
+    }
     const primarySprintId = selectedSprintIds.length ? selectedSprintIds[selectedSprintIds.length - 1] : null;
     return submit({
       ...values,
@@ -582,6 +742,7 @@ function TaskFormFields({
       project_id: project.id,
       supplier_id: selfAssigned ? (suppliers[0]?.id ?? Number(values.supplier_id)) : Number(values.supplier_id),
       due: values.due || null,
+      planned_start: values.planned_start || null,
       parent_id: values.parent_id ? Number(values.parent_id) : null,
       labels,
       checklist,
@@ -593,21 +754,132 @@ function TaskFormFields({
     });
   });
 
+  const sprintPickerField = (
+    <div>
+      <span className="jira-section-label">
+        {sprintRequiredForColumn
+          ? "Sprints (obrigatória para esta coluna)"
+          : task
+            ? `Sprints vinculadas (${selectedSprintIds.length}) — clique para incluir ou remover`
+            : "Sprints (opcional no Backlog)"}
+      </span>
+      <div className="os-chip-picker" role="group" aria-label="Selecionar sprints">
+        {creationSprints.data?.length ? (
+          creationSprints.data.map((sprint) => {
+            const active = selectedSprintIds.includes(sprint.id);
+            return (
+              <button
+                key={sprint.id}
+                type="button"
+                className={`os-chip${active ? " active" : ""}`}
+                aria-pressed={active}
+                onClick={() => toggleSprintId(sprint.id)}
+                style={sprintColorStyle(sprint.color)}
+                title={`${sprint.name} (${sprint.starts} a ${sprint.ends})`}
+              >
+                {active && <Check size={14} aria-hidden="true" />} {sprint.name}
+              </button>
+            );
+          })
+        ) : (
+          <small className="muted">Nenhuma sprint cadastrada em Configuração de Sprints.</small>
+        )}
+      </div>
+    </div>
+  );
+
+  const coreMetadataFields = (
+    <>
+      {selfAssigned ? (
+        <>
+          <input type="hidden" {...register("supplier_id")} />
+          <Label title="Profissional responsável">
+            <input readOnly value={suppliers[0]?.name ?? ""} />
+          </Label>
+        </>
+      ) : (
+        <Label title="Profissional responsável">
+          <select {...register("supplier_id")} required>
+            <option value="">Selecione um profissional</option>
+            {suppliers
+              .filter((row) => row.active || row.id === task?.supplier_id)
+              .map((row) => (
+                <option key={row.id} value={row.id}>
+                  {row.name}{!row.active ? " (inativo)" : ""}
+                </option>
+              ))}
+          </select>
+        </Label>
+      )}
+      {errors.supplier_id && <small role="alert" className="rejection">{errors.supplier_id.message}</small>}
+
+      <Label title="O.S.">
+        <input type="hidden" {...register("orderId")} />
+        <input
+          aria-label="O.S."
+          readOnly
+          value={orders.filter((order) => order.id === lockedOrderId).map((order) => `${order.code} · ${order.name}`).join("")}
+        />
+        <small>O.S. vinculada ao quadro.</small>
+      </Label>
+
+      <Label title="Projeto">
+        <select {...register("projectId")} required disabled={!availableProjects.length}>
+          <option value="">
+            {!orderId ? "Selecione uma O.S. primeiro" : availableProjects.length ? "Selecione um projeto" : "Nenhum projeto nesta O.S."}
+          </option>
+          {availableProjects.map((project) => (
+            <option key={project.id} value={project.id}>{project.name}</option>
+          ))}
+        </select>
+      </Label>
+      {errors.projectId && <small role="alert" className="rejection">{errors.projectId.message}</small>}
+
+      <Label title="Serviço do catálogo">
+        <select {...register("report_service")} required>
+          <option value="">Selecione um serviço</option>
+          {task?.report_service && !services.includes(task.report_service) && (
+            <option value={task.report_service}>{task.report_service} (registro anterior)</option>
+          )}
+          {services.map((name) => (
+            <option key={name} value={name}>{name}</option>
+          ))}
+        </select>
+      </Label>
+      {errors.report_service && <small role="alert" className="rejection">{errors.report_service.message}</small>}
+
+      {sprintPickerField}
+
+      <Label title="Urgência / Prioridade">
+        <select {...register("priority")}>
+          {PRIORITIES.map((item) => (
+            <option key={item.value} value={item.value}>
+              {item.label}
+            </option>
+          ))}
+        </select>
+      </Label>
+
+      <Label title="Data de início da atividade">
+        <input type="date" {...register("planned_start")} />
+      </Label>
+
+      <Label title="Prazo">
+        <input type="date" {...register("due")} />
+      </Label>
+    </>
+  );
+
   const additionalOptionsBlock = (
-    <details className="card-disclosure">
+    <details className="card-disclosure" open={Boolean(errors.parent_id || hasEmptyLabel || hasDuplicateLabels)}>
       <summary>Opções adicionais</summary>
       <div className="card-disclosure-content">
         {!task && (
           <Label title="Horas previstas no card">
-            <select
-              value={estimatePolicy}
-              onChange={(event) => setEstimatePolicy(event.target.value)}
-            >
+            <select value={estimatePolicy} onChange={(event) => setEstimatePolicy(event.target.value)}>
               <option value="absent">Não incluir</option>
               <option value="optional">Incluir · resposta opcional</option>
-              <option value="required">
-                Incluir · obrigatório antes de Fazendo
-              </option>
+              <option value="required">Incluir · obrigatório antes de Fazendo</option>
             </select>
           </Label>
         )}
@@ -622,9 +894,7 @@ function TaskFormFields({
                   onChange={(event) =>
                     setLabels((current) =>
                       current.map((item, itemIndex) =>
-                        itemIndex === index
-                          ? { ...item, text: event.target.value }
-                          : item,
+                        itemIndex === index ? { ...item, text: event.target.value } : item,
                       ),
                     )
                   }
@@ -637,9 +907,7 @@ function TaskFormFields({
                   onChange={(event) =>
                     setLabels((current) =>
                       current.map((item, itemIndex) =>
-                        itemIndex === index
-                          ? { ...item, color: event.target.value }
-                          : item,
+                        itemIndex === index ? { ...item, color: event.target.value } : item,
                       ),
                     )
                   }
@@ -649,9 +917,7 @@ function TaskFormFields({
                 type="button"
                 className="label-remove"
                 aria-label={`Remover etiqueta ${label.text || index + 1}`}
-                onClick={() =>
-                  setLabels((current) => current.filter((_, i) => i !== index))
-                }
+                onClick={() => setLabels((current) => current.filter((_, i) => i !== index))}
               >
                 <X size={16} aria-hidden="true" />
               </button>
@@ -662,12 +928,7 @@ function TaskFormFields({
               type="button"
               className="label-add"
               disabled={labels.length >= 8}
-              onClick={() =>
-                setLabels((current) => [
-                  ...current,
-                  { text: "", color: "#2B4EDA" },
-                ])
-              }
+              onClick={() => setLabels((current) => [...current, { text: "", color: "#2B4EDA" }])}
             >
               + Nova etiqueta
             </button>
@@ -683,33 +944,41 @@ function TaskFormFields({
                 if (nextType === "epic" || (nextType === "subtask") !== (selectedWorkType === "subtask")) {
                   setValue("parent_id", "", { shouldDirty: true });
                 }
+                if (nextType === "subtask" && pendingSubtasks.length > 0) {
+                  onClearPendingSubtasks?.();
+                  setSubtaskComposerOpen(false);
+                }
                 void workTypeField.onChange(event);
               }}
             >
-              <option value="epic">Épico</option><option value="story">História</option><option value="task">Tarefa</option><option value="bug">Bug</option><option value="subtask">Subtarefa</option>
+              <option value="epic">Épico</option>
+              <option value="story">História</option>
+              <option value="task">Tarefa</option>
+              <option value="bug">Bug</option>
+              <option value="subtask">Subtarefa</option>
             </select>
           </Label>
           {selectedWorkType !== "epic" && (
-            <TaskParentField
-              taskId={task?.id}
-              value={selectedParent}
-              required={selectedWorkType === "subtask"}
-              onChange={(parent) => setValue("parent_id", parent, { shouldDirty: true })}
-            />
+            <div>
+              <TaskParentField
+                taskId={task?.id}
+                value={selectedParent}
+                required={selectedWorkType === "subtask"}
+                onChange={(parent) => setValue("parent_id", parent, { shouldDirty: true, shouldValidate: true })}
+              />
+              {errors.parent_id && <small role="alert" className="rejection">{errors.parent_id.message}</small>}
+            </div>
           )}
-          {canEditInternalAssignee && <Label title="Responsável de gestão (opcional)">
-            <select {...register("assignee_user_id")}>
-              <option value="">Não atribuído</option>
-              {assignees.data?.map((row) => (
-                <option key={row.id} value={row.id}>
-                  {row.username} · {roleLabel(row.role)}
-                </option>
-              ))}
-            </select>
-          </Label>}
-          {!jiraCreateLayout && (
-            <Label title="Prazo">
-              <input type="date" {...register("due")} />
+          {canEditInternalAssignee && (
+            <Label title="Responsável de gestão (opcional)">
+              <select {...register("assignee_user_id")}>
+                <option value="">Não atribuído</option>
+                {assignees.data?.map((row) => (
+                  <option key={row.id} value={row.id}>
+                    {row.username} · {roleLabel(row.role)}
+                  </option>
+                ))}
+              </select>
             </Label>
           )}
         </div>
@@ -717,329 +986,168 @@ function TaskFormFields({
     </details>
   );
 
-  if (jiraCreateLayout) {
-    return (
-      <form className="card-editor jira-modal-grid" onSubmit={submitForm}>
-        <div className="jira-main-col">
-          <Label title="Nome da atividade">
-            <input
-              className="jira-title-input"
-              {...register("title")}
-              required
-              maxLength={240}
-              placeholder="Resumo claro da atividade…"
-            />
-          </Label>
-          {errors.title && <small role="alert" className="rejection">{errors.title.message}</small>}
+  const visibleSubmitError = submitError || localError;
+  const validationHints = [
+    hasEmptyLabel ? "Há etiqueta sem texto preenchido." : "",
+    hasDuplicateLabels ? "Existem etiquetas com nomes repetidos." : "",
+    missingMandatorySprint ? "Selecione ao menos uma sprint para esta coluna." : "",
+  ].filter(Boolean);
 
-          <div>
-            <span className="jira-section-label">Descrição</span>
-            <JiraRichTextarea
-              name={descriptionField.name}
-              onBlur={descriptionField.onBlur}
-              value={descriptionValue}
-              onChange={(next) => setValue("description", next, { shouldValidate: true, shouldDirty: true })}
-              required
-              maxLength={10000}
-              rows={5}
-              ariaLabel="Descrição"
-              placeholder="Descreva o contexto, escopo e critérios de entrega…"
-              onOpenChecklist={() => setShowChecklist(true)}
-              onTriggerAttachment={() => {
-                setShowAttachments(true);
-                createFileInputRef.current?.click();
-              }}
-            />
-          </div>
+  const saveButton = (
+    <button
+      className="primary"
+      disabled={isSubmitting || !availableProjects.length}
+    >
+      {isSubmitting ? "Salvando…" : submitLabel ?? "Salvar atividade"}
+    </button>
+  );
 
-          <div className="jira-quick-bar">
-            <div className="jira-more-picker" ref={addMenuRef}>
+  return (
+    <form className={jiraCreateLayout ? "card-editor jira-modal-grid" : "card-editor"} onSubmit={submitForm}>
+      <div className={jiraCreateLayout ? "jira-main-col" : undefined}>
+        {visibleSubmitError && <p role="alert" className="jira-inline-error">{visibleSubmitError}</p>}
+        <Label title={task ? "Título" : "Nome da atividade"}>
+          <input
+            className={jiraCreateLayout ? "jira-title-input" : undefined}
+            {...register("title")}
+            required
+            maxLength={240}
+            placeholder="Resumo claro da atividade…"
+            data-modal-initial-focus
+          />
+        </Label>
+        {errors.title && <small role="alert" className="rejection">{errors.title.message}</small>}
+
+        <div>
+          <label htmlFor={descInputId} className="jira-section-label">Descrição</label>
+          <JiraRichTextarea
+            id={descInputId}
+            name={descriptionField.name}
+            onBlur={descriptionField.onBlur}
+            value={descriptionValue}
+            onChange={(next) => setValue("description", next, { shouldValidate: true, shouldDirty: true })}
+            required
+            maxLength={10000}
+            rows={jiraCreateLayout ? 5 : 4}
+            ariaLabel="Descrição"
+            placeholder="Descreva o contexto, escopo e critérios de entrega…"
+            resetKey={task ? `${task.id}-${task.version}` : "create"}
+            onTriggerAttachment={
+              jiraCreateLayout
+                ? () => {
+                    setShowAttachments(true);
+                    createFileInputRef.current?.click();
+                  }
+                : undefined
+            }
+          />
+          {errors.description && <small role="alert" className="rejection">{errors.description.message}</small>}
+        </div>
+
+        {jiraCreateLayout && (
+          <>
+            <div className="jira-quick-bar">
               <button
                 type="button"
                 className="jira-quick-pill"
-                aria-label="Adicionar recursos ao card"
-                aria-expanded={addMenuOpen}
-                onClick={() => setAddMenuOpen((open) => !open)}
+                onClick={() => {
+                  setShowAttachments(true);
+                  createFileInputRef.current?.click();
+                }}
               >
-                <Plus size={14} aria-hidden="true" />
+                <Paperclip size={13} aria-hidden="true" /> Adicionar anexo
               </button>
-              {addMenuOpen && (
-                <div className="jira-more-menu" role="menu">
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setAddMenuOpen(false);
-                      setShowAttachments(true);
-                      createFileInputRef.current?.click();
-                    }}
-                  >
-                    <Upload size={14} aria-hidden="true" /> Carregar arquivos
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setAddMenuOpen(false);
-                      setShowChecklist(true);
-                    }}
-                  >
-                    <CheckSquare size={14} aria-hidden="true" /> Lista de tarefas
-                  </button>
-                </div>
+              <button
+                type="button"
+                className="jira-quick-pill"
+                onClick={() => setShowChecklist((prev) => !prev || checklist.length > 0)}
+              >
+                <CheckSquare size={13} aria-hidden="true" /> Lista de tarefas
+              </button>
+              {selectedWorkType !== "subtask" && (
+                <button
+                  type="button"
+                  className="jira-quick-pill"
+                  onClick={() => setSubtaskComposerOpen((prev) => !prev)}
+                >
+                  <GitBranchPlus size={13} aria-hidden="true" /> Adicionar subtarefa
+                </button>
               )}
             </div>
-            <button
-              type="button"
-              className="jira-quick-pill"
-              onClick={() => {
-                setShowAttachments(true);
-                createFileInputRef.current?.click();
-              }}
-            >
-              <Paperclip size={13} aria-hidden="true" /> Adicionar anexo
-            </button>
-            <button
-              type="button"
-              className="jira-quick-pill"
-              onClick={() => setShowChecklist((prev) => !prev || checklist.length > 0)}
-            >
-              <CheckSquare size={13} aria-hidden="true" /> Lista de tarefas
-            </button>
-          </div>
 
-          <JiraAttachmentsSection
-            taskId={null}
-            queuedFiles={pendingFiles}
-            onQueueFiles={onQueueFiles}
-            onRemoveQueuedFile={onRemoveQueuedFile}
-            fileInputRef={createFileInputRef}
-            forceOpen={showAttachments}
+            <JiraAttachmentsSection
+              taskId={null}
+              queuedFiles={pendingFiles}
+              onQueueFiles={onQueueFiles}
+              onRemoveQueuedFile={onRemoveQueuedFile}
+              fileInputRef={createFileInputRef}
+              forceOpen={showAttachments}
+            />
+          </>
+        )}
+
+        {(showChecklist || checklist.length > 0 || !jiraCreateLayout) && (
+          <ChecklistEditor items={checklist} onChange={setChecklist} />
+        )}
+
+        {jiraCreateLayout && (
+          <JiraSubtasksSection
+            parentTask={null}
+            parentWorkType={selectedWorkType as Task["work_type"]}
+            boardId={boardId}
+            orderCode={lockedOrderCode}
+            defaultProjectId={selectedProjectObj?.id ?? null}
+            defaultProjectName={selectedProjectObj?.name ?? ""}
+            defaultService={selectedService ?? ""}
+            defaultSupplierId={selectedSupplierId ? Number(selectedSupplierId) : null}
+            defaultPriority={Number(selectedPriority) || 3}
+            defaultSprintIds={selectedSprintIds}
+            suppliers={suppliers}
+            selfAssigned={selfAssigned}
+            pendingSubtasks={pendingSubtasks}
+            onAddPendingSubtask={onAddPendingSubtask}
+            onUpdatePendingSubtask={onUpdatePendingSubtask}
+            onRemovePendingSubtask={onRemovePendingSubtask}
+            composerOpen={subtaskComposerOpen}
+            onComposerOpenChange={setSubtaskComposerOpen}
           />
+        )}
 
-          {(showChecklist || checklist.length > 0) && (
-            <ChecklistEditor items={checklist} onChange={setChecklist} />
-          )}
+        {!jiraCreateLayout && (
+          <>
+            <div className="card-form-grid">{coreMetadataFields}</div>
+            {task?.report_project && !existingProject && (
+              <p className="muted">
+                Vínculo anterior: {task.report_os} · {task.report_project}. Selecione a O.S. e o projeto do catálogo para salvar.
+              </p>
+            )}
+            {additionalOptionsBlock}
+            {validationHints.map((hint) => (
+              <small key={hint} role="alert" className="jira-inline-error">{hint}</small>
+            ))}
+            <div className="actions card-editor-actions">{saveButton}</div>
+          </>
+        )}
+      </div>
 
-          {(errors.description || errors.orderId || errors.projectId || errors.report_service) && (
-            <small role="alert" className="rejection">Preencha a descrição, a O.S., o projeto e o serviço do catálogo.</small>
-          )}
-
-          <JiraActivityFeed
-            taskId={null}
-            canViewHistory={false}
-            pendingComments={pendingComments}
-            onAddPendingComment={onAddPendingComment}
-            mentionPeople={suppliers.filter((s) => s.active).map((s) => ({ id: s.id, name: s.name, photo_url: s.photo_url }))}
-            avatarInitial={initialsFor}
-            avatarColor={avatarColorFor}
-            roleLabels={chatRoleLabels}
-          />
-        </div>
-
+      {jiraCreateLayout && (
         <aside className="jira-sidebar-col">
           <div className="jira-info-card">
             <div className="jira-info-card-header">
               <h4>Informações</h4>
             </div>
-            {selfAssigned ? (
-              <>
-                <input type="hidden" {...register("supplier_id")} />
-                <Label title="Profissional responsável"><input readOnly value={suppliers[0]?.name ?? ""} /></Label>
-              </>
-            ) : (
-              <Label title="Profissional responsável">
-                <select {...register("supplier_id")} required>
-                  <option value="">Selecione um profissional</option>
-                  {suppliers
-                    .filter((row) => row.active)
-                    .map((row) => (
-                      <option key={row.id} value={row.id}>
-                        {row.name}
-                      </option>
-                    ))}
-                </select>
-              </Label>
-            )}
-            <Label title="O.S.">
-              <input type="hidden" {...register("orderId")} />
-              <input aria-label="O.S." readOnly value={orders.filter((order) => order.id === lockedOrderId).map((order) => `${order.code} · ${order.name}`).join("")} />
-              <small>O.S. vinculada ao quadro.</small>
-            </Label>
-            <Label title="Projeto">
-              <select {...register("projectId")} required disabled={!availableProjects.length}>
-                <option value="">{!orderId ? "Selecione uma O.S. primeiro" : availableProjects.length ? "Selecione um projeto" : "Nenhum projeto nesta O.S."}</option>
-                {availableProjects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
-              </select>
-            </Label>
-            <Label title="Serviço do catálogo">
-              <select {...register("report_service")} required>
-                <option value="">Selecione um serviço</option>
-                {services.map((name) => <option key={name} value={name}>{name}</option>)}
-              </select>
-            </Label>
-            <Label title={sprintRequiredForColumn ? "Sprints (selecione ao menos uma para esta coluna)" : "Sprints (selecione uma ou mais · opcional no Backlog)"}>
-              <div className="os-chip-picker">
-                {creationSprints.data?.length ? (
-                  creationSprints.data.map((sprint) => {
-                    const active = selectedSprintIds.includes(sprint.id);
-                    return (
-                      <button
-                        key={sprint.id}
-                        type="button"
-                        className={`os-chip${active ? " active" : ""}`}
-                        aria-pressed={active}
-                        onClick={() => toggleSprintId(sprint.id)}
-                        style={sprintColorStyle(sprint.color)}
-                        title={`${sprint.name} (${sprint.starts} a ${sprint.ends})`}
-                      >
-                        {active && <Check size={14} aria-hidden="true" />} {sprint.name}
-                      </button>
-                    );
-                  })
-                ) : (
-                  <small className="muted">Nenhuma sprint cadastrada em Configuração de Sprints.</small>
-                )}
-              </div>
-            </Label>
-            <Label title="Urgência / Prioridade">
-              <select {...register("priority")}>
-                {PRIORITIES.map((item) => (
-                  <option key={item.value} value={item.value}>
-                    {item.label}
-                  </option>
-                ))}
-              </select>
-            </Label>
-            <Label title="Prazo">
-              <input type="date" {...register("due")} />
-            </Label>
+            {coreMetadataFields}
           </div>
 
           {additionalOptionsBlock}
 
-          <div className="jira-sidebar-footer">
-            <button
-              className="primary"
-              disabled={isSubmitting || !availableProjects.length || labels.some((label) => !label.text.trim()) || (sprintRequiredForColumn && selectedSprintIds.length === 0)}
-            >
-              Salvar atividade
-            </button>
-          </div>
-        </aside>
-      </form>
-    );
-  }
+          {validationHints.map((hint) => (
+            <small key={hint} role="alert" className="jira-inline-error">{hint}</small>
+          ))}
 
-  return (
-    <form className="card-editor" onSubmit={submitForm}>
-      <Label title={task ? "Título" : "Nome da atividade"}>
-        <input {...register("title")} required maxLength={240} />
-      </Label>
-      {errors.title && <small role="alert">{errors.title.message}</small>}
-      <Label title="Descrição">
-        <JiraRichTextarea
-          name={descriptionField.name}
-          onBlur={descriptionField.onBlur}
-          value={descriptionValue}
-          onChange={(next) => setValue("description", next, { shouldValidate: true, shouldDirty: true })}
-          required
-          maxLength={10000}
-          rows={4}
-          ariaLabel="Descrição"
-          onOpenChecklist={() => setShowChecklist(true)}
-        />
-      </Label>
-      <div className="card-form-grid">
-        <Label title="O.S.">
-          <input type="hidden" {...register("orderId")} />
-          <input aria-label="O.S." readOnly value={orders.filter((order) => order.id === lockedOrderId).map((order) => `${order.code} · ${order.name}`).join("")} />
-          <small>O.S. vinculada ao quadro.</small>
-        </Label>
-        <Label title="Projeto">
-          <select {...register("projectId")} required disabled={!availableProjects.length}>
-            <option value="">{!orderId ? "Selecione uma O.S. primeiro" : availableProjects.length ? "Selecione um projeto" : "Nenhum projeto nesta O.S."}</option>
-            {availableProjects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
-          </select>
-        </Label>
-      </div>
-      <Label title={sprintRequiredForColumn ? "Sprints (selecione ao menos uma para esta coluna)" : task ? `Sprints vinculadas (${selectedSprintIds.length}) — clique para incluir ou remover quantas sprints precisar` : "Sprints (selecione uma ou mais · opcional no Backlog)"}>
-        <div className="os-chip-picker">
-          {creationSprints.data?.length ? (
-            creationSprints.data.map((sprint) => {
-              const active = selectedSprintIds.includes(sprint.id);
-              return (
-                <button
-                  key={sprint.id}
-                  type="button"
-                  className={`os-chip${active ? " active" : ""}`}
-                  aria-pressed={active}
-                  onClick={() => toggleSprintId(sprint.id)}
-                  style={sprintColorStyle(sprint.color)}
-                  title={`${sprint.name} (${sprint.starts} a ${sprint.ends})`}
-                >
-                  {active && <Check size={14} aria-hidden="true" />} {sprint.name}
-                </button>
-              );
-            })
-          ) : (
-            <small className="muted">Nenhuma sprint cadastrada em Configuração de Sprints.</small>
-          )}
-        </div>
-      </Label>
-      <div className="card-form-grid">
-        <Label title="Urgência / Prioridade">
-          <select {...register("priority")}>
-            {PRIORITIES.map((item) => (
-              <option key={item.value} value={item.value}>
-                {item.label}
-              </option>
-            ))}
-          </select>
-        </Label>
-      </div>
-      <div className="card-form-grid">
-        <Label title="Serviço do catálogo">
-          <select {...register("report_service")} required>
-            <option value="">Selecione um serviço</option>
-            {task?.report_service && !services.includes(task.report_service) &&
-              <option value={task.report_service}>{task.report_service} (registro anterior)</option>}
-            {services.map((name) => <option key={name} value={name}>{name}</option>)}
-          </select>
-        </Label>
-        {selfAssigned ? <>
-          <input type="hidden" {...register("supplier_id")} />
-          <Label title="Profissional responsável"><input readOnly value={suppliers[0]?.name ?? ""} /></Label>
-        </> : (
-        <Label title="Profissional responsável">
-          <select {...register("supplier_id")} required>
-            <option value="">Selecione um profissional</option>
-            {suppliers
-              .filter((row) => row.active || row.id === task?.supplier_id)
-              .map((row) => (
-                <option key={row.id} value={row.id}>
-                  {row.name}
-                </option>
-              ))}
-          </select>
-        </Label>
-        )}
-      </div>
-      {(errors.description || errors.orderId || errors.projectId || errors.report_service) &&
-        <small role="alert">Preencha a descrição, a O.S., o projeto e o serviço do catálogo.</small>}
-      {task?.report_project && !existingProject && <p className="muted">Vínculo anterior: {task.report_os} · {task.report_project}. Selecione a O.S. e o projeto do catálogo para salvar.</p>}
-      {additionalOptionsBlock}
-      {(showChecklist || checklist.length > 0 || !task) && (
-        <ChecklistEditor items={checklist} onChange={setChecklist} />
+          <div className="jira-sidebar-footer">{saveButton}</div>
+        </aside>
       )}
-      <div className="actions card-editor-actions">
-        <button
-          className="primary"
-          disabled={isSubmitting || !availableProjects.length || labels.some((label) => !label.text.trim()) || (sprintRequiredForColumn && selectedSprintIds.length === 0)}
-        >
-          Salvar atividade
-        </button>
-      </div>
     </form>
   );
 }
@@ -1087,14 +1195,17 @@ function PriorityQuickMenu({
   onSelect: (value: number) => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const pickerRef = useRef<HTMLDivElement>(null);
+  useDismissiblePopover(pickerRef, menuOpen && !disabled, () => setMenuOpen(false));
   const meta = priorityMeta(priority);
   return (
-    <div className="prio-picker">
+    <div className="prio-picker" ref={pickerRef}>
       <button
         type="button"
         className={`prio-trigger ${meta.key}`}
         title={`Prioridade: ${meta.label}`}
         aria-label={`Prioridade: ${meta.label}`}
+        aria-haspopup="menu"
         aria-expanded={menuOpen}
         disabled={disabled}
         onClick={(event) => {
@@ -1219,9 +1330,10 @@ function AssigneeQuickMenu({
         {photoUrl || assignedName ? <AssigneeAvatar src={photoUrl} name={assignedName ?? "Responsável"} /> : <UserPlus size={14} aria-hidden="true" />}
       </button>
       {menuOpen && !disabled && (
-        <div className="assignee-menu" role="menu" aria-label="Atribuir profissional">
+        <div className="assignee-menu" role="dialog" aria-label="Atribuir profissional">
           <input
             type="search"
+            aria-label="Buscar profissional"
             className="assignee-menu-search"
             placeholder="Buscar profissional…"
             value={search}
@@ -1313,6 +1425,7 @@ function DraggableTask({
             <span key={name} className="kanban-sprint-tag" style={sprintColorStyle(sprintColors[index])} title={`Sprint: ${name}`}>{name}</span>
           ))}
           {task.report_project && <span className="kanban-product-tag" title={`Produto: ${task.report_project}`}>{task.report_project}</span>}
+          {task.work_type === "subtask" && <span className="kanban-subtask-badge">Subtarefa</span>}
           <small>{activityLabel(task.activity_number)}</small>
         </div>
         <div className="kanban-card-actions">
@@ -1332,7 +1445,7 @@ function DraggableTask({
         Profissional responsável: {task.supplier_name ?? suppliers.find((row) => row.id === task.supplier_id)?.name ?? "Não atribuído"}
       </small>
       <TaskLabels labels={task.labels?.filter((label) => !isDuplicateSprintLabel(label.text, sprintNames))} />
-      <p>{task.description.slice(0, 95)}</p>
+      <p>{plainDescriptionPreview(task.description).slice(0, 95)}</p>
       <div className="kanban-card-meta">
         <PriorityQuickMenu
           priority={task.priority}
@@ -1343,7 +1456,12 @@ function DraggableTask({
           (field) => field.native_key === "estimated_minutes",
         ) && (
           <span className="badge">
-            {task.estimated_minutes / 60}h previstas
+            {hourInput(task.estimated_minutes)}h previstas
+          </span>
+        )}
+        {task.planned_start && (
+          <span className="kanban-start-date" title="Data de início da atividade">
+            <CalendarDays size={12} aria-hidden="true" /> Início {formatDatePtBr(task.planned_start)}
           </span>
         )}
         {task.checklist && task.checklist.length > 0 && (
@@ -1357,7 +1475,7 @@ function DraggableTask({
         )}
       </div>
       <footer className="kanban-card-footer">
-        <small>{task.due ? "Prazo " + task.due : "Sem prazo"}</small>
+        <small>{task.due ? "Prazo " + formatDatePtBr(task.due) : "Sem prazo"}</small>
         <AssigneeQuickMenu
           task={task}
           boardSuppliers={boardSuppliers}
@@ -1544,12 +1662,12 @@ export function Board({
   const boardSuppliers = (boardSupplierQuery.data ?? []).filter((supplier) => supplier.active).sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
   const suppliers = [...new Map([...initialSuppliers, ...boardSuppliers].map((supplier) => [supplier.id, supplier])).values()];
   const [creating, setCreating] = useState(false);
+  const [creatingDirty, setCreatingDirty] = useState(false);
   const [creatingColumn, setCreatingColumn] = useState<string | null>(null);
   const eligibleSprints = sprints;
   const [pendingSprintMove, setPendingSprintMove] = useState<{ task: Task; status: string } | null>(null);
   const [modalSprintIds, setModalSprintIds] = useState<number[]>([]);
-  const getTaskSprintIds = (item: Task): number[] =>
-    item.sprint_ids && item.sprint_ids.length > 0 ? item.sprint_ids : item.sprint_id ? [item.sprint_id] : [];
+  const [viewPrompt, setViewPrompt] = useState<{ mode: "duplicate" | "rename"; currentName: string; view?: SavedProjectView } | null>(null);
   const [advancedQuery, setAdvancedQuery] = useState("");
   const [appliedAdvancedQuery, setAppliedAdvancedQuery] = useState("");
   useEffect(() => {
@@ -1665,7 +1783,7 @@ export function Board({
       );
     } else {
       const nextStatus = target?.status ?? String(event.over!.id);
-      if ((nextStatus === "backlog_sprint" || nextStatus === "todo") && getTaskSprintIds(task).length === 0) {
+      if (columnRequiresSprint(nextStatus) && taskSprintIds(task).length === 0) {
         const first = eligibleSprints[0];
         setModalSprintIds(first ? [first.id] : []);
         setPendingSprintMove({ task, status: nextStatus });
@@ -1727,20 +1845,22 @@ export function Board({
       await api(`/board/views/${activeViewId}`, "PUT", { name: viewQuery.data?.find((view) => view.id === activeViewId)?.name ?? "Visualização", layout, config: viewConfig(), shared: sharedView, shared_roles: sharedRoles, shared_group_ids: sharedGroupIds, position: viewQuery.data?.find((view) => view.id === activeViewId)?.position ?? 0 });
     }
   });
-  const duplicateView = () => run(async () => {
+  const duplicateView = () => {
     const current = viewQuery.data?.find((view) => view.id === activeViewId);
-    const name = window.prompt("Nome da cópia", current ? `${current.name} (cópia)` : "Nova visualização");
-    if (!name?.trim()) return;
-    const view = await api<SavedProjectView>("/board/views", "POST", { name: name.trim(), layout, config: viewConfig(), shared: false, shared_roles: [], shared_group_ids: [], position: viewQuery.data?.length ?? 0 });
-    setActiveViewId(view.id);
-  });
-  const renameView = () => run(async () => {
+    setViewPrompt({
+      mode: "duplicate",
+      currentName: current ? `${current.name} (cópia)` : "Nova visualização",
+    });
+  };
+  const renameView = () => {
     const current = viewQuery.data?.find((view) => view.id === activeViewId);
     if (!current) return;
-    const name = window.prompt("Novo nome da visualização", current.name);
-    if (!name?.trim() || name.trim() === current.name) return;
-    await api(`/board/views/${current.id}`, "PUT", { name: name.trim(), layout: current.layout, config: current.config, shared: current.shared ?? false, shared_roles: current.shared_roles ?? [], shared_group_ids: current.shared_group_ids ?? [], position: current.position });
-  });
+    setViewPrompt({
+      mode: "rename",
+      currentName: current.name,
+      view: current,
+    });
+  };
   const moveView = (identity: number, delta: number) => run(async () => {
     const current = [...(viewQuery.data ?? [])].filter((view) => view.owner_id === account.id).sort((a, b) => a.position - b.position);
     const from = current.findIndex((view) => view.id === identity); const to = from + delta;
@@ -1777,7 +1897,7 @@ export function Board({
     filteredTasks = filteredTasks.filter((task) => String(task.supplier_id ?? "") === scopedQuickSupplierId);
   }
   if (sliceBy && sliceValue) filteredTasks = filteredTasks.filter((task) => {
-    if (sliceBy === "sprint") return getTaskSprintIds(task).some((id) => String(id) === sliceValue);
+    if (sliceBy === "sprint") return taskSprintIds(task).some((id) => String(id) === sliceValue);
     const value = sliceBy === "status" ? task.status : sliceBy === "supplier" ? task.supplier_id : sliceBy === "priority" ? normalizePriority(task.priority) : sliceBy === "report_project" ? task.report_project : sliceBy === "approval" ? task.approval : task.labels?.map((label) => label.text).includes(sliceValue) ? sliceValue : null;
     return String(value ?? "") === sliceValue;
   });
@@ -1787,7 +1907,7 @@ export function Board({
     if (filteredTasks.length > 5000) throw new Error("Exporte até 5.000 cards por vez; refine os filtros do calendário.");
     await downloadPost("/calendar.ics", { task_ids: filteredTasks.map((task) => task.id) });
   });
-  const sliceOptions = sliceBy === "status" ? columns.map((column) => ({ value: column.key, label: column.title })) : sliceBy === "supplier" ? boardSuppliers.map((supplier) => ({ value: String(supplier.id), label: supplier.name })) : sliceBy === "sprint" ? Array.from(new Set(allTasks.flatMap((task) => getTaskSprintIds(task)))).map((id) => ({ value: String(id), label: sprints.find((s) => s.id === id)?.name ?? `Sprint ${id}` })) : sliceBy === "priority" ? PRIORITIES.map((item) => ({ value: String(item.value), label: item.label })) : sliceBy === "approval" ? Array.from(new Set(allTasks.map((task) => task.approval))).map((approval) => ({ value: approval, label: approval })) : sliceBy === "label" ? Array.from(new Set(allTasks.flatMap((task) => task.labels?.map((label) => label.text) ?? []))).map((label) => ({ value: label, label })) : sliceBy === "report_project" ? Array.from(new Set(allTasks.map((task) => task.report_project).filter((value): value is string => Boolean(value)))).map((value) => ({ value, label: value })) : [];
+  const sliceOptions = sliceBy === "status" ? columns.map((column) => ({ value: column.key, label: column.title })) : sliceBy === "supplier" ? boardSuppliers.map((supplier) => ({ value: String(supplier.id), label: supplier.name })) : sliceBy === "sprint" ? Array.from(new Set(allTasks.flatMap((task) => taskSprintIds(task)))).map((id) => ({ value: String(id), label: sprints.find((s) => s.id === id)?.name ?? `Sprint ${id}` })) : sliceBy === "priority" ? PRIORITIES.map((item) => ({ value: String(item.value), label: item.label })) : sliceBy === "approval" ? Array.from(new Set(allTasks.map((task) => task.approval))).map((approval) => ({ value: approval, label: approval })) : sliceBy === "label" ? Array.from(new Set(allTasks.flatMap((task) => task.labels?.map((label) => label.text) ?? []))).map((label) => ({ value: label, label })) : sliceBy === "report_project" ? Array.from(new Set(allTasks.map((task) => task.report_project).filter((value): value is string => Boolean(value)))).map((value) => ({ value, label: value })) : [];
   const customFieldMap = new Map<string, { key: string; label: string }>();
   for (const task of allTasks) for (const field of task.fields) customFieldMap.set(field.id, { key: field.id, label: field.label });
   const availableFields: { key: string; label: string }[] = [
@@ -1801,7 +1921,24 @@ export function Board({
   ];
   const displayedFields = visibleFields.length ? visibleFields : availableFields.slice(0, 8).map((field) => field.key);
   const saveSchedule = (task: Task, planned_start: string, due: string) => run(() => api(`/tasks/${task.id}/schedule`, "PUT", { version: task.version, planned_start: planned_start || null, due: due || null }));
-  const canCreateCard = true;
+  const canCreateCard = account.role === "admin" || account.role === "supplier" || account.permissions.includes("create_tasks");
+  const canAssignCard = account.role !== "supplier" && account.permissions.includes("create_tasks");
+  const tasksByColumn = useMemo(() => {
+    const grouped = new Map<string, Task[]>();
+    for (const column of columns) grouped.set(column.key, []);
+    for (const task of filteredTasks) {
+      const bucket = grouped.get(task.status);
+      if (bucket) bucket.push(task);
+      else grouped.set(task.status, [task]);
+    }
+    return grouped;
+  }, [columns, filteredTasks]);
+  const closeCreateModal = async () => {
+    if (creatingDirty && !await confirmAction("Descartar o preenchimento desta tarefa?")) return;
+    setCreating(false);
+    setCreatingColumn(null);
+    setCreatingDirty(false);
+  };
   const sprintColorById = new Map(sprints.map((sprint) => [sprint.id, sprint.color]));
   const sprintNameById = new Map(sprints.map((sprint) => [sprint.id, sprint.name]));
   return (
@@ -1811,6 +1948,19 @@ export function Board({
           <Link to="/planos" className="plan-breadcrumb-root">Meus quadros</Link>
         </div>
         <div className="plan-header-actions">
+          {canCreateCard && (
+            <button
+              type="button"
+              className="primary"
+              onClick={() => {
+                setCreatingColumn("backlog");
+                setCreatingDirty(false);
+                setCreating(true);
+              }}
+            >
+              <Plus size={15} aria-hidden="true" /> Nova tarefa
+            </button>
+          )}
           {onShareBoard && (
             <button type="button" className="primary" onClick={onShareBoard}>
               <Share2 size={15} aria-hidden="true" /> Compartilhar
@@ -1840,68 +1990,48 @@ export function Board({
           </button>
         ))}
       </div>
-      {creating && (
-        <div
-          className="planner-modal-backdrop"
-          onClick={async (event) => {
-            if (event.target === event.currentTarget && await confirmAction("Descartar o preenchimento desta tarefa?")) {
-              setCreating(false);
-              setCreatingColumn(null);
-            }
-          }}
-        >
-          <dialog
-            ref={(element) => { if (element && !element.open) element.showModal(); }}
-            onCancel={async (event) => { event.preventDefault(); if (await confirmAction("Descartar o preenchimento desta tarefa?")) { setCreating(false); setCreatingColumn(null); } }}
-            onClick={async (event) => {
-              if (event.target !== event.currentTarget) return;
-              const bounds = event.currentTarget.getBoundingClientRect();
-              if (event.clientX >= bounds.left && event.clientX <= bounds.right && event.clientY >= bounds.top && event.clientY <= bounds.bottom) return;
-              if (await confirmAction("Descartar o preenchimento desta tarefa?")) { setCreating(false); setCreatingColumn(null); }
-            }}
-            className="planner-modal jira-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Nova tarefa"
-          >
-            <div className="jira-modal-topbar">
-              <div className="jira-breadcrumb">
-                <span className="jira-key-badge">{boardName ?? "Kanban"}</span>
-                <span>/</span>
-                <strong>
-                  {creatingColumn
-                    ? `Nova tarefa em ${columns.find((col) => col.key === creatingColumn)?.title ?? creatingColumn}`
-                    : "Nova tarefa"}
-                </strong>
-              </div>
-              <div className="jira-topbar-actions">
-                <button
-                  type="button"
-                  className="jira-icon-btn"
-                  aria-label="Fechar"
-                  onClick={async () => {
-                    if (!await confirmAction("Descartar o preenchimento desta tarefa?")) return;
-                    setCreating(false);
-                    setCreatingColumn(null);
-                  }}
-                >
-                  <X size={18} aria-hidden="true" /> Fechar
-                </button>
-              </div>
-            </div>
-            <CreateTaskForm
-              suppliers={suppliers}
-              selfAssigned={account.role === "supplier"}
-              initialStatus={creatingColumn}
-              run={run}
-              close={() => {
-                setCreating(false);
-                setCreatingColumn(null);
-              }}
-            />
-          </dialog>
+      <ModalDialog
+        open={creating}
+        ariaLabel="Nova tarefa"
+        className="planner-modal jira-modal"
+        focusKey={creatingColumn ?? "new"}
+        onRequestClose={() => void closeCreateModal()}
+      >
+        <div className="jira-modal-topbar">
+          <div className="jira-breadcrumb">
+            <span className="jira-key-badge">{boardName ?? "Kanban"}</span>
+            <span>/</span>
+            <strong>
+              {creatingColumn
+                ? `Nova tarefa em ${columns.find((col) => col.key === creatingColumn)?.title ?? creatingColumn}`
+                : "Nova tarefa"}
+            </strong>
+          </div>
+          <div className="jira-topbar-actions">
+            <button
+              type="button"
+              className="jira-icon-btn"
+              aria-label="Fechar"
+              onClick={() => void closeCreateModal()}
+            >
+              <X size={18} aria-hidden="true" /> Fechar
+            </button>
+          </div>
         </div>
-      )}
+        <CreateTaskForm
+          suppliers={suppliers}
+          boardId={activeBoardId}
+          selfAssigned={account.role === "supplier"}
+          initialStatus={creatingColumn}
+          run={run}
+          onDirtyChange={setCreatingDirty}
+          close={() => {
+            setCreating(false);
+            setCreatingColumn(null);
+            setCreatingDirty(false);
+          }}
+        />
+      </ModalDialog>
       <ViewTools views={viewQuery.data ?? []} activeId={activeViewId} currentUserId={account.id} layout={layout} query={filterQuery} groupBy={groupBy} sortBy={sortBy} zoom={zoom} fields={availableFields} visibleFields={displayedFields} sliceBy={sliceBy} sliceValue={sliceValue} sliceOptions={sliceOptions} sumBy={sumBy} descending={descending} financial={account.role !== "supplier" && account.permissions.includes("view_financial")} shared={sharedView} sharedRoles={sharedRoles} sharedGroupIds={sharedGroupIds} groups={shareGroups.data ?? []} canShare={account.permissions.includes("manage_planning")}
           onSelect={selectView} onLayout={setLayout} onQuery={setFilterQuery} onGroup={setGroupBy} onSort={setSortBy} onZoom={setZoom}
           onSliceBy={setSliceBy} onSliceValue={setSliceValue} onSum={setSumBy} onDirection={() => setDescending((current) => !current)} onShared={(value) => { setSharedView(value); setSharedRoles(value ? ["admin", "manager"] : []); if (!value) setSharedGroupIds([]); }} onSharedRoles={setSharedRoles} onSharedGroupIds={setSharedGroupIds}
@@ -1948,7 +2078,9 @@ export function Board({
           onDragCancel={() => setActiveTask(null)}
         >
           <div data-board-dragging={activeTask ? "true" : undefined} style={{ display: "contents" }}><KanbanScrollArea>
-            {columns.map((column, columnIndex) => (
+            {columns.map((column, columnIndex) => {
+              const columnTasks = tasksByColumn.get(column.key) ?? [];
+              return (
               <Column
                 key={column.key}
                 status={column.key}
@@ -1974,58 +2106,54 @@ export function Board({
                   const next = [...columns]; const from = next.findIndex((item) => item.key === draggedColumn); const to = next.findIndex((item) => item.key === column.key);
                   next.splice(to, 0, next.splice(from, 1)[0]); setDraggedColumn(null); updateColumnOrder(next);
                 }}
-                canCreate={canCreateCard}
+                canCreate={canCreateCard && isCreationColumnAllowed(column.key)}
                 onAddTask={() => {
                   setCreatingColumn(column.key);
+                  setCreatingDirty(false);
                   setCreating(true);
                 }}
-                count={
-                  filteredTasks.filter((task) => task.status === column.key).length
-                }
-                summary={sumBy === "estimated_minutes" ? `${(filteredTasks.filter((task) => task.status === column.key).reduce((sum, task) => sum + task.estimated_minutes, 0) / 60).toFixed(1)} h previstas` : sumBy === "used_minutes" ? `${(filteredTasks.filter((task) => task.status === column.key).reduce((sum, task) => sum + task.used_minutes, 0) / 60).toFixed(1)} h utilizadas` : sumBy === "cost_cents" && account.role !== "supplier" && account.permissions.includes("view_financial") ? new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(filteredTasks.filter((task) => task.status === column.key).reduce((sum, task) => sum + (task.cost_cents ?? 0), 0) / 100) : sumBy === "count" ? `${filteredTasks.filter((task) => task.status === column.key).length} cards` : ""}
+                count={columnTasks.length}
+                summary={sumBy === "estimated_minutes" ? `${(columnTasks.reduce((sum, task) => sum + task.estimated_minutes, 0) / 60).toFixed(1)} h previstas` : sumBy === "used_minutes" ? `${(columnTasks.reduce((sum, task) => sum + task.used_minutes, 0) / 60).toFixed(1)} h utilizadas` : sumBy === "cost_cents" && account.role !== "supplier" && account.permissions.includes("view_financial") ? new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(columnTasks.reduce((sum, task) => sum + (task.cost_cents ?? 0), 0) / 100) : sumBy === "count" ? `${columnTasks.length} cards` : ""}
               >
                 {
                   <SortableContext
-                    items={filteredTasks
-                      .filter((task) => task.status === column.key)
-                      .map((task) => task.id)}
+                    items={columnTasks.map((task) => task.id)}
                     strategy={verticalListSortingStrategy}
                   >
-                    {filteredTasks
-                      .filter((task) => task.status === column.key)
-                      .map((task) => (
-                        <DraggableTask
-                          key={task.id}
-                          task={task}
-                          suppliers={suppliers}
-                          boardSuppliers={assignablePeople.data ?? []}
-                          sprintColors={getTaskSprintIds(task).map((id) => sprintColorById.get(id))}
-                          sprintNames={getTaskSprintIds(task).map((id) => sprintNameById.get(id) ?? `Sprint #${id}`)}
-                          onPriority={(item, priority) =>
-                            run(() =>
-                              api(`/tasks/${item.id}/move`, "POST", {
-                                version: item.version,
-                                status: item.status,
-                                priority,
-                              }),
-                            )
-                          }
-                          onAssign={(item, supplierId) =>
-                            run(() =>
-                              api(`/tasks/${item.id}/supplier`, "PUT", {
-                                version: item.version,
-                                supplier_id: supplierId,
-                              }),
-                            )
-                          }
-                          onDelete={canDeleteCard(account, task, suppliers) ? (item) => run(() => deleteTask(item)) : undefined}
-                          open={open}
-                        />
-                      ))}
+                    {columnTasks.map((task) => (
+                      <DraggableTask
+                        key={task.id}
+                        task={task}
+                        suppliers={suppliers}
+                        boardSuppliers={assignablePeople.data ?? []}
+                        sprintColors={taskSprintIds(task).map((id) => sprintColorById.get(id))}
+                        sprintNames={taskSprintIds(task).map((id) => sprintNameById.get(id) ?? `Sprint #${id}`)}
+                        onPriority={account.role !== "supplier" && task.status !== "done" ? (item, priority) =>
+                          run(() =>
+                            api(`/tasks/${item.id}/move`, "POST", {
+                              version: item.version,
+                              status: item.status,
+                              priority,
+                            }),
+                          )
+                          : undefined}
+                        onAssign={canAssignCard && task.status !== "done" ? (item, supplierId) =>
+                          run(() =>
+                            api(`/tasks/${item.id}/supplier`, "PUT", {
+                              version: item.version,
+                              supplier_id: supplierId,
+                            }),
+                          )
+                          : undefined}
+                        onDelete={canDeleteCard(account, task, suppliers) ? (item) => run(() => deleteTask(item)) : undefined}
+                        open={open}
+                      />
+                    ))}
                   </SortableContext>
                 }
               </Column>
-            ))}
+              );
+            })}
             {canManage && <button className="kanban-add-column" aria-label="Adicionar coluna ao Kanban" title="Adicionar coluna" onClick={addColumn}><Plus size={22} aria-hidden="true" /></button>}
           </KanbanScrollArea></div>
           <DragOverlay dropAnimation={{ duration: 160, easing: "cubic-bezier(0.2, 0, 0, 1)" }}>
@@ -2033,7 +2161,7 @@ export function Board({
               <article className="kanban-card kanban-card-overlay" aria-hidden="true">
                 <div className="card-top">
                   <div className="card-top-badges">
-                    {getTaskSprintIds(activeTask).map((id) => (
+                    {taskSprintIds(activeTask).map((id) => (
                       <span key={id} className="kanban-sprint-tag" style={sprintColorStyle(sprintColorById.get(id))}>
                         {sprintNameById.get(id) ?? `Sprint #${id}`}
                       </span>
@@ -2051,47 +2179,39 @@ export function Board({
                     (label) =>
                       !isDuplicateSprintLabel(
                         label.text,
-                        getTaskSprintIds(activeTask).map((id) => sprintNameById.get(id) ?? `Sprint #${id}`),
+                        taskSprintIds(activeTask).map((id) => sprintNameById.get(id) ?? `Sprint #${id}`),
                       ),
                   )}
                 />
-                <p>{activeTask.description.slice(0, 95)}</p>
+                <p>{plainDescriptionPreview(activeTask.description).slice(0, 95)}</p>
                 <div>
                   {activeTask.fields.some((field) => field.native_key === "estimated_minutes") && (
-                    <span className="badge">{activeTask.estimated_minutes / 60}h previstas</span>
+                    <span className="badge">{hourInput(activeTask.estimated_minutes)}h previstas</span>
                   )}
                   {activeTask.approval === "rejected" && <span className="rejection">Corrigir horas</span>}
                 </div>
-                <small>{activeTask.due ? "Prazo " + activeTask.due : "Sem prazo"}</small>
+                <div className="kanban-card-dates">
+                  {activeTask.planned_start && (
+                    <span className="kanban-start-date">Início {formatDatePtBr(activeTask.planned_start)}</span>
+                  )}
+                  <small>{activeTask.due ? "Prazo " + formatDatePtBr(activeTask.due) : "Sem prazo"}</small>
+                </div>
               </article>
             ) : null}
           </DragOverlay>
         </DndContext>}
         </>
       )}
-      {pendingSprintMove && (
-        <div
-          className="planner-modal-backdrop"
-          onClick={(event) => {
-            if (event.target === event.currentTarget) setPendingSprintMove(null);
-          }}
-        >
-          <section
-            onClick={async (event) => {
-              if (event.target !== event.currentTarget) return;
-              const bounds = event.currentTarget.getBoundingClientRect();
-              if (event.clientX >= bounds.left && event.clientX <= bounds.right && event.clientY >= bounds.top && event.clientY <= bounds.bottom) return;
-              setPendingSprintMove(null);
-            }}
-            className="planner-modal"
-            style={{ width: "min(520px, 100%)" }}
-            role="dialog"
-            aria-modal="true"
-            aria-label="Vincular Sprint"
-            onKeyDown={(event) => {
-              if (event.key === "Escape") setPendingSprintMove(null);
-            }}
-          >
+      <ModalDialog
+        open={Boolean(pendingSprintMove)}
+        ariaLabel="Vincular Sprint"
+        className="planner-modal"
+        style={{ width: "min(520px, 100%)" }}
+        focusKey={pendingSprintMove ? `${pendingSprintMove.task.id}-${pendingSprintMove.status}` : undefined}
+        onRequestClose={() => setPendingSprintMove(null)}
+      >
+        {pendingSprintMove && (
+          <>
             <div className="planner-modal-topbar">
               <div className="planner-modal-topbar-left">
                 <span className="eyebrow">VÍNCULO DE SPRINT</span>
@@ -2108,7 +2228,8 @@ export function Board({
               </p>
               {eligibleSprints.length > 0 ? (
                 <>
-                  <Label title="Sprints">
+                  <div className="field-block">
+                    <span className="field-title">Sprints</span>
                     <div className="os-chip-picker">
                       {eligibleSprints.map((sprint) => {
                         const active = modalSprintIds.includes(sprint.id);
@@ -2124,14 +2245,14 @@ export function Board({
                               )
                             }
                             style={sprintColorStyle(sprint.color)}
-                  title={`${sprint.name} (${sprint.starts} a ${sprint.ends})`}
+                            title={`${sprint.name} (${sprint.starts} a ${sprint.ends})`}
                           >
                             {active && <Check size={14} aria-hidden="true" />} {sprint.name}
                           </button>
                         );
                       })}
                     </div>
-                  </Label>
+                  </div>
                   <div className="actions" style={{ justifyContent: "flex-end", marginTop: "16px" }}>
                     <button type="button" onClick={() => setPendingSprintMove(null)}>
                       Cancelar
@@ -2173,9 +2294,51 @@ export function Board({
                 </>
               )}
             </div>
-          </section>
-        </div>
-      )}
+          </>
+        )}
+      </ModalDialog>
+      <PromptDialog
+        open={Boolean(viewPrompt)}
+        eyebrow="VISUALIZAÇÃO"
+        title={viewPrompt?.mode === "duplicate" ? "Duplicar visualização" : "Renomear visualização"}
+        fieldLabel={viewPrompt?.mode === "duplicate" ? "Nome da cópia" : "Novo nome da visualização"}
+        initialValue={viewPrompt?.currentName ?? ""}
+        confirmLabel="Salvar"
+        maxLength={80}
+        onCancel={() => setViewPrompt(null)}
+        onConfirm={(value) => {
+          const promptState = viewPrompt;
+          setViewPrompt(null);
+          if (!promptState) return;
+          if (promptState.mode === "duplicate") {
+            void run(async () => {
+              const created = await api<SavedProjectView>("/board/views", "POST", {
+                name: value,
+                layout,
+                config: viewConfig(),
+                shared: false,
+                shared_roles: [],
+                shared_group_ids: [],
+                position: viewQuery.data?.length ?? 0,
+              });
+              setActiveViewId(created.id);
+            });
+          } else if (promptState.view && value !== promptState.view.name) {
+            const view = promptState.view;
+            void run(() =>
+              api(`/board/views/${view.id}`, "PUT", {
+                name: value,
+                layout: view.layout,
+                config: view.config,
+                shared: view.shared ?? false,
+                shared_roles: view.shared_roles ?? [],
+                shared_group_ids: view.shared_group_ids ?? [],
+                position: view.position,
+              }),
+            );
+          }
+        }}
+      />
     </>
   );
 }
@@ -2185,12 +2348,14 @@ export function TaskDetail({
   suppliers,
   run,
   close,
+  onOpenTask,
 }: {
   identity: number;
   account: Account;
   suppliers: Supplier[];
   run: Run;
   close: () => void;
+  onOpenTask?: (taskId: number) => void;
 }) {
   const detail = useQuery({
     queryKey: ["task", identity],
@@ -2200,96 +2365,146 @@ export function TaskDetail({
     queryKey: ["task-watch", identity],
     queryFn: () => api<{ watching: boolean }>(`/tasks/${identity}/watch`),
   });
-  const sprintOptionsQuery = useQuery({
-    queryKey: ["sprint-creation-options"],
-    queryFn: () =>
-      api<{ id: number; name: string; color?: string; starts: string; ends: string; state: string }[]>(
-        "/sprints/creation-options",
-      ),
-  });
+  const sprintOptionsQuery = useQuery(sprintCreationOptionsQueryOptions());
+  const boardColumnsQuery = useQuery(boardColumnsQueryOptions(account.active_board_id));
+  const workCatalog = useWorkCatalog();
   const assignableQuery = useQuery({
     queryKey: ["assignable-board-suppliers", account.active_board_id],
     queryFn: () => api<Supplier[]>(`/boards/${account.active_board_id}/suppliers?assignable=true`),
     enabled: Number.isInteger(account.active_board_id) && account.active_board_id > 0,
   });
   const [tab, setTab] = useState("activity");
-  const [archiveError, setArchiveError] = useState("");
+  const [actionError, setActionError] = useState("");
   const [pendingCompletion, setPendingCompletion] = useState(false);
   const [resolutionDraft, setResolutionDraft] = useState<NonNullable<Task["resolution"]>>("Done");
+  const [pendingStatusMove, setPendingStatusMove] = useState<string | null>(null);
+  const [statusModalSprintIds, setStatusModalSprintIds] = useState<number[]>([]);
+  const [reopenPromptStatus, setReopenPromptStatus] = useState<string | null>(null);
+  const [rejectPromptOpen, setRejectPromptOpen] = useState(false);
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState("");
   const [editingDesc, setEditingDesc] = useState(false);
   const [descDraft, setDescDraft] = useState("");
+  const [newLabelText, setNewLabelText] = useState("");
   const [showChecklist, setShowChecklist] = useState(false);
   const [showAttachments, setShowAttachments] = useState(false);
   const [showPlanning, setShowPlanning] = useState(false);
+  const [subtaskComposerOpen, setSubtaskComposerOpen] = useState(false);
   const [editingFields, setEditingFields] = useState(false);
-  const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
-  const addMenuRef = useRef<HTMLDivElement>(null);
   const moreMenuRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    const element = document.activeElement as HTMLElement;
-    return () => element?.focus();
-  }, []);
+  useDismissiblePopover(moreMenuRef, moreMenuOpen, () => setMoreMenuOpen(false));
 
   useEffect(() => {
+    setActionError("");
+    setEditingTitle(false);
+    setTitleDraft("");
     setEditingDesc(false);
     setEditingFields(false);
+    setNewLabelText("");
+    setPendingCompletion(false);
+    setPendingStatusMove(null);
+    setReopenPromptStatus(null);
+    setRejectPromptOpen(false);
     setShowChecklist(false);
     setShowAttachments(false);
     setShowPlanning(false);
-    setAddMenuOpen(false);
+    setSubtaskComposerOpen(false);
     setMoreMenuOpen(false);
   }, [identity]);
 
+  const anyDialogOverlayOpen =
+    pendingCompletion || Boolean(pendingStatusMove) || Boolean(reopenPromptStatus) || rejectPromptOpen;
+
   useEffect(() => {
-    if (!addMenuOpen && !moreMenuOpen) return;
-    const handleOutside = (event: MouseEvent) => {
-      if (addMenuOpen && addMenuRef.current && !addMenuRef.current.contains(event.target as Node)) {
-        setAddMenuOpen(false);
-      }
-      if (moreMenuOpen && moreMenuRef.current && !moreMenuRef.current.contains(event.target as Node)) {
-        setMoreMenuOpen(false);
-      }
+    const taskData = detail.data;
+    if (!taskData || taskData.status === "done" || taskData.work_type === "subtask") return;
+    if (editingTitle || editingDesc || editingFields || anyDialogOverlayOpen) return;
+    if (!account.permissions.includes("create_tasks")) return;
+    const onShiftC = (event: KeyboardEvent) => {
+      if (!event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.key !== "C" && event.key !== "c") return;
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName ?? "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) return;
+      event.preventDefault();
+      setSubtaskComposerOpen(true);
     };
-    document.addEventListener("mousedown", handleOutside);
-    return () => document.removeEventListener("mousedown", handleOutside);
-  }, [addMenuOpen, moreMenuOpen]);
+    window.addEventListener("keydown", onShiftC);
+    return () => window.removeEventListener("keydown", onShiftC);
+  }, [detail.data, account.permissions, editingTitle, editingDesc, editingFields, anyDialogOverlayOpen]);
+
+  const hasUnsavedChanges = editingTitle || editingDesc || editingFields;
+  const requestCloseDetail = async () => {
+    if (hasUnsavedChanges && !await confirmAction("Descartar alterações não salvas desta atividade?")) return;
+    close();
+  };
 
   if (!detail.data)
     return (
-      <div className="modal">
-        <section className="dialog">
-          <button onClick={close}>Fechar</button>
+      <ModalDialog open={true} ariaLabel="Carregando atividade" focusKey={identity} onRequestClose={close}>
+        <div className="jira-modal-topbar">
+          <strong>Carregando card</strong>
+          <button type="button" className="jira-icon-btn" onClick={close}>
+            <X size={18} aria-hidden="true" /> Fechar
+          </button>
+        </div>
+        <div style={{ padding: "24px" }}>
           <Empty>{detail.error?.message ?? "Carregando card…"}</Empty>
-        </section>
-      </div>
+        </div>
+      </ModalDialog>
     );
   const task = detail.data;
+  const runDetailAction = async (action: () => Promise<unknown>) => {
+    setActionError("");
+    try {
+      await run(action, { rethrow: true });
+    } catch (error) {
+      setActionError((error as Error).message || "Não foi possível concluir a operação.");
+      throw error;
+    }
+  };
   const canConfigure =
     account.permissions.includes("configure_cards") ||
     account.permissions.includes("create_tasks");
   const canEditTask = account.permissions.includes("create_tasks") && task.status !== "done";
   const allSprints = sprintOptionsQuery.data ?? [];
+  const boardColumns = [...(boardColumnsQuery.data?.length
+    ? boardColumnsQuery.data
+    : Object.entries(stages).map(([key, title], view_order) => ({
+        key,
+        title,
+        is_system: true,
+        category: key === "done" ? "done" : key === "backlog" || key === "todo" ? "todo" : "in_progress",
+        view_order,
+      })))]
+    .sort((a, b) => a.view_order - b.view_order);
   const currentSprintIds = taskSprintIds(task);
   const sprintById = new Map(allSprints.map((s) => [s.id, s]));
   const availableToAdd = allSprints.filter((s) => !currentSprintIds.includes(s.id));
   const canEditSprints = task.status !== "done";
-  const requiresAtLeastOne = task.status === "backlog_sprint" || task.status === "todo";
+  const requiresAtLeastOne = columnRequiresSprint(task.status);
   const saveSprints = (nextIds: number[]) =>
-    void run(async () => {
-      await api(`/tasks/${identity}/sprints`, "PUT", { sprint_ids: nextIds });
+    void runDetailAction(async () => {
+      await api(`/tasks/${identity}/sprints`, "PUT", { version: task.version, sprint_ids: nextIds });
       await detail.refetch();
-    });
+    }).catch(() => {});
   const assignableSuppliers = (assignableQuery.data?.length ? assignableQuery.data : suppliers)
     .filter((s) => s.active || s.id === task.supplier_id);
   const assignedSupplier = suppliers.find((s) => s.id === task.supplier_id)
     ?? assignableSuppliers.find((s) => s.id === task.supplier_id);
   const assignedName = task.supplier_name ?? assignedSupplier?.name ?? "Não atribuído";
   const assignedPhoto = task.responsible_photo_url ?? assignedSupplier?.photo_url ?? null;
+  const ownSupplierId =
+    suppliers.find((s) => s.user_id === account.id)?.id ??
+    assignableSuppliers.find((s) => s.user_id === account.id)?.id;
   const canChangeResponsible =
     canEditTask && task.used_minutes === 0 && task.hours_version === 0 && account.role !== "supplier";
+  const canEditStartDate =
+    task.status !== "done" &&
+    (canEditTask || (account.role === "supplier" && ownSupplierId != null && task.supplier_id === ownSupplierId));
   const todayIso = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo" }).format(new Date());
   const isOverdue = Boolean(task.due && task.due < todayIso && task.status !== "done");
   const workTypeLabels: Record<string, string> = {
@@ -2306,681 +2521,1005 @@ export function TaskDetail({
         currentSprintIds.map((id) => sprintById.get(id)?.name ?? ""),
       ),
   ) ?? [];
+  const catalogOrders = workCatalog.data?.orders ?? [];
+  const catalogProjects = workCatalog.data?.projects ?? [];
+  const catalogServices = workCatalog.data?.services ?? [];
+  const taskOrder = catalogOrders.find((order) => order.code === task.report_os);
+  const orderProjects = taskOrder
+    ? catalogProjects.filter((project) => project.order_id === taskOrder.id)
+    : [];
+  const buildTaskPutPayload = (overrides: Record<string, unknown>) => ({
+    version: task.version,
+    title: task.title,
+    description: task.description ?? "",
+    report_os: task.report_os ?? "",
+    report_project: task.report_project ?? "",
+    project_id: task.project_id ?? null,
+    report_service: task.report_service ?? "",
+    supplier_id: task.supplier_id,
+    assignee_user_id: task.assignee_user_id ?? null,
+    due: task.due ?? null,
+    planned_start: task.planned_start ?? null,
+    priority: normalizePriority(task.priority),
+    work_type: task.work_type ?? "task",
+    parent_id: task.parent_id ?? null,
+    labels: task.labels ?? [],
+    ...overrides,
+  });
+  const saveTaskFieldPatch = (overrides: Record<string, unknown>, onSuccess?: () => void) => {
+    if (!task.report_os || !task.report_project || !task.report_service || !task.supplier_id) {
+      setEditingFields(true);
+      setActionError("Preencha O.S., projeto, serviço e responsável nos campos estruturais antes de salvar.");
+      return;
+    }
+    void runDetailAction(async () => {
+      await api(`/tasks/${identity}`, "PUT", buildTaskPutPayload(overrides));
+      onSuccess?.();
+      await detail.refetch();
+    }).catch(() => {});
+  };
+  const saveInlineTitle = () => {
+    const trimmed = titleDraft.trim();
+    if (!trimmed) {
+      setActionError("Informe o título da atividade.");
+      return;
+    }
+    if (trimmed === task.title) {
+      setEditingTitle(false);
+      return;
+    }
+    saveTaskFieldPatch({ title: trimmed }, () => setEditingTitle(false));
+  };
+  const saveScheduleFields = (nextStart: string | null, nextDue: string | null) =>
+    void runDetailAction(async () => {
+      await api(`/tasks/${identity}/schedule`, "PUT", {
+        version: task.version,
+        planned_start: nextStart,
+        due: nextDue,
+      });
+      await detail.refetch();
+    }).catch(() => {});
 
   const saveInlineDescription = () => {
     const trimmed = descDraft.trim();
-    if (!trimmed) return;
-    if (!task.report_os || !task.report_project || !task.report_service || !task.supplier_id) {
-      setEditingDesc(false);
-      setEditingFields(true);
+    if (!trimmed) {
+      setActionError("Informe uma descrição antes de salvar.");
       return;
     }
-    void run(async () => {
-      await api(`/tasks/${identity}`, "PUT", {
-        version: task.version,
-        title: task.title,
-        description: trimmed,
-        report_os: task.report_os,
-        report_project: task.report_project,
-        project_id: task.project_id ?? null,
-        report_service: task.report_service,
-        supplier_id: task.supplier_id,
-        assignee_user_id: task.assignee_user_id ?? null,
-        due: task.due ?? null,
-        priority: normalizePriority(task.priority),
-        work_type: task.work_type ?? "task",
-        parent_id: task.parent_id ?? null,
-        labels: task.labels ?? [],
-      });
+    if (!task.report_os || !task.report_project || !task.report_service || !task.supplier_id) {
+      setEditingFields(true);
+      setActionError("Preencha os campos estruturais antes de salvar a descrição.");
+      return;
+    }
+    void runDetailAction(async () => {
+      await api(`/tasks/${identity}`, "PUT", buildTaskPutPayload({ description: trimmed }));
       setEditingDesc(false);
       await detail.refetch();
-    });
+    }).catch(() => {});
   };
 
   return (
-    <div
-      className="planner-modal-backdrop"
-      onClick={(event) => {
-        if (event.target === event.currentTarget) close();
-      }}
+    <ModalDialog
+      open={true}
+      className="planner-modal jira-modal"
+      focusKey={identity}
+      ariaLabel={"Atividade " + task.title}
+      onRequestClose={() => void requestCloseDetail()}
     >
-      <section
-        className="planner-modal jira-modal"
-        onKeyDown={(event) => {
-          if (event.key !== "Escape") return;
-          if (moreMenuOpen) { setMoreMenuOpen(false); event.stopPropagation(); return; }
-          if (addMenuOpen) { setAddMenuOpen(false); event.stopPropagation(); return; }
-          if (editingDesc) { setEditingDesc(false); event.stopPropagation(); return; }
-          close();
-        }}
-        role="dialog"
-        aria-modal="true"
-        aria-label={"Atividade " + task.title}
-      >
-        <div className="jira-modal-topbar">
-          <div className="jira-breadcrumb">
-            <span className="jira-key-badge">
-              {workTypeLabels[task.work_type ?? "task"] ?? "Tarefa"} · {activityLabel(task.activity_number)}
-            </span>
-            <div className="jira-topbar-tabs">
+      <div className="jira-modal-topbar">
+        <div className="jira-breadcrumb">
+          <span className="jira-key-badge">
+            {workTypeLabels[task.work_type ?? "task"] ?? "Tarefa"} · {activityLabel(task.activity_number)}
+          </span>
+          <div className="jira-topbar-tabs">
+            <button
+              type="button"
+              aria-pressed={tab === "activity"}
+              onClick={() => setTab("activity")}
+            >
+              Detalhes e fluxo
+            </button>
+            {canConfigure && (
               <button
                 type="button"
-                aria-pressed={tab === "activity"}
-                onClick={() => setTab("activity")}
+                aria-pressed={tab === "schema"}
+                onClick={() => setTab("schema")}
               >
-                Detalhes e fluxo
+                Construtor do card
               </button>
-              {canConfigure && (
-                <button
-                  type="button"
-                  aria-pressed={tab === "schema"}
-                  onClick={() => setTab("schema")}
-                >
-                  Construtor do card
-                </button>
-              )}
-            </div>
+            )}
           </div>
-          <div className="jira-topbar-actions">
+        </div>
+        <div className="jira-topbar-actions">
+          <button
+            type="button"
+            className="jira-icon-btn"
+            disabled={watchState.isFetching}
+            aria-pressed={watchState.data?.watching ?? false}
+            aria-label={watchState.data?.watching ? "Parar de acompanhar" : "Acompanhar"}
+            title={watchState.data?.watching ? "Parar de acompanhar" : "Acompanhar"}
+            onClick={() =>
+              void runDetailAction(async () => {
+                await api(`/tasks/${identity}/watch`, watchState.data?.watching ? "DELETE" : "PUT");
+                await watchState.refetch();
+              }).catch(() => {})
+            }
+          >
+            {watchState.data?.watching ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
+            <span>{watchState.data?.watching ? "Acompanhando" : "Acompanhar"}</span>
+          </button>
+          <div className="jira-more-picker" ref={moreMenuRef}>
             <button
               type="button"
               className="jira-icon-btn"
-              disabled={watchState.isFetching}
-              aria-pressed={watchState.data?.watching ?? false}
-              aria-label={watchState.data?.watching ? "Parar de acompanhar" : "Acompanhar"}
-              title={watchState.data?.watching ? "Parar de acompanhar" : "Acompanhar"}
-              onClick={() => run(async () => {
-                await api(`/tasks/${identity}/watch`, watchState.data?.watching ? "DELETE" : "PUT");
-                await watchState.refetch();
-              })}
+              aria-label="Mais ações do card"
+              aria-haspopup="menu"
+              aria-expanded={moreMenuOpen}
+              onClick={() => setMoreMenuOpen((open) => !open)}
             >
-              {watchState.data?.watching ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
-              <span>{watchState.data?.watching ? "Acompanhando" : "Acompanhar"}</span>
+              <MoreHorizontal size={18} aria-hidden="true" />
             </button>
-            <div className="jira-more-picker" ref={moreMenuRef}>
-              <button
-                type="button"
-                className="jira-icon-btn"
-                aria-label="Mais ações do card"
-                aria-expanded={moreMenuOpen}
-                onClick={() => setMoreMenuOpen((open) => !open)}
-              >
-                <MoreHorizontal size={18} aria-hidden="true" />
-              </button>
-              {moreMenuOpen && (
-                <div className="jira-more-menu" role="menu">
-                  {canEditTask && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setMoreMenuOpen(false);
-                        setTab("activity");
-                        setEditingFields((prev) => !prev);
-                      }}
-                    >
-                      <Pencil size={14} aria-hidden="true" /> Editar campos estruturais
-                    </button>
-                  )}
-                  {canConfigure && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setMoreMenuOpen(false);
-                        setTab(tab === "schema" ? "activity" : "schema");
-                      }}
-                    >
-                      <CheckSquare size={14} aria-hidden="true" /> {tab === "schema" ? "Detalhes e fluxo" : "Construtor do card"}
-                    </button>
-                  )}
-                  {canDeleteCard(account, task, suppliers) && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="danger-item"
-                      onClick={async () => {
-                        setMoreMenuOpen(false);
-                        if (!await confirmAction(`Excluir a atividade “${task.title}”? O histórico será preservado.`)) return;
-                        setArchiveError("");
-                        void run(async () => {
-                          try {
-                            await deleteTask(task);
-                            close();
-                          } catch (error) {
-                            setArchiveError((error as Error).message);
-                            throw error;
-                          }
-                        });
-                      }}
-                    >
-                      <Trash2 size={14} aria-hidden="true" /> Excluir atividade
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-            <button type="button" className="jira-icon-btn" onClick={close} autoFocus aria-label="Fechar atividade">
-              <X size={18} aria-hidden="true" /> Fechar
-            </button>
-          </div>
-        </div>
-
-        {tab === "schema" ? (
-          <div className="jira-schema-wrap">
-            <FieldBuilder key={task.version} task={task} run={run} />
-          </div>
-        ) : (
-          <div className="jira-modal-grid">
-            <div className="jira-main-col">
-              <h2 className="jira-title-heading">{task.title}</h2>
-              {archiveError && <p className="rejection" role="alert">{archiveError}</p>}
-
-              <div>
-                <span className="jira-section-label">Descrição</span>
-                {editingDesc ? (
-                  <JiraRichTextarea
-                    value={descDraft}
-                    onChange={setDescDraft}
-                    rows={5}
-                    maxLength={10000}
-                    ariaLabel="Descrição"
-                    autoFocus
-                    onOpenChecklist={() => setShowChecklist(true)}
-                    onTriggerAttachment={() => {
-                      setShowAttachments(true);
-                      fileInputRef.current?.click();
-                    }}
-                    footer={
-                      <div className="jira-rich-footer">
-                        <button type="button" onClick={() => setEditingDesc(false)}>Cancelar</button>
-                        <button
-                          type="button"
-                          className="primary"
-                          disabled={!descDraft.trim()}
-                          onClick={saveInlineDescription}
-                        >
-                          Salvar
-                        </button>
-                      </div>
-                    }
-                  />
-                ) : (
+            {moreMenuOpen && (
+              <div className="jira-more-menu" role="menu">
+                {canEditTask && (
                   <button
                     type="button"
-                    className={`jira-desc-display${canEditTask ? " editable" : ""}`}
-                    disabled={!canEditTask}
+                    role="menuitem"
                     onClick={() => {
-                      if (!canEditTask) return;
+                      setMoreMenuOpen(false);
+                      setTab("activity");
+                      setEditingFields((prev) => !prev);
+                    }}
+                  >
+                    <Pencil size={14} aria-hidden="true" /> Editar campos estruturais
+                  </button>
+                )}
+                {canDeleteCard(account, task, suppliers) && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="danger-item"
+                    onClick={async () => {
+                      setMoreMenuOpen(false);
+                      if (!await confirmAction(`Excluir a atividade “${task.title}”? O histórico será preservado.`)) return;
+                      void runDetailAction(async () => {
+                        await deleteTask(task);
+                        close();
+                      }).catch(() => {});
+                    }}
+                  >
+                    <Trash2 size={14} aria-hidden="true" /> Excluir atividade
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+          <button type="button" className="jira-icon-btn" onClick={() => void requestCloseDetail()} aria-label="Fechar atividade">
+            <X size={18} aria-hidden="true" /> Fechar
+          </button>
+        </div>
+      </div>
+
+      {tab === "schema" ? (
+        <div className="jira-schema-wrap">
+          <FieldBuilder key={task.version} task={task} run={run} />
+        </div>
+      ) : (
+        <div className="jira-modal-grid">
+          <div className="jira-main-col">
+            {actionError && <p className="jira-inline-error" role="alert">{actionError}</p>}
+            {editingTitle ? (
+              <div className="jira-section-card">
+                <input
+                  className="jira-title-input"
+                  aria-label="Título da atividade"
+                  maxLength={240}
+                  value={titleDraft}
+                  autoFocus
+                  onChange={(event) => setTitleDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      saveInlineTitle();
+                    } else if (event.key === "Escape") {
+                      event.stopPropagation();
+                      setEditingTitle(false);
+                    }
+                  }}
+                />
+                <div className="actions" style={{ justifyContent: "flex-end", marginTop: "8px" }}>
+                  <button type="button" onClick={() => setEditingTitle(false)}>Cancelar</button>
+                  <button type="button" className="primary" disabled={!titleDraft.trim()} onClick={saveInlineTitle}>
+                    Salvar título
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <h2 tabIndex={-1} data-modal-initial-focus className="jira-title-heading">
+                {canEditTask ? (
+                  <button
+                    type="button"
+                    className="jira-title-heading-btn"
+                    title="Clique para editar o título"
+                    onClick={() => {
+                      setTitleDraft(task.title);
+                      setEditingTitle(true);
+                    }}
+                  >
+                    <span>{task.title}</span>
+                    <Pencil size={15} aria-hidden="true" />
+                  </button>
+                ) : (
+                  task.title
+                )}
+              </h2>
+            )}
+
+            <div>
+              <div className="jira-info-card-header" style={{ marginBottom: "6px" }}>
+                <span className="jira-section-label">Descrição</span>
+                {canEditTask && !editingDesc && (
+                  <button
+                    type="button"
+                    className="jira-icon-btn"
+                    onClick={() => {
                       setDescDraft(task.description ?? "");
                       setEditingDesc(true);
                     }}
                   >
-                    {task.description ? task.description : <span className="jira-desc-placeholder">Adicionar uma descrição…</span>}
+                    <Pencil size={13} aria-hidden="true" /> {task.description ? "Editar" : "Adicionar descrição"}
                   </button>
                 )}
               </div>
-
-              <div className="jira-quick-bar">
-                <div className="jira-more-picker" ref={addMenuRef}>
-                  <button
-                    type="button"
-                    className="jira-quick-pill"
-                    aria-label="Adicionar recursos ao card"
-                    aria-expanded={addMenuOpen}
-                    onClick={() => setAddMenuOpen((open) => !open)}
-                  >
-                    <Plus size={14} aria-hidden="true" />
-                  </button>
-                  {addMenuOpen && (
-                    <div className="jira-more-menu" role="menu">
-                      {task.status !== "done" && (
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setAddMenuOpen(false);
-                            setShowAttachments(true);
-                            fileInputRef.current?.click();
-                          }}
-                        >
-                          <Upload size={14} aria-hidden="true" /> Carregar arquivos
-                        </button>
-                      )}
+              {editingDesc ? (
+                <JiraRichTextarea
+                  value={descDraft}
+                  onChange={setDescDraft}
+                  rows={5}
+                  maxLength={10000}
+                  ariaLabel="Descrição"
+                  autoFocus
+                  onTriggerAttachment={() => {
+                    setShowAttachments(true);
+                    fileInputRef.current?.click();
+                  }}
+                  footer={
+                    <>
+                      <button type="button" onClick={() => setEditingDesc(false)}>Cancelar</button>
                       <button
                         type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setAddMenuOpen(false);
-                          setShowChecklist(true);
-                        }}
+                        className="primary"
+                        disabled={!descDraft.trim()}
+                        onClick={saveInlineDescription}
                       >
-                        <CheckSquare size={14} aria-hidden="true" /> Lista de tarefas
+                        Salvar
                       </button>
-                      {account.permissions.includes("manage_planning") && (
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setAddMenuOpen(false);
-                            setShowPlanning(true);
-                          }}
-                        >
-                          <Link2 size={14} aria-hidden="true" /> Vincular card / release
-                        </button>
-                      )}
-                    </div>
-                  )}
+                    </>
+                  }
+                />
+              ) : (
+                <div className="jira-desc-display">
+                  <JiraRichContent text={task.description} placeholder="Adicionar uma descrição…" />
                 </div>
-                {task.status !== "done" && (
-                  <button
-                    type="button"
-                    className="jira-quick-pill"
-                    onClick={() => {
-                      setShowAttachments(true);
-                      fileInputRef.current?.click();
-                    }}
-                  >
-                    <Paperclip size={13} aria-hidden="true" /> Adicionar anexo
-                  </button>
-                )}
+              )}
+            </div>
+
+            <div className="jira-quick-bar">
+              {task.status !== "done" && (
                 <button
                   type="button"
                   className="jira-quick-pill"
-                  onClick={() => setShowChecklist((prev) => !prev || (task.checklist?.length ?? 0) > 0)}
+                  onClick={() => {
+                    setShowAttachments(true);
+                    fileInputRef.current?.click();
+                  }}
                 >
-                  <CheckSquare size={13} aria-hidden="true" /> Lista de tarefas
+                  <Paperclip size={13} aria-hidden="true" /> Adicionar anexo
                 </button>
-                {account.permissions.includes("manage_planning") && (
+              )}
+              {canEditTask && task.work_type !== "subtask" && (
+                <button
+                  type="button"
+                  className="jira-quick-pill"
+                  title="Adicionar subtarefa (Shift+C)"
+                  onClick={() => setSubtaskComposerOpen((prev) => !prev)}
+                >
+                  <GitBranchPlus size={13} aria-hidden="true" /> Adicionar subtarefa
+                </button>
+              )}
+              <button
+                type="button"
+                className="jira-quick-pill"
+                onClick={() => setShowChecklist((prev) => !prev || (task.checklist?.length ?? 0) > 0)}
+              >
+                <CheckSquare size={13} aria-hidden="true" /> Lista de tarefas
+              </button>
+              {account.permissions.includes("manage_planning") && (
+                <button
+                  type="button"
+                  className="jira-quick-pill"
+                  onClick={() => setShowPlanning((prev) => !prev)}
+                >
+                  <Link2 size={13} aria-hidden="true" /> Vincular card
+                </button>
+              )}
+            </div>
+
+            <JiraAttachmentsSection
+              taskId={task.id}
+              readOnly={task.status === "done"}
+              run={run}
+              fileInputRef={fileInputRef}
+              forceOpen={showAttachments}
+            />
+
+            {(showChecklist || (task.checklist?.length ?? 0) > 0) && (
+              <ChecklistEditor
+                items={task.checklist ?? []}
+                disabled={task.status === "done"}
+                onChange={(nextChecklist) =>
+                  void runDetailAction(async () => {
+                    await api(`/tasks/${identity}/checklist`, "PUT", {
+                      version: task.version,
+                      checklist: nextChecklist,
+                    });
+                    await detail.refetch();
+                  }).catch(() => {})
+                }
+              />
+            )}
+
+            <JiraSubtasksSection
+              parentTask={task}
+              boardId={account.active_board_id}
+              orderCode={task.report_os ?? ""}
+              suppliers={assignableSuppliers}
+              selfAssigned={account.role === "supplier"}
+              readOnly={task.status === "done" || (account.role !== "supplier" && !canEditTask)}
+              run={run}
+              onOpenTask={onOpenTask}
+              composerOpen={subtaskComposerOpen}
+              onComposerOpenChange={setSubtaskComposerOpen}
+            />
+
+            {account.role === "supplier" && (
+              <section className="jira-section-card">
+                <HoursForm key={task.id} task={task} run={run} />
+              </section>
+            )}
+
+            {account.role === "admin" && account.permissions.includes("approve_hours") && task.status === "review" && (
+              <div className="approval-box">
+                <h3>Aprovação de horas</h3>
+                <p>
+                  Versão {task.hours_version} · {hourInput(task.used_minutes)} horas utilizadas
+                </p>
+                <div className="actions">
                   <button
                     type="button"
-                    className="jira-quick-pill"
-                    onClick={() => setShowPlanning((prev) => !prev)}
+                    className="primary"
+                    disabled={task.approval === "approved"}
+                    onClick={() =>
+                      void runDetailAction(() =>
+                        api(`/tasks/${identity}/approval`, "POST", {
+                          version: task.version,
+                          hours_version: task.hours_version,
+                          approved: true,
+                          reason: "",
+                        }),
+                      ).catch(() => {})
+                    }
                   >
-                    <Link2 size={13} aria-hidden="true" /> Vincular card
+                    Aprovar horas
                   </button>
-                )}
+                  <button
+                    type="button"
+                    disabled={task.approval === "approved"}
+                    onClick={() => setRejectPromptOpen(true)}
+                  >
+                    Rejeitar horas
+                  </button>
+                </div>
               </div>
+            )}
 
-              <JiraAttachmentsSection
-                taskId={task.id}
-                readOnly={task.status === "done"}
+            {task.fields.length > 0 && (
+              <FieldValueForm
+                key={"values" + task.version}
+                task={task}
+                account={account}
                 run={run}
-                fileInputRef={fileInputRef}
-                forceOpen={showAttachments}
               />
+            )}
 
-              {(showChecklist || (task.checklist?.length ?? 0) > 0) && (
-                <ChecklistEditor
-                  items={task.checklist ?? []}
-                  disabled={task.status === "done"}
-                  onChange={(nextChecklist) =>
-                    void run(async () => {
-                      await api(`/tasks/${identity}/checklist`, "PUT", { checklist: nextChecklist });
+            {account.permissions.includes("manage_planning") &&
+              (showPlanning ||
+                (task.release_ids?.length ?? 0) > 0 ||
+                (task.component_ids?.length ?? 0) > 0 ||
+                (task.links?.length ?? 0) > 0) && (
+              <CardPlanning task={task} run={run} defaultOpen={showPlanning} />
+            )}
+
+            <details className="card-disclosure">
+              <summary>Desenvolvimento</summary>
+              <div className="card-disclosure-content">
+                <TaskDevelopmentEvents identity={task.id} />
+              </div>
+            </details>
+
+            {canEditTask && editingFields && (
+              <section className="jira-section-card">
+                <div className="jira-section-card-header">
+                  <h4>Editar campos estruturais</h4>
+                  <button type="button" onClick={() => setEditingFields(false)}>Fechar</button>
+                </div>
+                <TaskForm
+                  suppliers={suppliers}
+                  task={task}
+                  submit={(values) =>
+                    runDetailAction(async () => {
+                      await api("/tasks/" + identity, "PUT", values);
+                      setEditingFields(false);
                       await detail.refetch();
                     })
                   }
                 />
-              )}
+              </section>
+            )}
 
-              {account.role === "supplier" && (
-                <section className="jira-section-card">
-                  <HoursForm key={task.id} task={task} run={run} />
-                </section>
-              )}
+            <JiraActivityFeed
+              taskId={task.id}
+              canViewHistory={account.role !== "supplier"}
+              readOnly={task.status === "done"}
+              shortcutEnabled={!editingTitle && !editingDesc && !editingFields && !anyDialogOverlayOpen}
+              run={run}
+              mentionPeople={assignableSuppliers.map((s) => ({ id: s.id, name: s.name, photo_url: s.photo_url }))}
+              avatarInitial={initialsFor}
+              avatarColor={avatarColorFor}
+              roleLabels={chatRoleLabels}
+            />
+          </div>
 
-              {account.role === "admin" && account.permissions.includes("approve_hours") && task.status === "review" && (
-                <div className="approval-box">
-                  <h3>Aprovação de horas</h3>
-                  <p>
-                    Versão {task.hours_version} · {task.used_minutes / 60} horas utilizadas
-                  </p>
-                  <div className="actions">
-                    <button
-                      className="primary"
-                      disabled={task.approval === "approved"}
-                      onClick={() =>
-                        run(() =>
-                          api(`/tasks/${identity}/approval`, "POST", {
-                            version: task.version,
-                            hours_version: task.hours_version,
-                            approved: true,
-                            reason: "",
-                          }),
-                        )
-                      }
-                    >
-                      Aprovar horas
-                    </button>
-                    <button
-                      disabled={task.approval === "approved"}
-                      onClick={() => {
-                        const reason = window.prompt("Justificativa obrigatória da rejeição");
-                        if (reason)
-                          run(() =>
-                            api(`/tasks/${identity}/approval`, "POST", {
-                              version: task.version,
-                              hours_version: task.hours_version,
-                              approved: false,
-                              reason,
-                            }),
-                          );
-                      }}
-                    >
-                      Rejeitar horas
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {task.fields.length > 0 && (
-                <FieldValueForm
-                  key={"values" + task.version}
-                  task={task}
-                  account={account}
-                  run={run}
-                />
-              )}
-
-              {account.permissions.includes("manage_planning") &&
-                (showPlanning ||
-                  (task.release_ids?.length ?? 0) > 0 ||
-                  (task.component_ids?.length ?? 0) > 0 ||
-                  (task.links?.length ?? 0) > 0) && (
-                <CardPlanning task={task} run={run} />
-              )}
-
-              <details className="card-disclosure">
-                <summary>Desenvolvimento</summary>
-                <div className="card-disclosure-content">
-                  <TaskDevelopmentEvents identity={task.id} />
-                </div>
-              </details>
-
-              {canEditTask && editingFields && (
-                <section className="jira-section-card">
-                  <div className="jira-section-card-header">
-                    <h4>Editar campos estruturais</h4>
-                    <button type="button" onClick={() => setEditingFields(false)}>Fechar</button>
-                  </div>
-                  <TaskForm
-                    suppliers={suppliers}
-                    task={task}
-                    submit={(values) =>
-                      run(async () => {
-                        await api("/tasks/" + identity, "PUT", values);
-                        setEditingFields(false);
-                        await detail.refetch();
-                      })
-                    }
-                  />
-                </section>
-              )}
-
-              <JiraActivityFeed
-                taskId={task.id}
-                canViewHistory={account.role !== "supplier"}
-                readOnly={task.status === "done"}
-                run={run}
-                mentionPeople={assignableSuppliers.map((s) => ({ id: s.id, name: s.name, photo_url: s.photo_url }))}
-                avatarInitial={initialsFor}
-                avatarColor={avatarColorFor}
-                roleLabels={chatRoleLabels}
-              />
+          <aside className="jira-sidebar-col" aria-label="Informações do card">
+            <div className="jira-status-bar">
+              <select
+                className="jira-status-select"
+                aria-label="Mover atividade"
+                value={task.status}
+                onChange={(e) => {
+                  const status = e.target.value;
+                  if (status === task.status) return;
+                  if (status === "done" && account.role !== "supplier") {
+                    setResolutionDraft(task.resolution ?? "Done");
+                    setPendingCompletion(true);
+                    return;
+                  }
+                  if (task.status === "done") {
+                    setReopenPromptStatus(status);
+                    return;
+                  }
+                  if (columnRequiresSprint(status) && currentSprintIds.length === 0) {
+                    const first = allSprints[0];
+                    setStatusModalSprintIds(first ? [first.id] : []);
+                    setPendingStatusMove(status);
+                    return;
+                  }
+                  void runDetailAction(() =>
+                    api(`/tasks/${identity}/move`, "POST", {
+                      version: task.version,
+                      status,
+                      priority: task.priority,
+                      reason: "",
+                    }),
+                  ).catch(() => {});
+                }}
+              >
+                {boardColumns.map((col) => (
+                  <option key={col.key} value={col.key}>
+                    {col.title}
+                  </option>
+                ))}
+              </select>
+              <span className={task.approval === "rejected" ? "rejection" : "badge"}>
+                {approvals[task.approval]}
+              </span>
             </div>
 
-            <aside className="jira-sidebar-col" aria-label="Informações do card">
-              <div className="jira-status-bar">
-                <select
-                  className="jira-status-select"
-                  aria-label="Mover atividade"
-                  value={task.status}
-                  onChange={(e) => {
-                    const status = e.target.value;
-                    if (status === "done" && account.role !== "supplier") {
-                      setResolutionDraft(task.resolution ?? "Done");
-                      setPendingCompletion(true);
-                      return;
-                    }
-                    const reason =
-                      task.status === "done"
-                        ? window.prompt("Justificativa da reabertura")
-                        : "";
-                    if (reason === null) return;
-                    run(() =>
-                      api(`/tasks/${identity}/move`, "POST", {
-                        version: task.version,
-                        status,
-                        priority: task.priority,
-                        reason,
-                      }),
-                    );
-                  }}
-                >
-                  {Object.entries(stages).map(([key, label]) => (
-                    <option key={key} value={key}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-                <span className={task.approval === "rejected" ? "rejection" : "badge"}>
-                  {approvals[task.approval]}
-                </span>
+            <div className="jira-info-card">
+              <div className="jira-info-card-header">
+                <h4>Informações</h4>
+                {canEditTask && (
+                  <button
+                    type="button"
+                    className="jira-icon-btn"
+                    onClick={() => setEditingFields((prev) => !prev)}
+                  >
+                    <Pencil size={13} aria-hidden="true" /> {editingFields ? "Ocultar" : "Mais campos"}
+                  </button>
+                )}
               </div>
 
-              <div className="jira-info-card">
-                <div className="jira-info-card-header">
-                  <h4>Informações</h4>
-                  {canEditTask && (
-                    <button
-                      type="button"
-                      className="jira-icon-btn"
-                      onClick={() => setEditingFields((prev) => !prev)}
-                    >
-                      <Pencil size={13} aria-hidden="true" /> {editingFields ? "Ocultar" : "Editar"}
-                    </button>
+              <div className="jira-info-row">
+                <span className="jira-info-row-label">Responsável</span>
+                <div className="jira-info-row-val">
+                  {assignedPhoto ? (
+                    <img className="jira-comment-avatar sm" src={assignedPhoto} alt="" />
+                  ) : task.supplier_id ? (
+                    <span className="jira-comment-avatar sm" style={{ background: avatarColorFor(assignedName) }}>
+                      {initialsFor(assignedName)}
+                    </span>
+                  ) : (
+                    <UserRound size={15} aria-hidden="true" />
                   )}
-                </div>
-
-                <div className="jira-info-row">
-                  <span className="jira-info-row-label">Responsável</span>
-                  <div className="jira-info-row-val">
-                    {assignedPhoto ? (
-                      <img className="jira-comment-avatar sm" src={assignedPhoto} alt="" />
-                    ) : task.supplier_id ? (
-                      <span className="jira-comment-avatar sm" style={{ background: avatarColorFor(assignedName) }}>
-                        {initialsFor(assignedName)}
-                      </span>
-                    ) : (
-                      <UserRound size={15} aria-hidden="true" />
-                    )}
-                    {canChangeResponsible ? (
-                      <select
-                        aria-label="Profissional responsável"
-                        value={task.supplier_id ?? ""}
-                        onChange={(event) => {
-                          const nextId = event.target.value ? Number(event.target.value) : null;
-                          void run(async () => {
-                            await api(`/tasks/${identity}/supplier`, "PUT", {
-                              version: task.version,
-                              supplier_id: nextId,
-                            });
-                            await detail.refetch();
-                          });
-                        }}
-                      >
-                        <option value="">Não atribuído</option>
-                        {assignableSuppliers.map((sup) => (
-                          <option key={sup.id} value={sup.id}>{sup.name}</option>
-                        ))}
-                      </select>
-                    ) : (
-                      <span>{assignedName}</span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="jira-info-row">
-                  <span className="jira-info-row-label">Prioridade</span>
-                  <div className="jira-info-row-val">
-                    <PriorityQuickMenu
-                      priority={task.priority}
-                      disabled={!canEditTask}
-                      onSelect={(priority) =>
-                        void run(async () => {
-                          await api(`/tasks/${identity}/move`, "POST", {
+                  {canChangeResponsible ? (
+                    <select
+                      aria-label="Profissional responsável"
+                      value={task.supplier_id ?? ""}
+                      onChange={(event) => {
+                        const nextId = event.target.value ? Number(event.target.value) : null;
+                        void runDetailAction(async () => {
+                          await api(`/tasks/${identity}/supplier`, "PUT", {
                             version: task.version,
-                            status: task.status,
-                            priority,
+                            supplier_id: nextId,
                           });
                           await detail.refetch();
-                        })
-                      }
-                    />
-                  </div>
+                        }).catch(() => {});
+                      }}
+                    >
+                      <option value="">Não atribuído</option>
+                      {assignableSuppliers.map((sup) => (
+                        <option key={sup.id} value={sup.id}>{sup.name}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <span>{assignedName}</span>
+                  )}
                 </div>
-
-                <div className="jira-info-row">
-                  <span className="jira-info-row-label">Sprints</span>
-                  <div className="jira-info-row-val">
-                    {currentSprintIds.length === 0 && <span className="muted">Sem sprint vinculada</span>}
-                    {currentSprintIds.map((sid) => {
-                      const sprint = sprintById.get(sid);
-                      const label = sprint ? sprint.name : `Sprint #${sid}`;
-                      const title = sprint ? `${sprint.name} (${sprint.starts} a ${sprint.ends})` : label;
-                      const allowRemove = canEditSprints && (!requiresAtLeastOne || currentSprintIds.length > 1);
-                      return (
-                        <span key={sid} className="planner-sprint-chip" style={sprintColorStyle(sprint?.color)} title={title}>
-                          <span>{label}</span>
-                          {allowRemove && (
-                            <button
-                              type="button"
-                              className="planner-sprint-chip-remove"
-                              aria-label={`Remover ${label}`}
-                              title={`Remover ${label}`}
-                              onClick={() => saveSprints(currentSprintIds.filter((id) => id !== sid))}
-                            >
-                              <X size={13} aria-hidden="true" />
-                            </button>
-                          )}
-                        </span>
-                      );
-                    })}
-                    {canEditSprints && availableToAdd.length > 0 && (
-                      <select
-                        className="planner-sprint-add-select"
-                        aria-label="Incluir nova sprint no card"
-                        value=""
-                        onChange={(event) => {
-                          const nextId = Number(event.target.value);
-                          if (!nextId) return;
-                          saveSprints([...currentSprintIds, nextId]);
-                        }}
-                      >
-                        <option value="">+ Incluir sprint</option>
-                        {availableToAdd.map((sprint) => (
-                          <option key={sprint.id} value={sprint.id}>
-                            {sprint.name} ({sprint.starts} → {sprint.ends})
-                          </option>
-                        ))}
-                      </select>
-                    )}
-                  </div>
-                </div>
-
-                <div className="jira-info-row">
-                  <span className="jira-info-row-label">O.S. do contrato</span>
-                  <div className="jira-info-row-val">{task.report_os || "—"}</div>
-                </div>
-
-                <div className="jira-info-row">
-                  <span className="jira-info-row-label">Projeto</span>
-                  <div className="jira-info-row-val">{task.report_project || "—"}</div>
-                </div>
-
-                <div className="jira-info-row">
-                  <span className="jira-info-row-label">Serviço do catálogo</span>
-                  <div className="jira-info-row-val">{task.report_service || "—"}</div>
-                </div>
-
-                <div className="jira-info-row">
-                  <span className="jira-info-row-label">Prazo</span>
-                  <div className="jira-info-row-val">
-                    <span>{task.due || "Sem prazo"}</span>
-                    {isOverdue && (
-                      <span className="jira-overdue-flag" title="Prazo vencido">
-                        <AlertTriangle size={14} aria-hidden="true" /> Em atraso
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                {visibleLabels.length > 0 && (
-                  <div className="jira-info-row">
-                    <span className="jira-info-row-label">Etiquetas</span>
-                    <div className="jira-info-row-val">
-                      <TaskLabels labels={visibleLabels} />
-                    </div>
-                  </div>
-                )}
-
-                {task.parent_id && (
-                  <div className="jira-info-row">
-                    <span className="jira-info-row-label">Card pai</span>
-                    <div className="jira-info-row-val">{activityLabel(task.parent_activity_number)}</div>
-                  </div>
-                )}
-
-                <div className="jira-info-row">
-                  <span className="jira-info-row-label">Horas utilizadas</span>
-                  <div className="jira-info-row-val">
-                    <strong>{hourInput(task.used_minutes)} h</strong>
-                    {task.approval_reason && <small className="rejection">— {task.approval_reason}</small>}
-                  </div>
-                </div>
-
-                {task.cost_cents != null && (
-                  <div className="jira-info-row">
-                    <span className="jira-info-row-label">Tarifa e custo</span>
-                    <div className="jira-info-row-val">
-                      {task.rate_cents === null ? "Sem tarifa" : `${money(task.rate_cents ?? 0)}/h`} ·{" "}
-                      <strong>{money(task.cost_cents)}</strong>
-                    </div>
-                  </div>
-                )}
-
-                {task.resolution && (
-                  <div className="jira-info-row">
-                    <span className="jira-info-row-label">Resolução</span>
-                    <div className="jira-info-row-val">
-                      {{ Done: "Concluído", Fixed: "Corrigido", Duplicate: "Duplicado", "Won't Do": "Não será feito", "Cannot Reproduce": "Não reproduzido", Other: "Outro" }[task.resolution]}
-                    </div>
-                  </div>
-                )}
               </div>
 
-              <p className="formula">
-                Horas previstas seguem a configuração individual do card. Horas utilizadas são exigidas para homologação e conclusão exige aprovação do administrador.
+              <div className="jira-info-row">
+                <span className="jira-info-row-label">Prioridade</span>
+                <div className="jira-info-row-val">
+                  <PriorityQuickMenu
+                    priority={task.priority}
+                    disabled={!canEditTask}
+                    onSelect={(priority) =>
+                      void runDetailAction(async () => {
+                        await api(`/tasks/${identity}/move`, "POST", {
+                          version: task.version,
+                          status: task.status,
+                          priority,
+                        });
+                        await detail.refetch();
+                      }).catch(() => {})
+                    }
+                  />
+                </div>
+              </div>
+
+              <div className="jira-info-row">
+                <span className="jira-info-row-label">Sprints</span>
+                <div className="jira-info-row-val">
+                  {currentSprintIds.length === 0 && <span className="muted">Sem sprint vinculada</span>}
+                  {currentSprintIds.map((sid) => {
+                    const sprint = sprintById.get(sid);
+                    const label = sprint ? sprint.name : `Sprint #${sid}`;
+                    const title = sprint ? `${sprint.name} (${sprint.starts} a ${sprint.ends})` : label;
+                    const allowRemove = canEditSprints && (!requiresAtLeastOne || currentSprintIds.length > 1);
+                    return (
+                      <span key={sid} className="planner-sprint-chip" style={sprintColorStyle(sprint?.color)} title={title}>
+                        <span>{label}</span>
+                        {allowRemove && (
+                          <button
+                            type="button"
+                            className="planner-sprint-chip-remove"
+                            aria-label={`Remover ${label}`}
+                            title={`Remover ${label}`}
+                            onClick={() => saveSprints(currentSprintIds.filter((id) => id !== sid))}
+                          >
+                            <X size={13} aria-hidden="true" />
+                          </button>
+                        )}
+                      </span>
+                    );
+                  })}
+                  {canEditSprints && availableToAdd.length > 0 && (
+                    <select
+                      className="planner-sprint-add-select"
+                      aria-label="Incluir nova sprint no card"
+                      value=""
+                      onChange={(event) => {
+                        const nextId = Number(event.target.value);
+                        if (!nextId) return;
+                        saveSprints([...currentSprintIds, nextId]);
+                      }}
+                    >
+                      <option value="">+ Incluir sprint</option>
+                      {availableToAdd.map((sprint) => (
+                        <option key={sprint.id} value={sprint.id}>
+                          {sprint.name} ({sprint.starts} → {sprint.ends})
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              </div>
+
+              <div className="jira-info-row">
+                <span className="jira-info-row-label">O.S. do contrato</span>
+                <div className="jira-info-row-val">{task.report_os || "—"}</div>
+              </div>
+
+              <div className="jira-info-row">
+                <span className="jira-info-row-label">Projeto</span>
+                <div className="jira-info-row-val">
+                  {canEditTask && orderProjects.length > 0 ? (
+                    <select
+                      aria-label="Projeto da atividade"
+                      value={task.project_id ?? ""}
+                      onChange={(event) => {
+                        const chosen = orderProjects.find((p) => String(p.id) === event.target.value);
+                        if (!chosen) return;
+                        saveTaskFieldPatch({ project_id: chosen.id, report_project: chosen.name });
+                      }}
+                    >
+                      {!task.project_id && <option value="">Selecione um projeto</option>}
+                      {orderProjects.map((project) => (
+                        <option key={project.id} value={project.id}>{project.name}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    task.report_project || "—"
+                  )}
+                </div>
+              </div>
+
+              <div className="jira-info-row">
+                <span className="jira-info-row-label">Serviço do catálogo</span>
+                <div className="jira-info-row-val">
+                  {canEditTask && catalogServices.length > 0 ? (
+                    <select
+                      aria-label="Serviço do catálogo"
+                      value={task.report_service ?? ""}
+                      onChange={(event) => {
+                        const nextService = event.target.value;
+                        if (!nextService || nextService === task.report_service) return;
+                        saveTaskFieldPatch({ report_service: nextService });
+                      }}
+                    >
+                      {!task.report_service && <option value="">Selecione um serviço</option>}
+                      {task.report_service && !catalogServices.includes(task.report_service) && (
+                        <option value={task.report_service}>{task.report_service} (legado)</option>
+                      )}
+                      {catalogServices.map((service) => (
+                        <option key={service} value={service}>{service}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    task.report_service || "—"
+                  )}
+                </div>
+              </div>
+
+              <div className="jira-info-row">
+                <span className="jira-info-row-label">Data de início</span>
+                <div className="jira-info-row-val">
+                  {canEditStartDate ? (
+                    <input
+                      type="date"
+                      aria-label="Data de início da atividade"
+                      value={task.planned_start ?? ""}
+                      onChange={(event) => saveScheduleFields(event.target.value || null, task.due ?? null)}
+                    />
+                  ) : (
+                    <span>{formatDatePtBr(task.planned_start) || "Não informada"}</span>
+                  )}
+                </div>
+              </div>
+
+              <div className="jira-info-row">
+                <span className="jira-info-row-label">Prazo</span>
+                <div className="jira-info-row-val">
+                  {canEditTask ? (
+                    <input
+                      type="date"
+                      aria-label="Prazo da atividade"
+                      value={task.due ?? ""}
+                      onChange={(event) => saveScheduleFields(task.planned_start ?? null, event.target.value || null)}
+                    />
+                  ) : (
+                    <span>{formatDatePtBr(task.due) || "Sem prazo"}</span>
+                  )}
+                  {isOverdue && (
+                    <span className="jira-overdue-flag" title="Prazo vencido">
+                      <AlertTriangle size={14} aria-hidden="true" /> Em atraso
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {(visibleLabels.length > 0 || canEditTask) && (
+                <div className="jira-info-row">
+                  <span className="jira-info-row-label">Etiquetas</span>
+                  <div className="jira-info-row-val" style={{ flexDirection: "column", alignItems: "flex-start" }}>
+                    {visibleLabels.length > 0 && <TaskLabels labels={visibleLabels} />}
+                    {canEditTask && (
+                      <div style={{ display: "flex", gap: "6px", width: "100%" }}>
+                        <input
+                          type="text"
+                          aria-label="Nova etiqueta"
+                          maxLength={40}
+                          placeholder="Adicionar etiqueta…"
+                          value={newLabelText}
+                          onChange={(event) => setNewLabelText(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key !== "Enter") return;
+                            event.preventDefault();
+                            const text = newLabelText.trim();
+                            if (!text) return;
+                            if ((task.labels ?? []).some((label) => label.text.toLocaleLowerCase("pt-BR") === text.toLocaleLowerCase("pt-BR"))) {
+                              setActionError("Esta etiqueta já está vinculada ao card.");
+                              return;
+                            }
+                            const nextLabels = [...(task.labels ?? []), { text, color: "#0f766e" }];
+                            saveTaskFieldPatch({ labels: nextLabels }, () => setNewLabelText(""));
+                          }}
+                        />
+                        {newLabelText.trim() && (
+                          <button
+                            type="button"
+                            className="jira-quick-pill"
+                            onClick={() => {
+                              const text = newLabelText.trim();
+                              if (!text) return;
+                              if ((task.labels ?? []).some((label) => label.text.toLocaleLowerCase("pt-BR") === text.toLocaleLowerCase("pt-BR"))) {
+                                setActionError("Esta etiqueta já está vinculada ao card.");
+                                return;
+                              }
+                              const nextLabels = [...(task.labels ?? []), { text, color: "#0f766e" }];
+                              saveTaskFieldPatch({ labels: nextLabels }, () => setNewLabelText(""));
+                            }}
+                          >
+                            + Incluir
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {task.parent_id && (
+                <div className="jira-info-row">
+                  <span className="jira-info-row-label">Card pai</span>
+                  <div className="jira-info-row-val">
+                    {onOpenTask ? (
+                      <button
+                        type="button"
+                        className="jira-subtask-ticket-btn"
+                        onClick={() => onOpenTask(task.parent_id!)}
+                      >
+                        {activityLabel(task.parent_activity_number)}
+                      </button>
+                    ) : (
+                      activityLabel(task.parent_activity_number)
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <div className="jira-info-row">
+                <span className="jira-info-row-label">Horas utilizadas</span>
+                <div className="jira-info-row-val">
+                  <strong>{hourInput(task.used_minutes)} h</strong>
+                  {task.approval_reason && <small className="rejection">— {task.approval_reason}</small>}
+                </div>
+              </div>
+
+              {task.cost_cents != null && (
+                <div className="jira-info-row">
+                  <span className="jira-info-row-label">Tarifa e custo</span>
+                  <div className="jira-info-row-val">
+                    {task.rate_cents === null ? "Sem tarifa" : `${money(task.rate_cents ?? 0)}/h`} ·{" "}
+                    <strong>{money(task.cost_cents)}</strong>
+                  </div>
+                </div>
+              )}
+
+              {task.resolution && (
+                <div className="jira-info-row">
+                  <span className="jira-info-row-label">Resolução</span>
+                  <div className="jira-info-row-val">
+                    {{ Done: "Concluído", Fixed: "Corrigido", Duplicate: "Duplicado", "Won't Do": "Não será feito", "Cannot Reproduce": "Não reproduzido", Other: "Outro" }[task.resolution]}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <p className="formula">
+              Horas previstas seguem a configuração individual do card. Horas utilizadas são exigidas para homologação e conclusão exige aprovação do administrador.
+            </p>
+          </aside>
+        </div>
+      )}
+
+      <ModalDialog
+        open={pendingCompletion}
+        ariaLabelledBy="resolution-title"
+        className="resolution-dialog panel"
+        focusKey={pendingCompletion ? "resolution" : undefined}
+        onRequestClose={() => setPendingCompletion(false)}
+      >
+        <span className="eyebrow">ENCERRAMENTO DO CARD</span>
+        <h2 id="resolution-title">Registrar resolução</h2>
+        <p>Escolha o resultado que ficará no histórico e poderá ser consultado nos filtros e relatórios.</p>
+        <Label title="Resolução">
+          <select
+            data-modal-initial-focus
+            value={resolutionDraft}
+            onChange={(event) => setResolutionDraft(event.target.value as NonNullable<Task["resolution"]>)}
+          >
+            <option value="Done">Concluído</option>
+            <option value="Fixed">Corrigido</option>
+            <option value="Duplicate">Duplicado</option>
+            <option value="Won't Do">Não será feito</option>
+            <option value="Cannot Reproduce">Não reproduzido</option>
+            <option value="Other">Outro</option>
+          </select>
+        </Label>
+        <div className="actions">
+          <button type="button" onClick={() => setPendingCompletion(false)}>Cancelar</button>
+          <button
+            type="button"
+            className="primary"
+            onClick={() => {
+              setPendingCompletion(false);
+              void runDetailAction(() =>
+                api(`/tasks/${identity}/move`, "POST", {
+                  version: task.version,
+                  status: "done",
+                  priority: task.priority,
+                  resolution: resolutionDraft,
+                }),
+              ).catch(() => {});
+            }}
+          >
+            Concluir card
+          </button>
+        </div>
+      </ModalDialog>
+
+      <ModalDialog
+        open={Boolean(pendingStatusMove)}
+        ariaLabel="Vincular Sprint obrigatória"
+        className="planner-modal"
+        style={{ width: "min(520px, 100%)" }}
+        focusKey={pendingStatusMove ?? undefined}
+        onRequestClose={() => setPendingStatusMove(null)}
+      >
+        {pendingStatusMove && (
+          <>
+            <div className="planner-modal-topbar">
+              <div className="planner-modal-topbar-left">
+                <span className="eyebrow">VÍNCULO DE SPRINT</span>
+                <strong>Vincular Sprint obrigatória</strong>
+              </div>
+              <button type="button" aria-label="Fechar" onClick={() => setPendingStatusMove(null)}>
+                <X size={18} aria-hidden="true" /> Fechar
+              </button>
+            </div>
+            <div style={{ padding: "20px 24px", overflowY: "auto" }}>
+              <p className="muted" style={{ marginTop: 0 }}>
+                Para mover <strong>{task.title}</strong> para{" "}
+                <strong>{boardColumns.find((c) => c.key === pendingStatusMove)?.title ?? pendingStatusMove}</strong>, selecione ao menos uma sprint:
               </p>
-            </aside>
-          </div>
+              {allSprints.length > 0 ? (
+                <>
+                  <div className="os-chip-picker">
+                    {allSprints.map((sprint) => {
+                      const active = statusModalSprintIds.includes(sprint.id);
+                      return (
+                        <button
+                          key={sprint.id}
+                          type="button"
+                          className={`os-chip${active ? " active" : ""}`}
+                          aria-pressed={active}
+                          style={sprintColorStyle(sprint.color)}
+                          onClick={() =>
+                            setStatusModalSprintIds((prev) =>
+                              prev.includes(sprint.id) ? prev.filter((id) => id !== sprint.id) : [...prev, sprint.id],
+                            )
+                          }
+                        >
+                          {active && <Check size={14} aria-hidden="true" />} {sprint.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="actions" style={{ justifyContent: "flex-end", marginTop: "16px" }}>
+                    <button type="button" onClick={() => setPendingStatusMove(null)}>Cancelar</button>
+                    <button
+                      type="button"
+                      className="primary"
+                      disabled={statusModalSprintIds.length === 0}
+                      onClick={() => {
+                        const targetStatus = pendingStatusMove;
+                        const chosenIds = [...statusModalSprintIds];
+                        setPendingStatusMove(null);
+                        void runDetailAction(() =>
+                          api(`/tasks/${identity}/move`, "POST", {
+                            version: task.version,
+                            status: targetStatus,
+                            priority: task.priority,
+                            sprint_ids: chosenIds,
+                            sprint_id: chosenIds[chosenIds.length - 1],
+                          }),
+                        ).catch(() => {});
+                      }}
+                    >
+                      Vincular e mover
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div className="actions" style={{ justifyContent: "flex-end", marginTop: "16px" }}>
+                  <button type="button" onClick={() => setPendingStatusMove(null)}>Fechar</button>
+                  <Link className="primary" to="/sprints" onClick={close}>
+                    Ir para Configuração de Sprints
+                  </Link>
+                </div>
+              )}
+            </div>
+          </>
         )}
-      </section>
-      {pendingCompletion && <div className="resolution-overlay" onClick={(event) => { if (event.target === event.currentTarget) setPendingCompletion(false); }}>
-        <section className="resolution-dialog panel" role="dialog" aria-modal="true" aria-labelledby="resolution-title">
-          <span className="eyebrow">ENCERRAMENTO DO CARD</span>
-          <h2 id="resolution-title">Registrar resolução</h2>
-          <p>Escolha o resultado que ficará no histórico e poderá ser consultado nos filtros e relatórios.</p>
-          <Label title="Resolução"><select autoFocus value={resolutionDraft} onChange={(event) => setResolutionDraft(event.target.value as NonNullable<Task["resolution"]>)}>
-            <option value="Done">Concluído</option><option value="Fixed">Corrigido</option><option value="Duplicate">Duplicado</option><option value="Won't Do">Não será feito</option><option value="Cannot Reproduce">Não reproduzido</option><option value="Other">Outro</option>
-          </select></Label>
-          <div className="actions"><button type="button" onClick={() => setPendingCompletion(false)}>Cancelar</button><button type="button" className="primary" onClick={() => {
-            setPendingCompletion(false);
-            run(() => api(`/tasks/${identity}/move`, "POST", { version: task.version, status: "done", priority: task.priority, resolution: resolutionDraft }));
-          }}>Concluir card</button></div>
-        </section>
-      </div>}
-    </div>
+      </ModalDialog>
+
+      <PromptDialog
+        open={Boolean(reopenPromptStatus)}
+        eyebrow="REABERTURA DE CARD"
+        title="Justificativa da reabertura"
+        fieldLabel="Motivo da reabertura"
+        placeholder="Descreva por que o card está sendo reaberto…"
+        confirmLabel="Reabrir card"
+        maxLength={500}
+        onCancel={() => setReopenPromptStatus(null)}
+        onConfirm={(reason) => {
+          const targetStatus = reopenPromptStatus;
+          setReopenPromptStatus(null);
+          if (!targetStatus) return;
+          void runDetailAction(() =>
+            api(`/tasks/${identity}/move`, "POST", {
+              version: task.version,
+              status: targetStatus,
+              priority: task.priority,
+              reason,
+            }),
+          ).catch(() => {});
+        }}
+      />
+
+      <PromptDialog
+        open={rejectPromptOpen}
+        eyebrow="HOMOLOGAÇÃO"
+        title="Rejeitar apontamento de horas"
+        fieldLabel="Justificativa obrigatória da rejeição"
+        placeholder="Explique o ajuste necessário…"
+        confirmLabel="Rejeitar horas"
+        maxLength={500}
+        onCancel={() => setRejectPromptOpen(false)}
+        onConfirm={(reason) => {
+          setRejectPromptOpen(false);
+          void runDetailAction(() =>
+            api(`/tasks/${identity}/approval`, "POST", {
+              version: task.version,
+              hours_version: task.hours_version,
+              approved: false,
+              reason,
+            }),
+          ).catch(() => {});
+        }}
+      />
+    </ModalDialog>
   );
 }
 
@@ -3023,27 +3562,80 @@ function TaskDevelopmentEvents({ identity }: { identity: number }) {
   );
 }
 
-function CardPlanning({ task, run }: { task: Task; run: Run }) {
+function CardPlanning({ task, run, defaultOpen = false }: { task: Task; run: Run; defaultOpen?: boolean }) {
   const releases = useQuery({ queryKey: ["releases"], queryFn: () => api<{ id: number; name: string; released_at: string | null }[]>("/releases") });
   const components = useQuery({ queryKey: ["components"], queryFn: () => api<{ id: number; name: string }[]>("/components") });
+  const candidateTasks = useQuery({
+    queryKey: ["planning-link-candidates", task.id],
+    queryFn: () => api<Task[]>("/tasks?limit=200"),
+  });
   const [releaseIds, setReleaseIds] = useState<number[]>(task.release_ids ?? []);
   const [componentIds, setComponentIds] = useState<number[]>(task.component_ids ?? []);
   const [target, setTarget] = useState("");
   const [linkType, setLinkType] = useState("blocks");
   useEffect(() => { setReleaseIds(task.release_ids ?? []); setComponentIds(task.component_ids ?? []); }, [task.id, task.version, task.release_ids, task.component_ids]);
-  return <details className="card-disclosure card-planning">
+  const hasReleasesOrComponents = (releases.data?.length ?? 0) > 0 || (components.data?.length ?? 0) > 0;
+  const linkedTaskIds = new Set((task.links ?? []).map((link) => link.task_id));
+  const selectableTargets = (candidateTasks.data ?? []).filter(
+    (candidate) => candidate.id !== task.id && !linkedTaskIds.has(candidate.id),
+  );
+  return <details className="card-disclosure card-planning" open={defaultOpen || undefined}>
     <summary>Planejamento e relações</summary>
     <div className="card-disclosure-content">
-      <div className="card-form-grid">
-        <Label title="Versões / releases"><select multiple value={releaseIds.map(String)} onChange={(event) => setReleaseIds(Array.from(event.target.selectedOptions, (item) => Number(item.value)))}>{(releases.data ?? []).map((row) => <option key={row.id} value={row.id}>{row.name}{row.released_at ? " · Publicada" : ""}</option>)}</select></Label>
-        <Label title="Componentes"><select multiple value={componentIds.map(String)} onChange={(event) => setComponentIds(Array.from(event.target.selectedOptions, (item) => Number(item.value)))}>{(components.data ?? []).map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select></Label>
-      </div>
-      <button onClick={() => run(() => api(`/tasks/${task.id}/planning-links?${new URLSearchParams([...releaseIds.map((id) => ["releases", String(id)] as [string,string]), ...componentIds.map((id) => ["components", String(id)] as [string,string])]).toString()}`, "PUT"))}>Salvar versões e componentes</button>
-      <details className="card-disclosure planning-links">
+      {hasReleasesOrComponents && (
+        <>
+          <div className="card-form-grid">
+            {(releases.data?.length ?? 0) > 0 && (
+              <Label title="Versões / releases"><select multiple value={releaseIds.map(String)} onChange={(event) => setReleaseIds(Array.from(event.target.selectedOptions, (item) => Number(item.value)))}>{(releases.data ?? []).map((row) => <option key={row.id} value={row.id}>{row.name}{row.released_at ? " · Publicada" : ""}</option>)}</select></Label>
+            )}
+            {(components.data?.length ?? 0) > 0 && (
+              <Label title="Componentes"><select multiple value={componentIds.map(String)} onChange={(event) => setComponentIds(Array.from(event.target.selectedOptions, (item) => Number(item.value)))}>{(components.data ?? []).map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select></Label>
+            )}
+          </div>
+          <button type="button" disabled={task.status === "done"} onClick={() => run(() => api(`/tasks/${task.id}/planning-links?${new URLSearchParams([...releaseIds.map((id) => ["releases", String(id)] as [string,string]), ...componentIds.map((id) => ["components", String(id)] as [string,string])]).toString()}`, "PUT"))}>Salvar versões e componentes</button>
+        </>
+      )}
+      <details className="card-disclosure planning-links" open={defaultOpen || undefined}>
         <summary>Dependências</summary>
         <div className="card-disclosure-content">
-          {(task.links ?? []).map((link) => <div key={link.id}>{activityLabel(link.activity_number)} · {link.direction === "outgoing" ? link.type : link.type === "blocks" ? "bloqueia este card" : link.type}<button className="link" onClick={() => run(() => api(`/tasks/${task.id}/links/${link.id}`, "DELETE"))}>Remover</button></div>)}
-          <div className="card-form-grid"><Label title="ID do card relacionado"><input type="number" min="1" value={target} onChange={(event) => setTarget(event.target.value)} placeholder="Ex.: 42" /></Label><Label title="Relação"><select value={linkType} onChange={(event) => setLinkType(event.target.value)}><option value="blocks">Este card bloqueia o outro</option><option value="relates">Relacionado a</option><option value="duplicates">Duplica</option></select></Label><button disabled={!target} onClick={() => run(async () => { await api(`/tasks/${task.id}/links`, "POST", { target_task_id: Number(target), link_type: linkType }); setTarget(""); })}>Adicionar relação</button></div>
+          {(task.links ?? []).map((link) => <div key={link.id}>{activityLabel(link.activity_number)} · {link.direction === "outgoing" ? link.type : link.type === "blocks" ? "bloqueia este card" : link.type}<button type="button" className="link" disabled={task.status === "done"} onClick={() => run(() => api(`/tasks/${task.id}/links/${link.id}`, "DELETE"))}>Remover</button></div>)}
+          <div className="card-form-grid">
+            <Label title="Card relacionado">
+              <select
+                aria-label="Card relacionado"
+                value={target}
+                disabled={task.status === "done" || selectableTargets.length === 0}
+                onChange={(event) => setTarget(event.target.value)}
+              >
+                <option value="">
+                  {candidateTasks.isPending
+                    ? "Carregando cards…"
+                    : selectableTargets.length
+                      ? "Selecione um card"
+                      : "Nenhum outro card disponível"}
+                </option>
+                {selectableTargets.map((candidate) => (
+                  <option key={candidate.id} value={candidate.id}>
+                    {activityLabel(candidate.activity_number)} · {candidate.title}
+                  </option>
+                ))}
+              </select>
+            </Label>
+            <Label title="Relação">
+              <select value={linkType} disabled={task.status === "done"} onChange={(event) => setLinkType(event.target.value)}>
+                <option value="blocks">Este card bloqueia o outro</option>
+                <option value="relates">Relacionado a</option>
+                <option value="duplicates">Duplica</option>
+              </select>
+            </Label>
+            <button
+              type="button"
+              disabled={task.status === "done" || !target}
+              onClick={() => run(async () => { await api(`/tasks/${task.id}/links`, "POST", { target_task_id: Number(target), link_type: linkType }); setTarget(""); })}
+            >
+              Adicionar relação
+            </button>
+          </div>
         </div>
       </details>
     </div>

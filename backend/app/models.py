@@ -130,6 +130,15 @@ class CatalogOrder(Base):
     name: Mapped[str] = mapped_column(String(160))
 
 
+class ManagerOrderAccess(Base):
+    __tablename__ = "manager_order_access"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("catalog_orders.id", ondelete="CASCADE"), primary_key=True, index=True)
+    granted_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[str] = mapped_column(String, default=now)
+
+
 class CatalogService(Base):
     __tablename__ = "catalog_services"
     __table_args__ = (Index("uq_catalog_services_name_lower", text("lower(name)"), unique=True),)

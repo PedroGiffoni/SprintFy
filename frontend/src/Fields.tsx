@@ -1,6 +1,8 @@
 import { GripVertical, ArrowUp, ArrowDown } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { roleLabel } from "./accessLabels";
+import { boardColumnsQueryOptions } from "./taskQueries";
 import {
   DndContext,
   closestCenter,
@@ -73,6 +75,13 @@ export function FieldValueForm({
   run: Run;
 }) {
   const [values, setValues] = useState(task.values);
+  const columnsQuery = useQuery(boardColumnsQueryOptions(account.active_board_id));
+  const columnTitleMap = new Map(
+    (columnsQuery.data ?? []).map((col) => [col.key, col.title]),
+  );
+  useEffect(() => {
+    setValues(task.values);
+  }, [task.id, task.version, task.values]);
   const fields = task.fields.filter((field) => field.native_key !== "used_minutes");
   if (!fields.length) return null;
   const formId = "values-form-" + task.id;
@@ -87,6 +96,7 @@ export function FieldValueForm({
             task={task}
             account={account}
             run={run}
+            columnTitleMap={columnTitleMap}
           />
         ) : (
           <Label
@@ -95,7 +105,9 @@ export function FieldValueForm({
               field.label +
               (field.required_for.length
                 ? " · obrigatório em " +
-                  field.required_for.map((status) => stages[status]).join(", ")
+                  field.required_for
+                    .map((status) => columnTitleMap.get(status) ?? stages[status] ?? status)
+                    .join(", ")
                 : "")
             }
           >
@@ -118,16 +130,18 @@ export function FieldValueForm({
         onSubmit={(event) => {
           event.preventDefault();
           const editable = Object.fromEntries(
-            Object.entries(values).filter(([id]) => {
+            Object.entries(values).filter(([id, val]) => {
               const field = task.fields.find((row) => row.id === id);
               return (
                 field &&
                 field.type !== "native" &&
-                field.editable_by.includes(account.role)
+                field.editable_by.includes(account.role) &&
+                JSON.stringify(val) !== JSON.stringify(task.values[id])
               );
             }),
           );
-          run(() =>
+          if (!Object.keys(editable).length) return;
+          void run(() =>
             api(`/tasks/${task.id}/values`, "PUT", {
               version: task.version,
               values: editable,
@@ -156,15 +170,22 @@ function NativeField({
   task,
   account,
   run,
+  columnTitleMap,
 }: {
   field: Field;
   task: Task;
   account: Account;
   run: Run;
+  columnTitleMap?: Map<string, string>;
 }) {
   const key = field.native_key;
   const isHours = key === "estimated_minutes" || key === "used_minutes";
   const [value, setValue] = useState(isHours ? hourInput(task[key]) : "");
+  useEffect(() => {
+    setValue(isHours ? hourInput(task[key]) : "");
+  }, [task.id, task.version, key, isHours]);
+  const hoursStageAllowed =
+    task.status === "todo" || task.status === "production" || task.status === "review";
   if (isHours && account.role === "supplier")
     return (
       <form
@@ -197,15 +218,16 @@ function NativeField({
             value={value}
             inputMode="decimal"
             onChange={(event) => setValue(event.target.value)}
-            disabled={task.status === "done" || task.approval === "approved"}
+            disabled={!hoursStageAllowed || task.approval === "approved"}
           />
         </Label>
         <small>
-          Campo nativo · horas decimais ou HH:MM · preenchimento exclusivo do
-          profissional.
+          {hoursStageAllowed
+            ? "Campo nativo · horas decimais ou HH:MM · preenchimento exclusivo do profissional."
+            : "Disponível para preenchimento a partir da etapa A fazer."}
         </small>
         <button
-          disabled={task.status === "done" || task.approval === "approved"}
+          disabled={!hoursStageAllowed || task.approval === "approved"}
         >
           Salvar {field.label}
         </button>
@@ -214,11 +236,11 @@ function NativeField({
   const raw = key ? task[key] : "";
   const display =
     key === "status"
-      ? stages[String(raw)]
+      ? (columnTitleMap?.get(String(raw)) ?? stages[String(raw)] ?? String(raw))
       : key === "approval"
-        ? approvals[String(raw)]
+        ? (approvals[String(raw)] ?? String(raw))
         : isHours
-          ? String(Number(raw) / 60) + " h"
+          ? `${hourInput(Number(raw))} h`
           : (raw ?? "Não definido");
   return (
     <Label title={field.label + " · nativo"}>
@@ -249,7 +271,7 @@ function FieldInput({
         field.type === "user"
           ? "/directory/users"
           : field.type === "supplier"
-            ? "/suppliers"
+            ? "/suppliers?active=true"
             : `/tasks/${taskId}/attachments`,
       ),
     enabled:
@@ -307,6 +329,7 @@ function FieldInput({
       <textarea
         form={formId}
         disabled={disabled}
+        maxLength={10000}
         value={value ?? ""}
         onChange={(event) => change(event.target.value)}
       />
@@ -362,15 +385,21 @@ function SortableField({
 }
 export function FieldBuilder({ task, run }: { task: Task; run: Run }) {
   const [fields, setFields] = useState<Field[]>(task.fields);
+  const [dirty, setDirty] = useState(false);
   const [preview, setPreview] = useState(false);
+  const columnsQuery = useQuery(boardColumnsQueryOptions());
   const schemaQuery = useQuery({
     queryKey: ["card-schema", task.id, task.version],
-    queryFn: async () => {
-      const schema = await api<{ fields: Field[] }>(`/tasks/${task.id}/schema`);
-      setFields(schema.fields);
-      return schema;
-    },
+    queryFn: () => api<{ fields: Field[] }>(`/tasks/${task.id}/schema`),
   });
+  useEffect(() => {
+    setDirty(false);
+  }, [task.id, task.version]);
+  useEffect(() => {
+    if (schemaQuery.data && !dirty) {
+      setFields(schemaQuery.data.fields);
+    }
+  }, [schemaQuery.data, dirty]);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor, {
@@ -387,11 +416,13 @@ export function FieldBuilder({ task, run }: { task: Task; run: Run }) {
       </div>
     );
   function update(id: string, patch: Partial<Field>) {
+    setDirty(true);
     setFields(
       fields.map((field) => (field.id === id ? { ...field, ...patch } : field)),
     );
   }
   function add(key: string) {
+    if (task.status === "done" || fields.length >= 40) return;
     if (key.startsWith("native:")) {
       const nativeKey = key.slice(7) as NonNullable<Field["native_key"]>;
       if (
@@ -401,8 +432,10 @@ export function FieldBuilder({ task, run }: { task: Task; run: Run }) {
         )
       )
         return;
+      setDirty(true);
       setFields([...fields, nativeDefinition(nativeKey)]);
-    } else if (fieldTypes[key])
+    } else if (fieldTypes[key]) {
+      setDirty(true);
       setFields([
         ...fields,
         {
@@ -415,6 +448,7 @@ export function FieldBuilder({ task, run }: { task: Task; run: Run }) {
           editable_by: ["admin", "manager", "supplier"],
         },
       ]);
+    }
   }
   function libraryButton(key: string, label: string) {
     return (
@@ -467,24 +501,35 @@ export function FieldBuilder({ task, run }: { task: Task; run: Run }) {
         )}
       </div>
       <div className="actions">
-        <button onClick={() => setPreview(!preview)}>
+        <button type="button" onClick={() => setPreview(!preview)}>
           {preview ? "Editar configuração" : "Pré-visualizar"}
         </button>
         <button
+          type="button"
           className="primary"
-          onClick={() =>
-            run(() =>
-              api(`/tasks/${task.id}/schema`, "PUT", {
+          disabled={task.status === "done"}
+          onClick={() => {
+            const sanitized = fields.map((field) => ({
+              ...field,
+              label: field.label.trim().slice(0, 100) || "Campo",
+              options: field.options.map((opt) => opt.trim()).filter(Boolean).slice(0, 100),
+            }));
+            void run(async () => {
+              await api(`/tasks/${task.id}/schema`, "PUT", {
                 version: task.version,
-                fields,
+                fields: sanitized,
                 values: {},
-              }),
-            )
-          }
+              });
+              setDirty(false);
+            });
+          }}
         >
           Salvar configuração
         </button>
       </div>
+      {task.status === "done" && (
+        <small className="muted">Reabra a atividade para alterar a configuração de campos.</small>
+      )}
       {preview ? (
         fields.map((field) => (
           <Label key={field.id} title={field.label}>
@@ -532,6 +577,7 @@ export function FieldBuilder({ task, run }: { task: Task; run: Run }) {
                 <div>
                   <Label title="Rótulo">
                     <input
+                      maxLength={100}
                       value={field.label}
                       onChange={(event) =>
                         update(field.id, { label: event.target.value })
@@ -593,7 +639,10 @@ export function FieldBuilder({ task, run }: { task: Task; run: Run }) {
                           })
                         }
                       >
-                        {Object.entries(stages).map(([id, label]) => (
+                        {(columnsQuery.data?.length
+                          ? columnsQuery.data.map((col) => [col.key, col.title] as const)
+                          : Object.entries(stages)
+                        ).map(([id, label]) => (
                           <option key={id} value={id}>
                             {label}
                           </option>
@@ -630,7 +679,9 @@ export function FieldBuilder({ task, run }: { task: Task; run: Run }) {
                           >
                             {["admin", "manager", "supplier"].map(
                               (role) => (
-                                <option key={role}>{role}</option>
+                                <option key={role} value={role}>
+                                  {roleLabel(role)}
+                                </option>
                               ),
                             )}
                           </select>
@@ -640,25 +691,31 @@ export function FieldBuilder({ task, run }: { task: Task; run: Run }) {
                   </div>
                   <div className="actions">
                     <button
+                      type="button"
                       disabled={index === 0}
-                      onClick={() =>
-                        setFields(arrayMove(fields, index, index - 1))
-                      }
+                      onClick={() => {
+                        setDirty(true);
+                        setFields(arrayMove(fields, index, index - 1));
+                      }}
                     >
                       <ArrowUp size={16} aria-hidden="true" /> Subir
                     </button>
                     <button
+                      type="button"
                       disabled={index === fields.length - 1}
-                      onClick={() =>
-                        setFields(arrayMove(fields, index, index + 1))
-                      }
+                      onClick={() => {
+                        setDirty(true);
+                        setFields(arrayMove(fields, index, index + 1));
+                      }}
                     >
                       <ArrowDown size={16} aria-hidden="true" /> Descer
                     </button>
                     <button
-                      onClick={() =>
-                        setFields(fields.filter((row) => row.id !== field.id))
-                      }
+                      type="button"
+                      onClick={() => {
+                        setDirty(true);
+                        setFields(fields.filter((row) => row.id !== field.id));
+                      }}
                     >
                       Remover campo
                     </button>

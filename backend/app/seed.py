@@ -3,7 +3,7 @@
 import os
 from sqlalchemy import select
 from .db import SessionLocal
-from .models import User, Role, Permission, Supplier, Rate, Task, Sprint, Board, BoardMember
+from .models import User, Role, Permission, Supplier, Rate, Task, Sprint, Board, BoardMember, CatalogOrder, ManagerOrderAccess
 from .security import hasher, PERMISSIONS
 from .services import set_supplier
 
@@ -68,6 +68,11 @@ def run():
             board.author_id = users["admin"].id
         for row in users.values():
             db.add(BoardMember(board_id=board.id, user_id=row.id, granted_by=users["admin"].id))
+        order = db.scalar(select(CatalogOrder).where(CatalogOrder.code == board.order_code))
+        if order:
+            for row in users.values():
+                if row.role == "manager":
+                    db.add(ManagerOrderAccess(user_id=row.id, order_id=order.id, granted_by=users["admin"].id))
         supplier = Supplier(
             name="Ana Exemplo",
             function="Desenvolvimento",

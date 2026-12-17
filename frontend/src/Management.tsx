@@ -1,6 +1,7 @@
 import "./professional-form.css";
 import "./board-dialog.css";
 import { FormDialog } from "./FormDialog";
+import { ManagerOrderPicker } from "./ManagerOrderPicker";
 import { ROLE_LABELS as roleLabels, permissionLabel } from "./accessLabels";
 import { confirmAction } from "./confirmAction";
 import { Link } from "react-router-dom";
@@ -520,7 +521,7 @@ const accountProfileDescriptions = {
   admin: "Perfil do Sebrae: administra usuários e configurações e é o único que pode aprovar ou rejeitar horas.",
 };
 
-export function Administration({ run, adminId, activeBoardId }: { run: Run; adminId?: number; activeBoardId: number }) {
+export function Administration({ run, adminId }: { run: Run; adminId?: number; activeBoardId: number }) {
   const users = useQuery({
     queryKey: ["users"],
     queryFn: () => api<any[]>("/users"),
@@ -530,6 +531,8 @@ export function Administration({ run, adminId, activeBoardId }: { run: Run; admi
     queryFn: () => api<string[]>("/permissions"),
   });
   const [role, setRole] = useState<keyof typeof accountProfileDescriptions>("supplier");
+  const orderCatalog = useWorkCatalog(adminId !== undefined);
+  const [managerOrderIds, setManagerOrderIds] = useState<number[]>([]);
   const professionals = useQuery({ queryKey: ["professionals"], queryFn: () => api<Professional[]>("/professionals"), enabled: adminId !== undefined });
   const boards = useQuery({ queryKey: ["boards"], queryFn: () => api<ManagedBoard[]>("/boards"), enabled: adminId !== undefined });
   const activeBoards = (boards.data ?? []).filter((board) => board.active);
@@ -548,17 +551,18 @@ export function Administration({ run, adminId, activeBoardId }: { run: Run; admi
     event.preventDefault();
     const values = Object.fromEntries(new FormData(event.currentTarget));
     run(async () => {
-      if (editing) await api(`/users/${editing.id}/grants`, "PUT", selected);
+      if (editing) await api(`/users/${editing.id}/manager-access`, "PUT", { grants: selected, order_ids: managerOrderIds });
       else
         await api("/users", "POST", {
           username: values.username,
           password: values.password,
           role,
-          ...(role === "manager" && { board_id: Number(values.board_id) }),
+          ...(role === "manager" && { order_ids: managerOrderIds }),
           ...(role === "supplier" && { professional_id: Number(values.professional_id) }),
         });
       setEditing(null);
       setSelected([]);
+      setManagerOrderIds([]);
     });
   };
   return (
@@ -569,7 +573,7 @@ export function Administration({ run, adminId, activeBoardId }: { run: Run; admi
       <form className="inline-form" onSubmit={submit}>
         <h3>
           {editing
-            ? "Permissões de " + editing.username
+            ? "Acessos de " + editing.username
             : "Criar conta individual"}
         </h3>
         {!editing && (
@@ -609,13 +613,14 @@ export function Administration({ run, adminId, activeBoardId }: { run: Run; admi
         )}
         {!editing && role === "supplier" && adminId !== undefined && professionals.data &&
           <ProfessionalAccessFields professionals={professionals.data} />}
-        {!editing && role === "manager" && boards.data &&
-          <Label title="Quadro para acesso">
-            <select name="board_id" required defaultValue={activeBoards.some((board) => board.id === activeBoardId) ? activeBoardId : ""}>
-              <option value="">Selecione um quadro ativo</option>
-              {activeBoards.map((board) => <option key={board.id} value={board.id}>{board.name}</option>)}
-            </select>
-          </Label>}
+        {((!editing && role === "manager") || editing?.role === "manager") && <ManagerOrderPicker
+          orders={orderCatalog.data?.orders ?? []}
+          selected={managerOrderIds}
+          onChange={setManagerOrderIds}
+          loading={orderCatalog.isPending}
+          failed={orderCatalog.isError}
+          onRetry={() => void orderCatalog.refetch()}
+        />}
         {editing && (
           <fieldset>
             <legend>Permissões explícitas</legend>
@@ -638,11 +643,11 @@ export function Administration({ run, adminId, activeBoardId }: { run: Run; admi
             </div>
           </fieldset>
         )}
-        <button className="primary" disabled={!editing && (adminId === undefined || (role === "manager" && !boards.data) || (role === "supplier" && !professionals.data))}>
-          {editing ? "Salvar permissões" : "Criar usuário"}
+        <button className="primary" disabled={adminId === undefined || ((!editing && role === "manager" || editing?.role === "manager") && (orderCatalog.isPending || orderCatalog.isError)) || (!editing && (role === "manager" && !managerOrderIds.length || role === "supplier" && !professionals.data))}>
+          {editing ? "Salvar acessos" : "Criar usuário"}
         </button>
         {editing && (
-          <button type="button" onClick={() => setEditing(null)}>
+          <button type="button" onClick={() => { setEditing(null); setSelected([]); setManagerOrderIds([]); }}>
             Cancelar
           </button>
         )}
@@ -699,6 +704,7 @@ export function Administration({ run, adminId, activeBoardId }: { run: Run; admi
                 </td>
                 <td>
                   {roleLabels[user.role] ?? user.role}
+                  {user.role === "manager" && <div className="muted">{(orderCatalog.data?.orders ?? []).filter((order) => (user.order_ids ?? []).includes(order.id)).map((order) => order.code).join(", ") || "Sem O.S. atribuída"}</div>}
                   {user.role === "supplier" && professionals.data && boards.data && <div className="muted">
                     {linkedProfessional(user.id)?.active
                       ? activeBoards.some((board) => board.members.some((member) => member.id === user.id)) ? "Acesso liberado" : "Sem quadro ativo"
@@ -714,6 +720,7 @@ export function Administration({ run, adminId, activeBoardId }: { run: Run; admi
                       onClick={() => {
                         setEditing(user);
                         setSelected(user.grants.filter((permission: string) => permission !== "approve_hours"));
+                        setManagerOrderIds(user.order_ids ?? (orderCatalog.data?.orders ?? []).filter((order) => activeBoards.some((board) => board.order_code === order.code && board.members.some((member) => member.id === user.id))).map((order) => order.id));
                       }}
                     >
                       Configurar acesso

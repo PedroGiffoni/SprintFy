@@ -1,5 +1,5 @@
 import { confirmAction } from "./confirmAction";
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { FormDialog } from "./FormDialog";
 import { roleLabel } from "./accessLabels";
 import "./board-dialog.css";
@@ -29,6 +29,18 @@ interface UserOption {
 }
 
 const PLAN_COLORS = ["#005EB8", "#00856A", "#6D28D9", "#B45309", "#0F766E", "#1D4ED8"];
+
+function useCompactPlans() {
+  const [compact, setCompact] = useState(() => window.matchMedia?.("(max-width: 760px)").matches ?? false);
+  useEffect(() => {
+    const media = window.matchMedia?.("(max-width: 760px)");
+    if (!media) return;
+    const changed = () => setCompact(media.matches);
+    media.addEventListener("change", changed);
+    return () => media.removeEventListener("change", changed);
+  }, []);
+  return compact;
+}
 
 function loadPinned(userId: number): number[] {
   try {
@@ -62,6 +74,7 @@ export function PlansView({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const canManage = account.role === "admin" || account.role === "manager";
+  const compact = useCompactPlans();
   const [filter, setFilter] = useState<PlanFilter>("recent");
   const [search, setSearch] = useState("");
   const [pinnedIds, setPinnedIds] = useState<number[]>(() => loadPinned(account.id));
@@ -225,6 +238,7 @@ export function PlansView({
         <label className="plans-search">
           <Search size={15} aria-hidden="true" />
           <input
+            type="search"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             placeholder="Buscar quadro ou O.S.…"
@@ -331,6 +345,28 @@ export function PlansView({
         <Empty>{errorMessage ?? "Não foi possível carregar os quadros."}</Empty>
       ) : filtered.length === 0 ? (
         <Empty>Nenhum quadro encontrado neste filtro.</Empty>
+      ) : compact ? (
+        <ul className="plans-mobile-list" aria-label="Quadros disponíveis">
+          {filtered.map((board, index) => {
+            const shared = board.privacy === "shared" || (board.member_count ?? board.members?.length ?? 0) > 0;
+            const pinned = pinnedIds.includes(board.id);
+            const members = (board.members ?? []).slice(0, 3).map((member) => member.professional_name ?? member.username);
+            const extraMembers = Math.max(0, (board.members?.length ?? 0) - members.length);
+            return <li className="plans-mobile-card" key={board.id}>
+              <div className="plans-mobile-card-heading">
+                <span className="plans-badge-icon" style={{ background: PLAN_COLORS[(board.id || index) % PLAN_COLORS.length] }} aria-hidden="true"><Kanban size={18} /></span>
+                <button type="button" className="plans-mobile-open" onClick={() => openPlan(board)}><strong>{board.name}</strong>{board.order_code && <span className="plans-os-tag">{board.order_code}</span>}</button>
+                <button type="button" className={`plans-pin-btn${pinned ? " pinned" : ""}`} aria-label={`${pinned ? "Desafixar" : "Fixar"} ${board.name}`} aria-pressed={pinned} onClick={() => togglePin(board.id)}><Pin size={18} aria-hidden="true" /></button>
+              </div>
+              <dl className="plans-mobile-details">
+                <div><dt>Privacidade</dt><dd className="plans-privacy">{shared ? <Users size={16} aria-hidden="true" /> : <Lock size={16} aria-hidden="true" />}{shared ? "Compartilhado" : "Somente você"}</dd></div>
+                <div><dt>Acessado por você</dt><dd>{board.id === account.active_board_id ? "Agora mesmo" : board.created_at ? new Date(board.created_at).toLocaleDateString("pt-BR") : "—"}</dd></div>
+                {(members.length > 0 || (board.member_count ?? 0) > 0) && <div className="plans-mobile-members"><dt>Compartilhado com</dt><dd>{members.length ? `${members.join(", ")}${extraMembers ? ` e mais ${extraMembers}` : ""}` : `${board.member_count} ${board.member_count === 1 ? "pessoa" : "pessoas"}`}</dd></div>}
+              </dl>
+              {canManage && <div className="plans-mobile-actions"><button type="button" onClick={() => openShare(board)}><Share2 size={16} aria-hidden="true" />Compartilhar</button>{!board.is_default && <button type="button" className="danger" aria-label={`Excluir quadro ${board.name}`} onClick={() => removePlan(board)}><Trash2 size={16} aria-hidden="true" />Excluir</button>}</div>}
+            </li>;
+          })}
+        </ul>
       ) : (
         <div className="panel plans-table-panel">
           <div className="table-wrap">

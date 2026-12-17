@@ -6,9 +6,9 @@ from sqlalchemy import select
 from pydantic import Field
 from .db import get_db
 from .automation import run_automations
-from .models import Attachment, Comment, Supplier, User
+from .models import Attachment, Comment, Supplier, Task, User
 from .schemas import Input
-from .security import current_user, allowed
+from .security import current_user, allowed, list_visible_boards, supplier_for
 from .services import get_task, fail, audit
 
 router = APIRouter(prefix="/api/v1")
@@ -109,8 +109,10 @@ def comments(identity: int, user=Depends(current_user), db=Depends(get_db)):
 
 @router.post("/tasks/{identity}/comments", status_code=201)
 def add_comment(identity: int, data: CommentInput, user=Depends(current_user), db=Depends(get_db)):
-    task = get_task(db, user, identity, True)
+    task = get_task(db, user, identity, True, for_update=True)
     can_write(user)
+    if task.status == "done":
+        fail("Reabra a atividade antes de comentar.", 409)
     row = Comment(task_id=identity, body=data.body, author_id=user.id)
     db.add(row)
     db.flush()
@@ -144,7 +146,7 @@ async def add_attachment(
     user=Depends(current_user),
     db=Depends(get_db),
 ):
-    task = get_task(db, user, identity, True)
+    task = get_task(db, user, identity, True, for_update=True)
     can_write(user)
     if task.status == "done":
         fail("Reabra a atividade antes de anexar.", 409)
@@ -184,12 +186,46 @@ async def add_attachment(
     return {"id": row.id}
 
 
+@router.delete("/tasks/{identity}/attachments/{attachment_id}")
+def delete_attachment(
+    identity: int,
+    attachment_id: int,
+    user=Depends(current_user),
+    db=Depends(get_db),
+):
+    task = get_task(db, user, identity, True, for_update=True)
+    can_write(user)
+    if task.status == "done":
+        fail("Reabra a atividade antes de remover anexos.", 409)
+    row = db.get(Attachment, attachment_id)
+    if not row or row.task_id != identity:
+        fail("Anexo não encontrado.", 404)
+    if user.role == "supplier" and row.author_id != user.id:
+        fail("Você só pode remover anexos enviados por você.", 403)
+    if user.role == "manager" and row.author_id != user.id and not allowed(user, "create_tasks"):
+        fail("Permissão insuficiente para remover este anexo.", 403)
+    audit(db, user, "task", task.id, "attachment_removed", attachment_id=row.id, name=row.name)
+    db.delete(row)
+    db.commit()
+    return {"ok": True}
+
+
 @router.get("/attachments/{identity}")
 def download_attachment(identity: int, user=Depends(current_user), db=Depends(get_db)):
     row = db.get(Attachment, identity)
     if not row:
         fail("Anexo não encontrado.", 404)
-    get_task(db, user, row.task_id)
+    visible_boards = [board.id for board in list_visible_boards(db, user)]
+    task_query = select(Task).execution_options(skip_board_scope=True).where(
+        Task.id == row.task_id,
+        Task.board_id.in_(visible_boards),
+        Task.archived.is_(False),
+    )
+    if user.role == "supplier":
+        professional = supplier_for(db, user)
+        task_query = task_query.where(Task.supplier_id == (professional.id if professional else -1))
+    if not db.scalar(task_query):
+        fail("Atividade não encontrada.", 404, "NOT_FOUND")
     return Response(
         row.content,
         media_type="application/octet-stream",

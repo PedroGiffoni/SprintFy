@@ -43,7 +43,7 @@ const Reports = lazy(() => import("./Analytics").then(({ Reports }) => ({ defaul
 
 const analyticsFallback = <div role="status"><Empty>Carregando visualização…</Empty></div>;
 
-export type Run = (action: () => Promise<unknown>) => Promise<void>;
+export type Run = (action: () => Promise<unknown>, options?: { rethrow?: boolean }) => Promise<void>;
 type SavedFilter = { id: number; name: string; query: string; shared: boolean; shared_roles: string[]; shared_group_ids: number[]; owner_id: number; updated_at: string };
 export function Label({
   title,
@@ -214,7 +214,7 @@ export default function App() {
   const [hoursError, setHoursError] = useState("");
   const hoursErrorTrigger = useRef<HTMLElement | null>(null);
   const [busy, setBusy] = useState(false);
-  const [opened, setOpened] = useState<Task | null>(null);
+  const [openedTaskId, setOpenedTaskId] = useState<number | null>(null);
   const [jqlDraft, setJqlDraft] = useState("");
   const [jqlApplied, setJqlApplied] = useState("");
   const [selectedSavedFilterId, setSelectedSavedFilterId] = useState("");
@@ -264,7 +264,7 @@ export default function App() {
     queryFn: () => api<PlanBoard[]>("/boards"),
     enabled: account !== null,
   });
-  const run: Run = async (action) => {
+  const run: Run = async (action, options) => {
     const trigger = document.activeElement as HTMLElement | null;
     setBusy(true);
     setNotice(null);
@@ -276,12 +276,17 @@ export default function App() {
       setNotice({ message: "Operação realizada.", kind: "success", id: ++noticeSequence.current });
     } catch (error) {
       const message = (error as Error).message;
+      if (/outra sessão|versão/i.test(message)) {
+        void client.invalidateQueries({ queryKey: ["task"] });
+        void client.invalidateQueries({ queryKey: ["tasks"] });
+      }
       if (/Preencha as horas (previstas|utilizadas)/i.test(message)) {
         hoursErrorTrigger.current = trigger;
         setHoursError(message);
       } else {
         setNotice({ message, kind: "error", id: ++noticeSequence.current });
       }
+      if (options?.rethrow) throw error;
     } finally {
       setBusy(false);
     }
@@ -674,7 +679,7 @@ export default function App() {
                   onShareBoard={() => navigate("/planos")}
                   onDeleteBoard={canDeleteActiveBoard ? deleteActiveBoard : undefined}
                   run={run}
-                  open={setOpened}
+                  open={(task) => setOpenedTaskId(task.id)}
                 />
               }
             />
@@ -685,10 +690,12 @@ export default function App() {
                   <TaskList
                     query={params.toString()}
                     suppliers={suppliers.data ?? []}
-                    canCreate={can("create_tasks")}
+                    canCreate={account.role === "supplier" || can("create_tasks")}
+                    selfAssigned={account.role === "supplier"}
+                    boardId={account.active_board_id}
                     canDelete={true}
                     run={run}
-                    open={setOpened}
+                    open={(task) => setOpenedTaskId(task.id)}
                   />
                 ) : (
                   <Navigate to="/planos" replace />
@@ -706,8 +713,9 @@ export default function App() {
                   }).toString()}
                   suppliers={suppliers.data ?? []}
                   canCreate={false}
+                  boardId={account.active_board_id}
                   run={run}
-                  open={setOpened}
+                  open={(task) => setOpenedTaskId(task.id)}
                 />
               }
             />
@@ -726,7 +734,7 @@ export default function App() {
                   onShareBoard={() => navigate("/planos")}
                   onDeleteBoard={canDeleteActiveBoard ? deleteActiveBoard : undefined}
                   run={run}
-                  open={setOpened}
+                  open={(task) => setOpenedTaskId(task.id)}
                 />
               }
             />
@@ -813,13 +821,15 @@ export default function App() {
           </Suspense>
         </main>
       </AppShell>
-      {opened && (
+      {openedTaskId !== null && (
         <TaskDetail
-          identity={opened.id}
+          key={openedTaskId}
+          identity={openedTaskId}
           account={account}
           suppliers={suppliers.data ?? []}
           run={run}
-          close={() => setOpened(null)}
+          onOpenTask={(nextId) => setOpenedTaskId(nextId)}
+          close={() => setOpenedTaskId(null)}
         />
       )}
     </>
