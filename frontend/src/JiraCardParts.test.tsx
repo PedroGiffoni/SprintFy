@@ -1,13 +1,18 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  JiraActivityFeed,
+  JiraAttachmentsSection,
   JiraRichContent,
   JiraRichTextarea,
   plainDescriptionPreview,
+  type JiraChatComment,
+  type QueuedMessage,
 } from "./JiraCardParts";
 import { JiraSubtasksSection } from "./JiraSubtasksSection";
+import { ModalDialog } from "./ModalDialog";
 import { api } from "./api";
 import type { Supplier, Task } from "./types";
 
@@ -263,5 +268,113 @@ describe("JiraSubtasksSection", () => {
         }),
       );
     });
+  });
+});
+
+describe("Espaço da descrição, chat Mensagens e cancelamento de anexo", () => {
+  it("omite o rodapé vazio na descrição e mantém botão de voz na barra superior", () => {
+    const { container } = render(<ControlledRichEditor />);
+    expect(container.querySelector(".jira-comment-composer-footer")).toBeNull();
+    const toolbar = screen.getByRole("toolbar", { name: "Formatação de texto" });
+    expect(toolbar.querySelector(".jira-mic-btn")).not.toBeNull();
+  });
+
+  it("exibe mensagens em sequência com foto do autor, recolhe quando > 3 e permite fila na criação", async () => {
+    const remoteComments: JiraChatComment[] = [
+      { id: 1, body: "Primeira mensagem", author_id: 4, author_name: "Ana Silva", author_role: "supplier", author_photo_url: "/api/v1/tasks/50/comments/1/author-photo?v=1", created_at: "2026-12-01T10:00:00Z" },
+      { id: 2, body: "Segunda mensagem", author_id: 2, author_name: "Bruno Gestor", author_role: "manager", author_photo_url: null, created_at: "2026-12-01T10:05:00Z" },
+      { id: 3, body: "Terceira mensagem", author_id: 4, author_name: "Ana Silva", author_role: "supplier", author_photo_url: "/api/v1/tasks/50/comments/3/author-photo?v=1", created_at: "2026-12-01T10:10:00Z" },
+      { id: 4, body: "Quarta mensagem", author_id: 1, author_name: "Carlos Admin", author_role: "admin", author_photo_url: null, created_at: "2026-12-01T10:15:00Z" },
+    ];
+    vi.mocked(api).mockImplementation(async (path) => {
+      if (path === "/tasks/50/comments") return remoteComments;
+      return [];
+    });
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <JiraActivityFeed
+          taskId={50}
+          canViewHistory={false}
+          avatarInitial={(name) => name[0] ?? "?"}
+          avatarColor={() => "#005EB8"}
+          roleLabels={{ admin: "Admin", manager: "Gestor", supplier: "Profissional" }}
+        />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByText("Quarta mensagem")).toBeInTheDocument());
+    // Por padrão, apenas as 3 últimas mensagens ficam visíveis e a primeira recolhida
+    expect(screen.queryByText("Primeira mensagem")).not.toBeInTheDocument();
+    expect(screen.getByText("Segunda mensagem")).toBeInTheDocument();
+    expect(screen.getByText("Terceira mensagem")).toBeInTheDocument();
+    const photo = screen.getByAltText("Ana Silva") as HTMLImageElement;
+    expect(photo.getAttribute("src")).toContain("/author-photo");
+
+    const expandBtn = screen.getByRole("button", { name: /Mostrar 1 mensagem anterior/i });
+    fireEvent.click(expandBtn);
+    expect(screen.getByText("Primeira mensagem")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Recolher mensagens anteriores/i })).toBeInTheDocument();
+
+    // Modo criação (taskId = null) com fila local
+    function QueuedChatHarness() {
+      const [queued, setQueued] = useState<QueuedMessage[]>([]);
+      const [draft, setDraft] = useState("");
+      return (
+        <JiraActivityFeed
+          taskId={null}
+          currentUser={{ name: "Ana Criadora", photo_url: "/api/v1/me/profile/photo?v=2", role: "supplier" }}
+          queuedMessages={queued}
+          onQueueMessage={(body) =>
+            setQueued((cur) => [...cur, { id: String(cur.length + 1), body, created_at: new Date().toISOString() }])
+          }
+          draftValue={draft}
+          onDraftChange={setDraft}
+          avatarInitial={(name) => name[0] ?? "?"}
+          avatarColor={() => "#005EB8"}
+          roleLabels={{ supplier: "Profissional" }}
+        />
+      );
+    }
+    const client2 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client2}>
+        <QueuedChatHarness />
+      </QueryClientProvider>,
+    );
+    const input = screen.getAllByLabelText("Escrever mensagem")[1];
+    fireEvent.change(input, { target: { value: "Mensagem inicial da criação" } });
+    fireEvent.click(screen.getAllByRole("button", { name: "Enviar" })[1]);
+    expect(screen.getByText("Mensagem inicial da criação")).toBeInTheDocument();
+    expect(screen.getByAltText("Ana Criadora")).toHaveAttribute("src", "/api/v1/me/profile/photo?v=2");
+  });
+
+  it("não fecha o modal pai quando o usuário cancela o seletor de anexos no Edge", () => {
+    const onRequestClose = vi.fn();
+    const onPickerCancel = vi.fn();
+    function AttachmentInModal() {
+      const fileInputRef = useRef<HTMLInputElement>(null);
+      return (
+        <ModalDialog open ariaLabel="Modal de teste" onRequestClose={onRequestClose}>
+          <JiraAttachmentsSection
+            taskId={null}
+            fileInputRef={fileInputRef}
+            forceOpen
+            onPickerCancel={onPickerCancel}
+          />
+        </ModalDialog>
+      );
+    }
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <AttachmentInModal />
+      </QueryClientProvider>,
+    );
+    const fileInput = screen.getByLabelText("Selecionar anexo");
+    fireEvent(fileInput, new Event("cancel", { bubbles: true }));
+    expect(onPickerCancel).toHaveBeenCalledTimes(1);
+    expect(onRequestClose).not.toHaveBeenCalled();
   });
 });

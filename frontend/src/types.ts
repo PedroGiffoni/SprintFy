@@ -1,6 +1,8 @@
 export interface Account {
   id: number;
   username: string;
+  display_name?: string;
+  photo_url?: string | null;
   role: string;
   permissions: string[];
   csrf: string;

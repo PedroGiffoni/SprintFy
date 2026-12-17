@@ -227,3 +227,47 @@ def test_audit_endpoint_entity_permissions(clients):
     assert clients["admin"].get("/api/v1/audit?entity=invalid_entity&identity=1").status_code in (400, 422)
     assert clients["manager"].get("/api/v1/audit?entity=user&identity=1").status_code == 403
     assert clients["admin"].get("/api/v1/audit?entity=user&identity=1").status_code == 200
+
+
+def test_comment_author_photo_across_boards(clients):
+    with contextmanager(app.dependency_overrides[get_db])() as db:
+        db.add(Board(id=2, name="Quadro Chat", order_code="OS 01", author_id=1))
+        db.flush()
+        db.add_all([BoardMember(board_id=2, user_id=2, granted_by=1), BoardMember(board_id=2, user_id=4, granted_by=1)])
+        db.commit()
+
+    photo_res = clients["supplier"].put(
+        "/api/v1/me/profile/photo",
+        content=PNG,
+        headers={"Content-Type": "image/png"},
+    )
+    assert photo_res.status_code == 200, photo_res.text
+
+    created = create_card(clients, board=2)
+    assert created.status_code == 201
+    task_id = created.json()["id"]
+
+    msg = clients["supplier"].post(
+        f"/api/v1/tasks/{task_id}/comments",
+        headers={"X-Board-ID": "2"},
+        json={"body": "Mensagem com foto do autor"},
+    )
+    assert msg.status_code == 201
+
+    list_res = clients["manager"].get(
+        f"/api/v1/tasks/{task_id}/comments",
+        headers={"X-Board-ID": "2"},
+    )
+    assert list_res.status_code == 200
+    items = list_res.json()
+    assert len(items) == 1
+    assert items[0]["author_photo_url"].startswith(f"/api/v1/tasks/{task_id}/comments/{items[0]['id']}/author-photo")
+
+    photo_url = items[0]["author_photo_url"]
+    # Photo URL works without X-Board-ID for authorized users and returns 404 for unauthorized
+    for role in ("admin", "manager", "supplier"):
+        dl = clients[role].get(photo_url)
+        assert dl.status_code == 200, (role, dl.text)
+        assert dl.content == PNG
+    assert clients["no_grant"].get(photo_url).status_code == 404
+    assert clients["other"].get(photo_url).status_code == 404

@@ -4,6 +4,7 @@ import {
   Calendar,
   CheckSquare,
   ChevronDown,
+  ChevronUp,
   Code,
   Download,
   Eye,
@@ -16,6 +17,7 @@ import {
   Link2,
   List,
   ListOrdered,
+  MessageSquare,
   Mic,
   MicOff,
   Minus,
@@ -60,6 +62,13 @@ export interface JiraChatComment {
   author_id: number;
   author_name?: string;
   author_role?: string;
+  author_photo_url?: string | null;
+  created_at: string;
+}
+
+export interface QueuedMessage {
+  id: string;
+  body: string;
   created_at: string;
 }
 
@@ -883,20 +892,22 @@ export function JiraRichTextarea({
           <Redo2 size={14} aria-hidden="true" />
         </button>
 
-        <button
-          type="button"
-          className="jira-rich-tool-btn"
-          style={{ marginLeft: "auto" }}
-          title={previewMode ? "Voltar à edição" : "Visualizar formatação e ícones"}
-          aria-label={previewMode ? "Editar texto" : "Visualizar"}
-          aria-pressed={previewMode}
-          onClick={() => {
-            setPopover(null);
-            setPreviewMode((p) => !p);
-          }}
-        >
-          <Eye size={14} aria-hidden="true" />
-        </button>
+        <div className="jira-rich-toolbar-end">
+          {voiceButton}
+          <button
+            type="button"
+            className="jira-rich-tool-btn"
+            title={previewMode ? "Voltar à edição" : "Visualizar formatação e ícones"}
+            aria-label={previewMode ? "Editar texto" : "Visualizar"}
+            aria-pressed={previewMode}
+            onClick={() => {
+              setPopover(null);
+              setPreviewMode((p) => !p);
+            }}
+          >
+            <Eye size={14} aria-hidden="true" />
+          </button>
+        </div>
       </div>
 
       {previewMode && (
@@ -921,16 +932,17 @@ export function JiraRichTextarea({
         onChange={(event) => commitValue(event.target.value)}
       />
 
-      {(footer || footerLeft || enableVoiceInput || voiceMessage) && (
+      {(footer || footerLeft || voiceMessage) && (
         <div className="jira-comment-composer-footer">
           <div className="jira-mention-strip">
             {footerLeft}
             {voiceMessage && <span className="jira-voice-hint" role="status">{voiceMessage}</span>}
           </div>
-          <div className="actions" style={{ alignItems: "center" }}>
-            {voiceButton}
-            {footer}
-          </div>
+          {footer && (
+            <div className="actions" style={{ alignItems: "center" }}>
+              {footer}
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -951,6 +963,7 @@ export function JiraAttachmentsSection({
   onRemoveQueuedFile,
   fileInputRef,
   forceOpen = false,
+  onPickerCancel,
 }: {
   taskId: number | null;
   readOnly?: boolean;
@@ -960,10 +973,24 @@ export function JiraAttachmentsSection({
   onRemoveQueuedFile?: (id: string) => void;
   fileInputRef: RefObject<HTMLInputElement | null>;
   forceOpen?: boolean;
+  onPickerCancel?: () => void;
 }) {
   const queryClient = useQueryClient();
   const [localError, setLocalError] = useState("");
   const [uploading, setUploading] = useState(false);
+  const onPickerCancelRef = useRef(onPickerCancel);
+  onPickerCancelRef.current = onPickerCancel;
+
+  useEffect(() => {
+    const input = fileInputRef.current;
+    if (!input) return;
+    const handleCancel = (event: Event) => {
+      event.stopPropagation();
+      onPickerCancelRef.current?.();
+    };
+    input.addEventListener("cancel", handleCancel);
+    return () => input.removeEventListener("cancel", handleCancel);
+  }, [fileInputRef]);
 
   const attachments = useQuery({
     queryKey: ["attachments", taskId],
@@ -1155,44 +1182,67 @@ export function JiraAttachmentsSection({
   );
 }
 
+const CHAT_COLLAPSE_THRESHOLD = 3;
+
 export function JiraActivityFeed({
   taskId,
-  canViewHistory,
+  canViewHistory = false,
   readOnly = false,
   shortcutEnabled = true,
   run,
   mentionPeople = [],
+  currentUser,
+  queuedMessages = [],
+  onQueueMessage,
+  onRemoveQueuedMessage,
+  draftValue,
+  onDraftChange,
   avatarInitial,
   avatarColor,
   roleLabels,
 }: {
-  taskId: number;
-  canViewHistory: boolean;
+  taskId: number | null;
+  canViewHistory?: boolean;
   readOnly?: boolean;
   shortcutEnabled?: boolean;
   run?: Run;
   mentionPeople?: MentionPerson[];
+  currentUser?: { name: string; photo_url?: string | null; role?: string };
+  queuedMessages?: QueuedMessage[];
+  onQueueMessage?: (body: string) => void;
+  onRemoveQueuedMessage?: (id: string) => void;
+  draftValue?: string;
+  onDraftChange?: (next: string) => void;
   avatarInitial: (name: string) => string;
   avatarColor: (seed: string) => string;
   roleLabels: Record<string, string>;
 }) {
   const [filter, setFilter] = useState<"all" | "comments" | "history">("comments");
-  const [composing, setComposing] = useState(false);
-  const [draft, setDraft] = useState("");
+  const [internalDraft, setInternalDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState("");
+  const [showAllMessages, setShowAllMessages] = useState(false);
   const composerRef = useRef<HTMLTextAreaElement>(null);
+
+  const isControlledDraft = draftValue !== undefined && onDraftChange !== undefined;
+  const draft = isControlledDraft ? draftValue : internalDraft;
+  const updateDraft = (updater: string | ((prev: string) => string)) => {
+    const next = typeof updater === "function" ? updater(draft) : updater;
+    if (isControlledDraft) onDraftChange(next);
+    else setInternalDraft(next);
+  };
 
   useEffect(() => {
     setFilter("comments");
-    setComposing(false);
-    setDraft("");
+    if (!isControlledDraft) setInternalDraft("");
     setSendError("");
-  }, [taskId]);
+    setShowAllMessages(false);
+  }, [taskId, isControlledDraft]);
 
-  const comments = useQuery({
+  const commentsQuery = useQuery({
     queryKey: ["comments", taskId],
     queryFn: () => api<JiraChatComment[]>(`/tasks/${taskId}/comments`),
+    enabled: taskId !== null,
   });
 
   useEffect(() => {
@@ -1204,8 +1254,8 @@ export function JiraActivityFeed({
       const tag = target?.tagName ?? "";
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) return;
       event.preventDefault();
-      setComposing(true);
-      window.requestAnimationFrame(() => composerRef.current?.focus());
+      setFilter("comments");
+      composerRef.current?.focus();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -1215,167 +1265,229 @@ export function JiraActivityFeed({
     const body = draft.trim();
     if (!body || sending) return;
     setSendError("");
+    if (taskId === null) {
+      onQueueMessage?.(body);
+      updateDraft("");
+      return;
+    }
     setSending(true);
     try {
       const exec = async () => {
         await api(`/tasks/${taskId}/comments`, "POST", { body });
-        await comments.refetch();
+        await commentsQuery.refetch();
       };
       if (run) await run(exec);
       else await exec();
-      setDraft("");
-      setComposing(false);
+      updateDraft("");
     } catch (err) {
-      setSendError((err as Error).message || "Não foi possível publicar o comentário.");
+      setSendError((err as Error).message || "Não foi possível enviar a mensagem.");
     } finally {
       setSending(false);
     }
   };
 
   const quickMentions = mentionPeople.slice(0, 4);
+  const messages =
+    taskId !== null
+      ? (commentsQuery.data ?? []).map((comment) => ({
+          key: String(comment.id),
+          queuedId: null as string | null,
+          body: comment.body,
+          authorName: comment.author_name ?? `Usuário #${comment.author_id}`,
+          authorRole: comment.author_role ?? "",
+          authorPhoto: comment.author_photo_url ?? null,
+          timestampLabel: formatTimestamp(comment.created_at),
+        }))
+      : queuedMessages.map((entry) => ({
+          key: entry.id,
+          queuedId: entry.id,
+          body: entry.body,
+          authorName: currentUser?.name || "Você",
+          authorRole: currentUser?.role ?? "",
+          authorPhoto: currentUser?.photo_url ?? null,
+          timestampLabel: "Será enviada ao salvar",
+        }));
+
+  const hiddenCount =
+    !showAllMessages && messages.length > CHAT_COLLAPSE_THRESHOLD
+      ? messages.length - CHAT_COLLAPSE_THRESHOLD
+      : 0;
+  const visibleMessages = hiddenCount > 0 ? messages.slice(-CHAT_COLLAPSE_THRESHOLD) : messages;
 
   return (
-    <section className="jira-activity-section" aria-label="Atividade e comentários">
+    <section className="jira-activity-section" aria-label="Mensagens da atividade">
       <div className="jira-activity-header">
-        <h3>Atividade</h3>
+        <h3>
+          <MessageSquare size={15} aria-hidden="true" style={{ verticalAlign: "-2px", marginRight: 6 }} />
+          Mensagens{messages.length > 0 ? ` (${messages.length})` : ""}
+        </h3>
         <span className="jira-activity-rule" aria-hidden="true" />
-        <div className="jira-activity-pills" role="group" aria-label="Filtrar atividade">
-          {canViewHistory && (
+        {taskId !== null && canViewHistory && (
+          <div className="jira-activity-pills" role="group" aria-label="Filtrar mensagens e histórico">
+            <button type="button" aria-pressed={filter === "comments"} onClick={() => setFilter("comments")}>
+              Mensagens
+            </button>
+            <button type="button" aria-pressed={filter === "history"} onClick={() => setFilter("history")}>
+              Histórico
+            </button>
             <button type="button" aria-pressed={filter === "all"} onClick={() => setFilter("all")}>
               Tudo
             </button>
-          )}
-          <button
-            type="button"
-            aria-pressed={filter === "comments"}
-            onClick={() => setFilter("comments")}
-          >
-            Comentários
-          </button>
-          {canViewHistory && (
-            <button
-              type="button"
-              aria-pressed={filter === "history"}
-              onClick={() => setFilter("history")}
-            >
-              Histórico
-            </button>
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
-      {filter !== "history" && !readOnly && (
-        !composing ? (
-          <button
-            type="button"
-            className="jira-comment-idle"
-            onClick={() => {
-              setComposing(true);
-              window.requestAnimationFrame(() => composerRef.current?.focus());
-            }}
-          >
-            <span>Faça um comentário ou pressione M</span>
-            <kbd>M</kbd>
-          </button>
-        ) : (
-          <div>
-            {sendError && <p role="alert" className="jira-inline-error" style={{ marginBottom: 8 }}>{sendError}</p>}
-            <JiraRichTextarea
-              textareaRef={composerRef}
-              value={draft}
-              onChange={setDraft}
-              rows={3}
-              maxLength={5000}
-              ariaLabel="Escrever comentário"
-              placeholder="Escreva um comentário e mencione alguém com @ se necessário…"
-              autoFocus
-              resetKey={taskId}
-              footerLeft={
-                <>
-                  {quickMentions.map((person) => (
-                    <button
-                      key={person.id}
-                      type="button"
-                      className="jira-mention-chip"
-                      onClick={() => {
-                        setDraft((prev) => `${prev ? prev.trimEnd() + " " : ""}@${person.name} `);
-                        composerRef.current?.focus();
-                      }}
-                    >
-                      {person.photo_url ? (
-                        <img className="jira-comment-avatar sm" src={person.photo_url} alt="" />
+      {filter !== "history" && (
+        <div className="jira-chat-thread">
+          {taskId !== null && commentsQuery.isPending ? (
+            <p className="muted">Carregando mensagens…</p>
+          ) : messages.length > 0 ? (
+            <>
+              {messages.length > CHAT_COLLAPSE_THRESHOLD && (
+                <button
+                  type="button"
+                  className="jira-chat-collapse-btn"
+                  aria-expanded={showAllMessages}
+                  onClick={() => setShowAllMessages((prev) => !prev)}
+                >
+                  {showAllMessages ? (
+                    <>
+                      <ChevronUp size={14} aria-hidden="true" /> Recolher mensagens anteriores
+                    </>
+                  ) : (
+                    <>
+                      <ChevronDown size={14} aria-hidden="true" />{" "}
+                      Mostrar {hiddenCount}{" "}
+                      {hiddenCount === 1 ? "mensagem anterior" : "mensagens anteriores"}
+                    </>
+                  )}
+                </button>
+              )}
+              <div className="jira-comment-list">
+                {visibleMessages.map((msg) => {
+                  const role = msg.authorRole ? roleLabels[msg.authorRole] ?? msg.authorRole : "";
+                  return (
+                    <div key={msg.key} className="jira-comment-item">
+                      {msg.authorPhoto ? (
+                        <img
+                          className="jira-comment-avatar"
+                          src={msg.authorPhoto}
+                          alt={msg.authorName}
+                        />
                       ) : (
                         <span
-                          className="jira-comment-avatar sm"
-                          style={{ background: avatarColor(person.name) }}
+                          className="jira-comment-avatar"
+                          style={{ background: avatarColor(msg.authorName) }}
+                          aria-hidden="true"
                         >
-                          {avatarInitial(person.name)}
+                          {avatarInitial(msg.authorName)}
                         </span>
                       )}
-                      <span>{person.name.split(" ")[0]} +</span>
-                    </button>
-                  ))}
-                </>
-              }
-              footer={
-                <>
-                  <button
-                    type="button"
-                    disabled={sending}
-                    onClick={() => {
-                      setComposing(false);
-                      setDraft("");
-                      setSendError("");
-                    }}
-                  >
-                    Cancelar
-                  </button>
-                  <button
-                    type="button"
-                    className="primary"
-                    disabled={!draft.trim() || sending}
-                    onClick={() => void handleSend()}
-                  >
-                    <Send size={13} aria-hidden="true" /> {sending ? "Enviando…" : "Enviar"}
-                  </button>
-                </>
-              }
-            />
-          </div>
-        )
-      )}
-
-      {filter !== "history" && (
-        <div className="jira-comment-list">
-          {comments.isPending ? (
-            <p className="muted">Carregando comentários…</p>
-          ) : comments.data && comments.data.length > 0 ? (
-            comments.data.map((comment) => {
-              const author = comment.author_name ?? `Usuário #${comment.author_id}`;
-              const role = comment.author_role ? roleLabels[comment.author_role] ?? comment.author_role : "";
-              return (
-                <div key={comment.id} className="jira-comment-item">
-                  <span className="jira-comment-avatar" style={{ background: avatarColor(author) }}>
-                    {avatarInitial(author)}
-                  </span>
-                  <div className="jira-comment-body">
-                    <div className="jira-comment-meta">
-                      <strong>{author}</strong>
-                      {role && <span>· {role}</span>}
-                      <span>{formatTimestamp(comment.created_at)}</span>
+                      <div className="jira-comment-body">
+                        <div className="jira-comment-meta">
+                          <strong>{msg.authorName}</strong>
+                          {role && <span>· {role}</span>}
+                          <span>{msg.timestampLabel}</span>
+                          {msg.queuedId && onRemoveQueuedMessage && (
+                            <button
+                              type="button"
+                              className="icon-button"
+                              style={{ marginLeft: "auto" }}
+                              aria-label="Remover mensagem da fila"
+                              onClick={() => onRemoveQueuedMessage(msg.queuedId!)}
+                            >
+                              <Trash2 size={13} aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+                        <JiraRichContent text={msg.body} />
+                      </div>
                     </div>
-                    <JiraRichContent text={comment.body} />
-                  </div>
-                </div>
-              );
-            })
+                  );
+                })}
+              </div>
+            </>
           ) : (
-            <small className="muted">Nenhum comentário ainda.</small>
+            <small className="muted">Nenhuma mensagem ainda. Inicie a conversa abaixo.</small>
           )}
         </div>
       )}
 
-      {canViewHistory && (filter === "history" || filter === "all") && (
+      {filter !== "history" && !readOnly && (
+        <div className="jira-chat-composer">
+          {sendError && (
+            <p role="alert" className="jira-inline-error" style={{ margin: "8px 10px 0" }}>
+              {sendError}
+            </p>
+          )}
+          <textarea
+            ref={composerRef}
+            rows={2}
+            maxLength={5000}
+            aria-label="Escrever mensagem"
+            placeholder="Escreva uma mensagem no chat… (Ctrl+Enter para enviar)"
+            value={draft}
+            onChange={(event) => updateDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+                event.preventDefault();
+                void handleSend();
+              }
+            }}
+          />
+          <div className="jira-comment-composer-footer">
+            <div className="jira-mention-strip">
+              {quickMentions.map((person) => (
+                <button
+                  key={person.id}
+                  type="button"
+                  className="jira-mention-chip"
+                  onClick={() => {
+                    updateDraft((prev) => `${prev ? prev.trimEnd() + " " : ""}@${person.name} `);
+                    composerRef.current?.focus();
+                  }}
+                >
+                  {person.photo_url ? (
+                    <img className="jira-comment-avatar sm" src={person.photo_url} alt="" />
+                  ) : (
+                    <span
+                      className="jira-comment-avatar sm"
+                      style={{ background: avatarColor(person.name) }}
+                    >
+                      {avatarInitial(person.name)}
+                    </span>
+                  )}
+                  <span>{person.name.split(" ")[0]} +</span>
+                </button>
+              ))}
+            </div>
+            <div className="actions" style={{ alignItems: "center" }}>
+              {draft.trim() && (
+                <button
+                  type="button"
+                  disabled={sending}
+                  onClick={() => {
+                    updateDraft("");
+                    setSendError("");
+                  }}
+                >
+                  Limpar
+                </button>
+              )}
+              <button
+                type="button"
+                className="primary"
+                disabled={!draft.trim() || sending}
+                onClick={() => void handleSend()}
+              >
+                <Send size={13} aria-hidden="true" /> {sending ? "Enviando…" : "Enviar"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {taskId !== null && canViewHistory && (filter === "history" || filter === "all") && (
         <HistoryTimeline identity={taskId} />
       )}
     </section>

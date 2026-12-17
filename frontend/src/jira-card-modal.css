@@ -170,11 +170,11 @@ dialog.planner-modal.jira-modal,
 }
 
 .jira-main-col {
-  padding: 20px 26px 28px;
+  padding: 16px 22px 22px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
   min-width: 0;
 }
 
@@ -206,13 +206,19 @@ dialog.planner-modal.jira-modal,
 
 .jira-title-input {
   width: 100%;
-  font-size: 1.2rem;
-  font-weight: 700;
-  padding: 9px 12px;
+  font-size: 0.92rem;
+  font-weight: 400;
+  line-height: 1.45;
+  padding: 8px 12px;
   border-radius: 8px;
   border: 1px solid hsl(var(--border));
   background: hsl(var(--background));
   color: hsl(var(--foreground));
+}
+
+.jira-title-input::placeholder {
+  font-weight: 400;
+  color: hsl(var(--muted-foreground));
 }
 
 .jira-section-label {
@@ -270,10 +276,17 @@ dialog.planner-modal.jira-modal,
   align-items: center;
   flex-wrap: wrap;
   gap: 2px;
-  padding: 6px 10px;
+  padding: 4px 8px;
   border-bottom: 1px solid hsl(var(--border));
   background: hsl(var(--muted) / 0.35);
   border-radius: 10px 10px 0 0;
+}
+
+.jira-rich-toolbar-end {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
 }
 
 .jira-rich-tool-btn {
@@ -782,12 +795,18 @@ dialog.planner-modal.jira-modal,
   outline: none;
   background: transparent;
   color: hsl(var(--foreground));
-  padding: 10px 12px;
+  padding: 8px 12px;
   font-size: 0.92rem;
   line-height: 1.5;
   resize: vertical;
-  min-height: 96px;
+  min-height: 82px;
   font-family: inherit;
+}
+
+.jira-modal .jira-rich-textarea:focus,
+.jira-modal .jira-rich-textarea:focus-visible {
+  outline: none;
+  box-shadow: none;
 }
 
 .jira-inline-image-wrap {
@@ -1019,7 +1038,7 @@ dialog.planner-modal.jira-modal,
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
-  padding: 8px 12px;
+  padding: 6px 10px;
   border-top: 1px solid hsl(var(--border) / 0.65);
   background: hsl(var(--muted) / 0.18);
   border-radius: 0 0 10px 10px;
@@ -1076,7 +1095,65 @@ dialog.planner-modal.jira-modal,
 
 .jira-comment-list {
   display: grid;
-  gap: 12px;
+  gap: 10px;
+}
+
+.jira-chat-thread {
+  display: grid;
+  gap: 10px;
+}
+
+.jira-chat-collapse-btn {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid hsl(var(--border));
+  background: hsl(var(--muted) / 0.35);
+  color: hsl(var(--primary));
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.jira-chat-collapse-btn:hover {
+  background: hsl(var(--accent));
+  border-color: hsl(var(--primary) / 0.45);
+}
+
+.jira-chat-composer {
+  border: 1px solid hsl(var(--border));
+  border-radius: 10px;
+  background: hsl(var(--background));
+  display: grid;
+}
+
+.jira-chat-composer:focus-within {
+  border-color: hsl(var(--ring, var(--primary)));
+  outline: 2px solid hsl(var(--ring, var(--primary)) / 0.3);
+  outline-offset: 1px;
+}
+
+.jira-chat-composer textarea {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: hsl(var(--foreground));
+  padding: 8px 12px;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  resize: vertical;
+  min-height: 54px;
+  font-family: inherit;
+  outline: none;
+}
+
+.jira-chat-composer textarea:focus,
+.jira-chat-composer textarea:focus-visible {
+  outline: none;
+  box-shadow: none;
 }
 
 .jira-comment-item {

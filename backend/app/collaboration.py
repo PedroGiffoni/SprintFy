@@ -101,10 +101,51 @@ def comments(identity: int, user=Depends(current_user), db=Depends(get_db)):
                 or (users_by_id[row.author_id].username if row.author_id in users_by_id else f"Usuário #{row.author_id}")
             ),
             "author_role": users_by_id[row.author_id].role if row.author_id in users_by_id else "",
+            "author_photo_url": (
+                f"/api/v1/tasks/{identity}/comments/{row.id}/author-photo?v={users_by_id[row.author_id].profile_photo_version}"
+                if row.author_id in users_by_id
+                and users_by_id[row.author_id].profile_photo is not None
+                and users_by_id[row.author_id].profile_photo_type is not None
+                else None
+            ),
             "created_at": row.created_at,
         }
         for row in rows
     ]
+
+
+@router.get("/tasks/{identity}/comments/{comment_id}/author-photo")
+def comment_author_photo(
+    identity: int,
+    comment_id: int,
+    user=Depends(current_user),
+    db=Depends(get_db),
+):
+    visible_boards = [board.id for board in list_visible_boards(db, user)]
+    task_query = select(Task).execution_options(skip_board_scope=True).where(
+        Task.id == identity,
+        Task.board_id.in_(visible_boards),
+        Task.archived.is_(False),
+    )
+    if user.role == "supplier":
+        professional = supplier_for(db, user)
+        task_query = task_query.where(Task.supplier_id == (professional.id if professional else -1))
+    if not db.scalar(task_query):
+        fail("Atividade não encontrada.", 404, "NOT_FOUND")
+    comment = db.get(Comment, comment_id)
+    if not comment or comment.task_id != identity:
+        fail("Comentário não encontrado.", 404, "NOT_FOUND")
+    author = db.get(User, comment.author_id)
+    if not author or not author.profile_photo or not author.profile_photo_type:
+        fail("Foto de perfil não encontrada.", 404, "NOT_FOUND")
+    return Response(
+        author.profile_photo,
+        media_type=author.profile_photo_type,
+        headers={
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.post("/tasks/{identity}/comments", status_code=201)

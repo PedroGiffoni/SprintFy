@@ -34,7 +34,7 @@ export function FormDialog({ title, description, onDismiss, busy = false, wide =
     aria-labelledby={titleId}
     aria-describedby={description ? descriptionId : undefined}
     aria-busy={busy}
-    onCancel={(event) => { event.preventDefault(); if (!busy) onDismiss(); }}
+    onCancel={(event) => { if (event.target !== event.currentTarget) return; event.preventDefault(); if (!busy) onDismiss(); }}
     onKeyDown={(event) => {
       if (event.key !== "Tab") return;
       const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href]'))

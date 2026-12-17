@@ -689,6 +689,7 @@ export default function App() {
                 account.role === "supplier" ? (
                   <TaskList
                     query={params.toString()}
+                    account={account}
                     suppliers={suppliers.data ?? []}
                     canCreate={account.role === "supplier" || can("create_tasks")}
                     selfAssigned={account.role === "supplier"}
@@ -711,6 +712,7 @@ export default function App() {
                     status: "review",
                     ...(jqlApplied ? { jql: jqlApplied } : {}),
                   }).toString()}
+                  account={account}
                   suppliers={suppliers.data ?? []}
                   canCreate={false}
                   boardId={account.active_board_id}

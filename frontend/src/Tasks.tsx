@@ -11,6 +11,7 @@ import {
   JiraRichTextarea,
   plainDescriptionPreview,
   type QueuedAttachment,
+  type QueuedMessage,
 } from "./JiraCardParts";
 import { JiraSubtasksSection, type PendingSubtaskDraft } from "./JiraSubtasksSection";
 import { ModalDialog, PromptDialog } from "./ModalDialog";
@@ -84,6 +85,7 @@ async function deleteTask(task: Task) {
 
 export function TaskList({
   query,
+  account,
   suppliers,
   canCreate,
   canDelete = false,
@@ -93,6 +95,7 @@ export function TaskList({
   open,
 }: {
   query: string;
+  account?: Account;
   suppliers: Supplier[];
   canCreate: boolean;
   canDelete?: boolean;
@@ -149,6 +152,7 @@ export function TaskList({
           </div>
         </div>
         <CreateTaskForm
+          account={account}
           suppliers={suppliers}
           selfAssigned={selfAssigned}
           boardId={boardId}
@@ -408,6 +412,7 @@ function ChecklistEditor({
 }
 
 type TaskFormProps = {
+  account?: Account;
   suppliers: Supplier[];
   selfAssigned?: boolean;
   boardId?: number;
@@ -422,6 +427,11 @@ type TaskFormProps = {
   onUpdatePendingSubtask?: (id: string, draft: PendingSubtaskDraft) => void;
   onRemovePendingSubtask?: (id: string) => void;
   onClearPendingSubtasks?: () => void;
+  pendingMessages?: QueuedMessage[];
+  onQueueMessage?: (body: string) => void;
+  onRemoveQueuedMessage?: (id: string) => void;
+  draftMessage?: string;
+  onDraftMessageChange?: (next: string) => void;
   onDirtyChange?: (dirty: boolean) => void;
   submitError?: string;
   submitLabel?: string;
@@ -429,6 +439,7 @@ type TaskFormProps = {
 };
 
 function CreateTaskForm({
+  account,
   suppliers,
   selfAssigned,
   boardId,
@@ -437,6 +448,7 @@ function CreateTaskForm({
   onDirtyChange,
   close,
 }: {
+  account?: Account;
   suppliers: Supplier[];
   selfAssigned?: boolean;
   boardId?: number;
@@ -449,17 +461,33 @@ function CreateTaskForm({
   const [createdTask, setCreatedTask] = useState<Task | null>(null);
   const [pendingFiles, setPendingFiles] = useState<QueuedAttachment[]>([]);
   const [pendingSubtasks, setPendingSubtasks] = useState<PendingSubtaskDraft[]>([]);
+  const [pendingMessages, setPendingMessages] = useState<QueuedMessage[]>([]);
+  const [draftMessage, setDraftMessage] = useState("");
   const [formError, setFormError] = useState("");
   const [formDirty, setFormDirty] = useState(false);
 
   useEffect(() => {
     onDirtyChange?.(
-      formDirty || pendingFiles.length > 0 || pendingSubtasks.length > 0 || createdTask !== null,
+      formDirty ||
+        pendingFiles.length > 0 ||
+        pendingSubtasks.length > 0 ||
+        pendingMessages.length > 0 ||
+        Boolean(draftMessage.trim()) ||
+        createdTask !== null,
     );
-  }, [onDirtyChange, formDirty, pendingFiles.length, pendingSubtasks.length, createdTask]);
+  }, [
+    onDirtyChange,
+    formDirty,
+    pendingFiles.length,
+    pendingSubtasks.length,
+    pendingMessages.length,
+    draftMessage,
+    createdTask,
+  ]);
 
   return (
     <TaskForm
+      account={account}
       suppliers={suppliers}
       selfAssigned={selfAssigned}
       boardId={boardId}
@@ -487,6 +515,22 @@ function CreateTaskForm({
         setPendingSubtasks((current) => current.filter((item) => item.id !== id))
       }
       onClearPendingSubtasks={() => setPendingSubtasks([])}
+      pendingMessages={pendingMessages}
+      onQueueMessage={(body) =>
+        setPendingMessages((current) => [
+          ...current,
+          {
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            body,
+            created_at: new Date().toISOString(),
+          },
+        ])
+      }
+      onRemoveQueuedMessage={(id) =>
+        setPendingMessages((current) => current.filter((item) => item.id !== id))
+      }
+      draftMessage={draftMessage}
+      onDraftMessageChange={setDraftMessage}
       onDirtyChange={setFormDirty}
       submitError={formError}
       submitLabel={createdTask ? "Reenviar itens pendentes" : undefined}
@@ -536,6 +580,22 @@ function CreateTaskForm({
                   });
                   await api<Task>("/tasks", "POST", subPayload);
                   setPendingSubtasks((current) => current.filter((item) => item.id !== sub.id));
+                }
+                let messagesToSend = [...pendingMessages];
+                const trailingDraft = draftMessage.trim();
+                if (trailingDraft) {
+                  const trailingEntry: QueuedMessage = {
+                    id: `draft-${Date.now()}`,
+                    body: trailingDraft,
+                    created_at: new Date().toISOString(),
+                  };
+                  messagesToSend = [...messagesToSend, trailingEntry];
+                  setPendingMessages(messagesToSend);
+                  setDraftMessage("");
+                }
+                for (const msg of messagesToSend) {
+                  await api(`/tasks/${parent.id}/comments`, "POST", { body: msg.body });
+                  setPendingMessages((current) => current.filter((item) => item.id !== msg.id));
                 }
               }
               close();
@@ -600,6 +660,7 @@ function ScopedTaskForm(props: TaskFormProps & { catalog: WorkCatalogData }) {
 }
 
 function TaskFormFields({
+  account,
   suppliers,
   selfAssigned,
   boardId,
@@ -614,6 +675,11 @@ function TaskFormFields({
   onUpdatePendingSubtask,
   onRemovePendingSubtask,
   onClearPendingSubtasks,
+  pendingMessages = [],
+  onQueueMessage,
+  onRemoveQueuedMessage,
+  draftMessage = "",
+  onDraftMessageChange,
   onDirtyChange,
   submitError = "",
   submitLabel,
@@ -1028,7 +1094,7 @@ function TaskFormFields({
             onChange={(next) => setValue("description", next, { shouldValidate: true, shouldDirty: true })}
             required
             maxLength={10000}
-            rows={jiraCreateLayout ? 5 : 4}
+            rows={4}
             ariaLabel="Descrição"
             placeholder="Descreva o contexto, escopo e critérios de entrega…"
             resetKey={task ? `${task.id}-${task.version}` : "create"}
@@ -1062,7 +1128,7 @@ function TaskFormFields({
                 className="jira-quick-pill"
                 onClick={() => setShowChecklist((prev) => !prev || checklist.length > 0)}
               >
-                <CheckSquare size={13} aria-hidden="true" /> Lista de tarefas
+                <CheckSquare size={13} aria-hidden="true" /> Lista de verificação
               </button>
               {selectedWorkType !== "subtask" && (
                 <button
@@ -1082,6 +1148,9 @@ function TaskFormFields({
               onRemoveQueuedFile={onRemoveQueuedFile}
               fileInputRef={createFileInputRef}
               forceOpen={showAttachments}
+              onPickerCancel={() => {
+                if (pendingFiles.length === 0) setShowAttachments(false);
+              }}
             />
           </>
         )}
@@ -1091,26 +1160,52 @@ function TaskFormFields({
         )}
 
         {jiraCreateLayout && (
-          <JiraSubtasksSection
-            parentTask={null}
-            parentWorkType={selectedWorkType as Task["work_type"]}
-            boardId={boardId}
-            orderCode={lockedOrderCode}
-            defaultProjectId={selectedProjectObj?.id ?? null}
-            defaultProjectName={selectedProjectObj?.name ?? ""}
-            defaultService={selectedService ?? ""}
-            defaultSupplierId={selectedSupplierId ? Number(selectedSupplierId) : null}
-            defaultPriority={Number(selectedPriority) || 3}
-            defaultSprintIds={selectedSprintIds}
-            suppliers={suppliers}
-            selfAssigned={selfAssigned}
-            pendingSubtasks={pendingSubtasks}
-            onAddPendingSubtask={onAddPendingSubtask}
-            onUpdatePendingSubtask={onUpdatePendingSubtask}
-            onRemovePendingSubtask={onRemovePendingSubtask}
-            composerOpen={subtaskComposerOpen}
-            onComposerOpenChange={setSubtaskComposerOpen}
-          />
+          <>
+            <JiraSubtasksSection
+              parentTask={null}
+              parentWorkType={selectedWorkType as Task["work_type"]}
+              boardId={boardId}
+              orderCode={lockedOrderCode}
+              defaultProjectId={selectedProjectObj?.id ?? null}
+              defaultProjectName={selectedProjectObj?.name ?? ""}
+              defaultService={selectedService ?? ""}
+              defaultSupplierId={selectedSupplierId ? Number(selectedSupplierId) : null}
+              defaultPriority={Number(selectedPriority) || 3}
+              defaultSprintIds={selectedSprintIds}
+              suppliers={suppliers}
+              selfAssigned={selfAssigned}
+              pendingSubtasks={pendingSubtasks}
+              onAddPendingSubtask={onAddPendingSubtask}
+              onUpdatePendingSubtask={onUpdatePendingSubtask}
+              onRemovePendingSubtask={onRemovePendingSubtask}
+              composerOpen={subtaskComposerOpen}
+              onComposerOpenChange={setSubtaskComposerOpen}
+            />
+            <JiraActivityFeed
+              taskId={null}
+              canViewHistory={false}
+              readOnly={false}
+              shortcutEnabled={false}
+              mentionPeople={suppliers.map((s) => ({ id: s.id, name: s.name, photo_url: s.photo_url }))}
+              currentUser={
+                account
+                  ? {
+                      name: account.display_name || account.username,
+                      photo_url: account.photo_url ?? null,
+                      role: account.role,
+                    }
+                  : undefined
+              }
+              queuedMessages={pendingMessages}
+              onQueueMessage={onQueueMessage}
+              onRemoveQueuedMessage={onRemoveQueuedMessage}
+              draftValue={draftMessage}
+              onDraftChange={onDraftMessageChange}
+              avatarInitial={initialsFor}
+              avatarColor={avatarColorFor}
+              roleLabels={chatRoleLabels}
+            />
+          </>
         )}
 
         {!jiraCreateLayout && (
@@ -2019,6 +2114,7 @@ export function Board({
           </div>
         </div>
         <CreateTaskForm
+          account={account}
           suppliers={suppliers}
           boardId={activeBoardId}
           selfAssigned={account.role === "supplier"}
@@ -2832,7 +2928,7 @@ export function TaskDetail({
                 className="jira-quick-pill"
                 onClick={() => setShowChecklist((prev) => !prev || (task.checklist?.length ?? 0) > 0)}
               >
-                <CheckSquare size={13} aria-hidden="true" /> Lista de tarefas
+                <CheckSquare size={13} aria-hidden="true" /> Lista de verificação
               </button>
               {account.permissions.includes("manage_planning") && (
                 <button
@@ -2851,6 +2947,7 @@ export function TaskDetail({
               run={run}
               fileInputRef={fileInputRef}
               forceOpen={showAttachments}
+              onPickerCancel={() => setShowAttachments(false)}
             />
 
             {(showChecklist || (task.checklist?.length ?? 0) > 0) && (
@@ -2974,6 +3071,11 @@ export function TaskDetail({
               shortcutEnabled={!editingTitle && !editingDesc && !editingFields && !anyDialogOverlayOpen}
               run={run}
               mentionPeople={assignableSuppliers.map((s) => ({ id: s.id, name: s.name, photo_url: s.photo_url }))}
+              currentUser={{
+                name: account.display_name || account.username,
+                photo_url: account.photo_url ?? null,
+                role: account.role,
+              }}
               avatarInitial={initialsFor}
               avatarColor={avatarColorFor}
               roleLabels={chatRoleLabels}

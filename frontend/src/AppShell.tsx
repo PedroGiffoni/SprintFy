@@ -589,7 +589,7 @@ export function AppShell({
         ref={profileDialog}
         className="profile-dialog"
         aria-labelledby="profile-dialog-title"
-        onCancel={(event) => { event.preventDefault(); setProfileOpen(false); }}
+        onCancel={(event) => { if (event.target !== event.currentTarget) return; event.preventDefault(); setProfileOpen(false); }}
       >
         <form onSubmit={(event) => void saveProfile(event)}>
           <header className="profile-dialog-heading">

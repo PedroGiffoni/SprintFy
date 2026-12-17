@@ -668,6 +668,10 @@ def me(request: Request, user=Depends(current_user), db=Depends(get_db)):
     return {
         "id": user.id,
         "username": user.username,
+        "display_name": user.display_name or "",
+        "photo_url": f"{PREFIX}/me/profile/photo?v={user.profile_photo_version}"
+        if user.profile_photo and user.profile_photo_type
+        else None,
         "role": user.role,
         "permissions": sorted(effective_permissions(user)),
         "csrf": request.state.session.csrf,

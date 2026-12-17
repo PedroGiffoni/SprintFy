@@ -71,6 +71,7 @@ export function ModalDialog({
       aria-modal="true"
       aria-busy={busy}
       onCancel={(event) => {
+        if (event.target !== event.currentTarget) return;
         event.preventDefault();
         if (!busy) requestCloseRef.current();
       }}
