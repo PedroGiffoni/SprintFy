@@ -8,10 +8,10 @@
 
 **Demandas · O.S. · Sprints · Kanban · Profissionais · Horas · Relatórios**
 
-## 🌐 [ABRIR APLICAÇÃO ATUAL (`main`) → os-manager-phi.vercel.app](https://os-manager-phi.vercel.app)
+## 🌐 [ABRIR APLICAÇÃO ATUAL (`main`) → sprintfy-dev.vercel.app](https://sprintfy-dev.vercel.app)
 
-[![Aplicação em produção (main)](https://img.shields.io/badge/ABRIR_SPRINTFY_MAIN-005EB8?style=for-the-badge&logo=vercel&logoColor=white)](https://os-manager-phi.vercel.app)
-[![Documentação da API](https://img.shields.io/badge/EXPLORAR_API-102A43?style=for-the-badge&logo=fastapi&logoColor=white)](https://os-manager-api.onrender.com/api/docs)
+[![Aplicação em produção (main)](https://img.shields.io/badge/ABRIR_SPRINTFY_MAIN-005EB8?style=for-the-badge&logo=vercel&logoColor=white)](https://sprintfy-dev.vercel.app)
+[![Documentação da API](https://img.shields.io/badge/EXPLORAR_API-102A43?style=for-the-badge&logo=fastapi&logoColor=white)](https://sprintfy-dev-api.onrender.com/api/docs)
 [![Guia local](https://img.shields.io/badge/EXECUTAR_LOCALMENTE-00856A?style=for-the-badge&logo=windowsterminal&logoColor=white)](#-comece-em-poucos-passos)
 
 <br>
@@ -35,7 +35,7 @@
 ---
 
 > [!IMPORTANT]
-> **Ambiente público para avaliação (`main`):** [os-manager-phi.vercel.app](https://os-manager-phi.vercel.app) ([saúde da API](https://os-manager-phi.vercel.app/api/v1/health)). Utilize apenas dados fictícios de teste; disponibilidade e retenção seguem os limites do provedor de hospedagem.
+> **Ambiente público para avaliação (`main`):** [sprintfy-dev.vercel.app](https://sprintfy-dev.vercel.app) ([saúde da API](https://sprintfy-dev.vercel.app/api/v1/health)). Utilize apenas dados fictícios de teste; disponibilidade e retenção seguem os limites do provedor de hospedagem.
 
 ## ✦ Uma visão compartilhada do trabalho
 
@@ -319,7 +319,7 @@ SprintFy/
 | Arquitetura geral | [ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | Papéis, permissões e escopo | [PERMISSIONS.md](docs/PERMISSIONS.md) |
 | Regras e decisões de negócio | [DECISIONS.md](docs/DECISIONS.md) |
-| Contratos da API REST | [API.md](docs/API.md) · [OpenAPI online](https://os-manager-api.onrender.com/api/docs) |
+| Contratos da API REST | [API.md](docs/API.md) · [OpenAPI online](https://sprintfy-dev-api.onrender.com/api/docs) |
 | Métricas, filtros e análises | [METRICS.md](docs/METRICS.md) · [REPORT_FILTERS.md](docs/REPORT_FILTERS.md) · [OPERATIONAL_ANALYTICS.md](docs/OPERATIONAL_ANALYTICS.md) |
 | Trilha de auditoria e sincronização | [AUDIT_TRAIL.md](docs/AUDIT_TRAIL.md) · [BOARD-CONTEXT-SYNC.md](docs/BOARD-CONTEXT-SYNC.md) |
 | Revisão de interface e acessibilidade | [DESIGN_UPDATE.md](docs/DESIGN_UPDATE.md) · [REVISAO-IMPECCABLE.md](docs/REVISAO-IMPECCABLE.md) |
@@ -331,7 +331,7 @@ SprintFy/
 
 ### Planeje com clareza. Acompanhe com contexto. Entregue com histórico.
 
-**[🌐 Abrir Sprintfy (`main`)](https://os-manager-phi.vercel.app)** &nbsp;·&nbsp; **[Código no GitHub (`main`)](https://github.com/PedroGiffoni/SprintFy/tree/main)** &nbsp;·&nbsp; **[Voltar ao topo ↑](#sprintfy)**
+**[🌐 Abrir Sprintfy (`main`)](https://sprintfy-dev.vercel.app)** &nbsp;·&nbsp; **[Código no GitHub (`main`)](https://github.com/PedroGiffoni/SprintFy/tree/main)** &nbsp;·&nbsp; **[Voltar ao topo ↑](#sprintfy)**
 
 <sub>Identificadores históricos de infraestrutura (`os-manager` / `Gestao_de_Demandas`) mantidos para compatibilidade dos ambientes publicados.</sub>
 
