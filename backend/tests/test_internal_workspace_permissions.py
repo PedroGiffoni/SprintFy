@@ -3,8 +3,8 @@ from types import SimpleNamespace
 from app.security import allowed, effective_permissions
 
 
-def test_internal_accounts_can_use_workspace_planning_features_without_extra_grants():
-    user = SimpleNamespace(role="internal", grants=[])
+def test_manager_accounts_can_use_workspace_planning_features_without_extra_grants():
+    user = SimpleNamespace(role="manager", grants=[])
 
     for permission in (
         "manage_planning",
@@ -30,7 +30,7 @@ def test_suppliers_cannot_use_workspace_planning_features():
 
 
 def test_financial_and_administration_permissions_remain_separate():
-    user = SimpleNamespace(role="internal", grants=[])
+    user = SimpleNamespace(role="manager", grants=[])
 
     assert not allowed(user, "view_financial")
     assert not allowed(user, "manage_users")

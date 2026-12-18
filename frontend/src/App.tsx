@@ -1,11 +1,13 @@
+import { confirmAction } from "./confirmAction";
 import { lazy, Suspense, useEffect, useState, useRef, type ReactNode } from "react";
-import { Link, Navigate, Routes, Route, useLocation, useNavigate } from "react-router-dom";
+import { Link, Navigate, Routes, Route, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { AppShell } from "./AppShell";
 import { SprintfyLogo } from "./SprintfyLogo";
+import { PageHeader, pageTitles } from "./PageHeader";
 import { WorkCatalog, useWorkCatalog } from "./WorkCatalog";
 import { useTheme } from "./useTheme";
 import {
@@ -16,10 +18,9 @@ import {
   Layers3,
   CalendarRange,
   ClipboardCheck,
-  X,
-  CalendarDays,
 } from "lucide-react";
 import { HoursErrorDialog } from "./HoursErrorDialog";
+import { OperationError, OperationSuccess } from "./OperationSuccess";
 import { api, setActiveBoardId, setCsrf } from "./api";
 import { sprintListQuery } from "./sprintQueries";
 import {
@@ -28,17 +29,20 @@ import {
   type Account,
   type Task,
   type Supplier,
+  type PlanBoard,
 } from "./types";
 import { TaskList, Board, TaskDetail } from "./Tasks";
+import { PlansView } from "./Plans";
 import { Sprints, Suppliers, Professionals, Administration, BoardAdministration } from "./Management";
-import { Planning } from "./Planning";
+const Planning = lazy(() => import("./Planning").then((module) => ({ default: module.Planning })));
+const ServiceCatalog = lazy(() => import("./ServiceCatalog").then((module) => ({ default: module.ServiceCatalog })));
 import { FilterSubscriptions } from "./FilterSubscriptions";
 const Dashboard = lazy(() => import("./Analytics").then(({ Dashboard }) => ({ default: Dashboard })));
 const Reports = lazy(() => import("./Analytics").then(({ Reports }) => ({ default: Reports })));
 
 const analyticsFallback = <div role="status"><Empty>Carregando visualização…</Empty></div>;
 
-export type Run = (action: () => Promise<unknown>) => Promise<void>;
+export type Run = (action: () => Promise<unknown>, options?: { rethrow?: boolean }) => Promise<void>;
 type SavedFilter = { id: number; name: string; query: string; shared: boolean; shared_roles: string[]; shared_group_ids: number[]; owner_id: number; updated_at: string };
 export function Label({
   title,
@@ -85,18 +89,19 @@ export function Login({ onLogin }: { onLogin: (user: Account) => void }) {
             <Moon aria-hidden="true" size={20} />
           )}
         </button>
-        <div className="login-identity">
-          <img
-            src={dark ? "/marca/sebrae-white.svg" : "/marca/sebrae-cor.svg"}
-            alt="Sebrae"
-            width="128"
-            height="72"
-          />
-          <span>Sebrae Ceará</span>
-        </div>
-        <span className="eyebrow">Gestão do trabalho</span>
-        <h1><SprintfyLogo width={200} /></h1>
-        <p>Um espaço para organizar demandas e acompanhar suas entregas.</p>
+        <header className="login-brand-header">
+          <div className="login-identity">
+            <img
+              src={dark ? "/marca/sebrae-white.svg" : "/marca/sebrae-cor.svg"}
+              alt="Sebrae"
+              width="96"
+              height="54"
+            />
+            <span className="login-brand-divider" aria-hidden="true" />
+            <h1><SprintfyLogo width={168} /></h1>
+          </div>
+          <p className="login-description">Um espaço para organizar demandas e acompanhar as entregas dos fornecedores.</p>
+        </header>
         <form
           onSubmit={handleSubmit(async (values) => {
             try {
@@ -151,7 +156,6 @@ export function Login({ onLogin }: { onLogin: (user: Account) => void }) {
             <span>Seu acesso é individual e protegido por permissões.</span>
           </div>
         </form>
-        <p className="login-footer">Sebrae Ceará · <SprintfyLogo width={88} /></p>
       </section>
       <section className="login-visual" aria-label="Sobre o sistema">
         <span className="eyebrow">Planejamento e acompanhamento</span>
@@ -204,12 +208,12 @@ export function Login({ onLogin }: { onLogin: (user: Account) => void }) {
 export default function App() {
   const client = useQueryClient();
   const [account, setAccount] = useState<Account | null>(null);
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState<{ message: string; kind: "success" | "error"; id: number } | null>(null);
+  const noticeSequence = useRef(0);
   const [hoursError, setHoursError] = useState("");
   const hoursErrorTrigger = useRef<HTMLElement | null>(null);
   const [busy, setBusy] = useState(false);
-  const [reportReset, setReportReset] = useState(0);
-  const [opened, setOpened] = useState<Task | null>(null);
+  const [openedTaskId, setOpenedTaskId] = useState<number | null>(null);
   const [jqlDraft, setJqlDraft] = useState("");
   const [jqlApplied, setJqlApplied] = useState("");
   const [selectedSavedFilterId, setSelectedSavedFilterId] = useState("");
@@ -224,9 +228,15 @@ export default function App() {
     starts: "",
     ends: "",
   });
+  const [dashboardScope, setDashboardScope] = useState<string>("all");
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const isRegistryPage = /^\/(os|projetos|profissionais(?:\/tarifas)?|catalogo-de-servicos)\/?$/i.test(pathname);
+  const isRegistryPage = /^\/(os|projetos|profissionais(?:\/tarifas)?|catalogo-de-servicos|planos|sprints|quadros)\/?$/i.test(pathname);
+  const isPlanWorkspace = /^\/(planos\/|kanban)/i.test(pathname);
+  const isReportsPage = /^\/relatorios\/?$/i.test(pathname);
+  const isAdministrationPage = /^\/administracao\/?$/i.test(pathname);
+  const isAutomationsPage = /^\/planejamento\/?$/i.test(pathname);
+  const isDashboardPage = pathname === "/";
   const session = useQuery({
     queryKey: ["session"],
     queryFn: async () => {
@@ -239,7 +249,7 @@ export default function App() {
           user = await api<Account>("/auth/me");
         }
         setCsrf(user.csrf);
-        setActiveBoardId(user.active_board_id ?? 1);
+        setActiveBoardId(user.active_board_id ?? null);
         setAccount(user);
         return user;
       } catch {
@@ -250,27 +260,32 @@ export default function App() {
   });
   const boards = useQuery({
     queryKey: ["boards"],
-    queryFn: () => api<{ id: number; name: string }[]>("/boards"),
+    queryFn: () => api<PlanBoard[]>("/boards"),
     enabled: account !== null,
   });
-  const run: Run = async (action) => {
+  const run: Run = async (action, options) => {
     const trigger = document.activeElement as HTMLElement | null;
     setBusy(true);
-    setNotice("");
+    setNotice(null);
     try {
       await action();
       await client.invalidateQueries({
         predicate: (query) => query.queryKey[0] !== "session",
       });
-      setNotice("Operação realizada.");
+      setNotice({ message: "Operação realizada.", kind: "success", id: ++noticeSequence.current });
     } catch (error) {
       const message = (error as Error).message;
+      if (/outra sessão|versão/i.test(message)) {
+        void client.invalidateQueries({ queryKey: ["task"] });
+        void client.invalidateQueries({ queryKey: ["tasks"] });
+      }
       if (/Preencha as horas (previstas|utilizadas)/i.test(message)) {
         hoursErrorTrigger.current = trigger;
         setHoursError(message);
       } else {
-        setNotice(message);
+        setNotice({ message, kind: "error", id: ++noticeSequence.current });
       }
+      if (options?.rethrow) throw error;
     } finally {
       setBusy(false);
     }
@@ -281,8 +296,8 @@ export default function App() {
   const activeBoard = boards.data?.find((board) => board.id === account?.active_board_id);
   const canDeleteActiveBoard = activeBoard && activeBoard.id !== 1 &&
     (account?.role === "admin" || account?.role === "manager");
-  const deleteActiveBoard = () => {
-    if (!activeBoard || !window.confirm(`Excluir o quadro “${activeBoard.name}”? Seus dados serão preservados.`)) return;
+  const deleteActiveBoard = async () => {
+    if (!activeBoard || !await confirmAction(`Excluir o quadro “${activeBoard.name}”? Ele sairá da lista de quadros ativos. Os dados serão preservados.`)) return;
     void run(async () => {
       await api(`/boards/${activeBoard.id}`, "DELETE");
       setActiveBoardId(null);
@@ -299,7 +314,7 @@ export default function App() {
       name: selected.owner_id === account?.id ? selected.name : "",
       shared: selected.owner_id === account?.id && selected.shared,
       shared_roles: selected.owner_id === account?.id ? selected.shared_roles : [],
-      shared_group_ids: selected.owner_id === account?.id ? selected.shared_group_ids : [],
+      shared_group_ids: [],
     });
     setSavingFilter(false);
   };
@@ -312,7 +327,7 @@ export default function App() {
       name: savedFilterDraft.name.trim(),
       query: jqlDraft.trim(),
       shared_roles: savedFilterDraft.shared ? savedFilterDraft.shared_roles : [],
-      shared_group_ids: savedFilterDraft.shared ? savedFilterDraft.shared_group_ids : [],
+      shared_group_ids: [],
     };
     const result = await api<SavedFilter>(
       existing ? `/saved-filters/${existing.id}` : "/saved-filters",
@@ -324,12 +339,16 @@ export default function App() {
     setSelectedSavedFilterId(String(result.id));
     setSavingFilter(false);
   });
-  const deleteSelectedFilter = () => run(async () => {
-    await api(`/saved-filters/${selectedSavedFilterId}`, "DELETE");
-    setSelectedSavedFilterId("");
-    setSavedFilterDraft({ name: "", shared: false, shared_roles: [], shared_group_ids: [] });
-    setSavingFilter(false);
-  });
+  const deleteSelectedFilter = async () => {
+    const selected = savedFilters.data?.find((item) => String(item.id) === selectedSavedFilterId);
+    if (!selected || !await confirmAction(`Excluir o filtro salvo “${selected.name}”?`)) return;
+    await run(async () => {
+      await api(`/saved-filters/${selectedSavedFilterId}`, "DELETE");
+      setSelectedSavedFilterId("");
+      setSavedFilterDraft({ name: "", shared: false, shared_roles: [], shared_group_ids: [] });
+      setSavingFilter(false);
+    });
+  };
   useQuery({
     queryKey: ["config"],
     queryFn: async () => {
@@ -349,11 +368,6 @@ export default function App() {
     queryFn: () => api<SavedFilter[]>("/saved-filters"),
     enabled: !!account,
   });
-  const savedFilterGroups = useQuery({
-    queryKey: ["saved-filter-groups"],
-    queryFn: () => api<{ id: number; name: string }[]>("/directory/groups"),
-    enabled: !!account?.permissions.includes("manage_planning"),
-  });
   const sprints = useQuery({
     ...sprintListQuery(account?.active_board_id),
     enabled: !!account,
@@ -369,7 +383,7 @@ export default function App() {
       <Login
         onLogin={(user) => {
           setCsrf(user.csrf);
-          setActiveBoardId(user.active_board_id ?? 1);
+          setActiveBoardId(user.active_board_id ?? null);
           setAccount(user);
           client.invalidateQueries();
           navigate("/");
@@ -396,14 +410,13 @@ export default function App() {
         }
       >
         <main id="conteudo" tabIndex={-1}>
-          {!isRegistryPage && <div className="page-heading">
-            <span className="date" style={{ marginInlineStart: "auto" }}>
-              <CalendarDays size={16} aria-hidden="true" />
-              {new Intl.DateTimeFormat("pt-BR", { dateStyle: "long" }).format(
-                new Date(),
-              )}
-            </span>
-          </div>}
+          <PageHeader
+            title={isPlanWorkspace
+              ? boards.data?.find((board) => board.id === (Number(pathname.match(/^\/planos\/(\d+)/i)?.[1]) || account.active_board_id))?.name ?? "Quadro Kanban"
+              : pageTitles[pathname.replace(/\/+$/, "").toLowerCase() || "/"] ?? "Página não encontrada"}
+            showDate={!isRegistryPage}
+            board={isPlanWorkspace}
+          />
           {hoursError && (
             <HoursErrorDialog
               message={hoursError}
@@ -411,36 +424,57 @@ export default function App() {
               onDismiss={() => setHoursError("")}
             />
           )}
-          {notice && (
-            <div className="notice" role="status">
-              {notice}
-              <button aria-label="Fechar aviso" onClick={() => setNotice("")}>
-                <X size={18} aria-hidden="true" />
-              </button>
-            </div>
+          {notice?.kind === "success" && <OperationSuccess key={notice.id} onDismiss={() => setNotice(null)} />}
+          {notice?.kind === "error" && (
+            <OperationError key={notice.id} message={notice.message} onDismiss={() => setNotice(null)} />
           )}
-          {!isRegistryPage && <>
+          {!isRegistryPage && !isPlanWorkspace && !isReportsPage && !isAdministrationPage && <>
           <div className="page-board-selection">
-            <Label title="Quadro ativo">
-              <select
-                value={account.active_board_id}
-                disabled={busy || !boards.data || boards.data.length < 2}
-                onChange={(event) => {
-                  setActiveBoardId(Number(event.target.value));
-                  window.location.reload();
-                }}
-              >
-                {boards.isError && !boards.data && <option value={account.active_board_id}>Quadro atual</option>}
-                {boards.isPending && <option value={account.active_board_id}>Carregando quadros…</option>}
-                {boards.data?.map((board) => <option key={board.id} value={board.id}>{board.name}</option>)}
-              </select>
-            </Label>
+            {isDashboardPage ? (
+              <Label title="O.S.s">
+                <select
+                  value={dashboardScope}
+                  disabled={busy || boards.isPending}
+                  onChange={(event) => setDashboardScope(event.target.value)}
+                >
+                  <option value="all">Todas as O.S.s</option>
+                  {boards.data?.map((board) => {
+                    const matchedOrder = board.order_code
+                      ? catalog.data?.orders.find((order) => order.code.toLowerCase() === board.order_code?.toLowerCase())
+                      : undefined;
+                    const label = matchedOrder
+                      ? `${matchedOrder.code} - ${matchedOrder.name}`
+                      : board.name.replace(" · ", " - ");
+                    return (
+                      <option key={board.id} value={String(board.id)}>
+                        {label}
+                      </option>
+                    );
+                  })}
+                </select>
+              </Label>
+            ) : (
+              <Label title="Quadro ativo">
+                <select
+                  value={account.active_board_id}
+                  disabled={busy || !boards.data || boards.data.length < 2}
+                  onChange={(event) => {
+                    setActiveBoardId(Number(event.target.value));
+                    window.location.reload();
+                  }}
+                >
+                  {boards.isError && !boards.data && <option value={account.active_board_id}>Quadro atual</option>}
+                  {boards.isPending && <option value={account.active_board_id}>Carregando quadros…</option>}
+                  {boards.data?.map((board) => <option key={board.id} value={board.id}>{board.name}</option>)}
+                </select>
+              </Label>
+            )}
             {boards.isError && <button onClick={() => void boards.refetch()}>Recarregar quadros</button>}
           </div>
-          <details key={pathname} className="page-filters">
+            {!isAutomationsPage && <details key={pathname} className="page-filters">
             <summary>
               Filtros de acompanhamento
-              {(Object.values(filters).some(Boolean) || jqlApplied) && <span> · filtros aplicados</span>}
+              {(Object.values(filters).some(Boolean) || (!isDashboardPage && jqlApplied)) && <span> · filtros aplicados</span>}
             </summary>
             <fieldset className="filters">
               <legend className="sr-only">Filtros de acompanhamento</legend>
@@ -475,12 +509,14 @@ export default function App() {
               </select>
             </Label>
             {account.role !== "supplier" && <>
-            <Label title="O.S. do recorte">
-              <select value={filters.order_id} onChange={(event) => setFilters({ ...filters, order_id: event.target.value, project_id: "" })}>
-                <option value="">Todas as O.S.</option>
-                {catalog.data?.orders.map((order) => <option key={order.id} value={order.id}>{order.code} · {order.name}</option>)}
-              </select>
-            </Label>
+            {!isDashboardPage && (
+              <Label title="O.S. do recorte">
+                <select value={filters.order_id} onChange={(event) => setFilters({ ...filters, order_id: event.target.value, project_id: "" })}>
+                  <option value="">Todas as O.S.</option>
+                  {catalog.data?.orders.map((order) => <option key={order.id} value={order.id}>{order.code} · {order.name}</option>)}
+                </select>
+              </Label>
+            )}
             <Label title="Projeto do recorte">
               <select value={filters.project_id} onChange={(event) => setFilters({ ...filters, project_id: event.target.value })}>
                 <option value="">Todos os projetos</option>
@@ -523,76 +559,146 @@ export default function App() {
                 }
               />
             </Label>
-            <Label title="Filtro salvo reutilizável">
-              <select value={selectedSavedFilterId} onChange={(event) => selectSavedFilter(event.target.value)}>
-                <option value="">Selecionar filtro salvo…</option>
-                {savedFilters.data?.map((filter) => <option key={filter.id} value={filter.id}>{filter.name}{filter.owner_id !== account.id ? " · compartilhado" : ""}</option>)}
-              </select>
-            </Label>
-            <Label title="Consulta avançada dos cards">
-              <input
-                maxLength={1000}
-                value={jqlDraft}
-                onChange={(event) => setJqlDraft(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    setJqlApplied(jqlDraft.trim());
-                  }
-                }}
-                placeholder="Ex.: activity_number = 123"
-                aria-describedby="global-jql-help"
-              />
-            </Label>
-            <div className="actions">
-              <button type="button" className="primary" onClick={() => setJqlApplied(jqlDraft.trim())}>
-                Aplicar consulta
-              </button>
-              <button type="button" disabled={!jqlDraft.trim() || savedFilters.isPending} onClick={() => {
-                const selected = savedFilters.data?.find((item) => String(item.id) === selectedSavedFilterId && item.owner_id === account.id);
-                if (selected) setSavedFilterDraft({ name: selected.name, shared: selected.shared, shared_roles: selected.shared_roles, shared_group_ids: selected.shared_group_ids });
-                else setSavedFilterDraft({ name: "", shared: false, shared_roles: [], shared_group_ids: [] });
-                setSavingFilter((value) => !value);
-              }}>{savingFilter ? "Fechar salvamento" : "Salvar filtro…"}</button>
-              {selectedSavedFilterId && savedFilters.data?.some((item) => String(item.id) === selectedSavedFilterId && item.owner_id === account.id) && <button type="button" className="danger" onClick={deleteSelectedFilter}>Excluir filtro</button>}
-              {(jqlDraft || jqlApplied) && (
-                <button type="button" onClick={() => { setJqlDraft(""); setJqlApplied(""); setSelectedSavedFilterId(""); setSavingFilter(false); }}>
-                  Limpar consulta
-                </button>
-              )}
-            </div>
-            {savingFilter && <div className="saved-filter-editor">
-              <Label title="Nome do filtro"><input autoFocus maxLength={100} value={savedFilterDraft.name} onChange={(event) => setSavedFilterDraft({ ...savedFilterDraft, name: event.target.value })} placeholder="Ex.: Itens atrasados da sprint" /></Label>
-              {can("manage_planning") && <div className="share-role-options">
-                <label><input type="checkbox" checked={savedFilterDraft.shared} onChange={(event) => setSavedFilterDraft({ ...savedFilterDraft, shared: event.target.checked, shared_roles: event.target.checked ? (savedFilterDraft.shared_roles.length ? savedFilterDraft.shared_roles : ["admin", "manager", "internal"]) : [], shared_group_ids: event.target.checked ? savedFilterDraft.shared_group_ids : [] })} /> Compartilhar filtro com equipe interna</label>
-                {savedFilterDraft.shared && <><span>Perfis:</span>{(["admin", "manager", "internal"] as const).map((role) => <label key={role}><input type="checkbox" checked={savedFilterDraft.shared_roles.includes(role)} onChange={(event) => setSavedFilterDraft({ ...savedFilterDraft, shared_roles: event.target.checked ? [...savedFilterDraft.shared_roles, role] : savedFilterDraft.shared_roles.filter((item) => item !== role) })} />{{ admin: "Administradores", manager: "Gestores", internal: "Equipe interna" }[role]}</label>)}{(savedFilterGroups.data ?? []).length > 0 && <><span>Grupos:</span>{savedFilterGroups.data?.map((group) => <label key={group.id}><input type="checkbox" checked={savedFilterDraft.shared_group_ids.includes(group.id)} onChange={(event) => setSavedFilterDraft({ ...savedFilterDraft, shared_group_ids: event.target.checked ? [...savedFilterDraft.shared_group_ids, group.id] : savedFilterDraft.shared_group_ids.filter((id) => id !== group.id) })} />{group.name}</label>)}</>}</>}
-              </div>}
-              <button type="button" className="primary" disabled={!savedFilterDraft.name.trim() || !jqlDraft.trim() || (savedFilterDraft.shared && !savedFilterDraft.shared_roles.length && !savedFilterDraft.shared_group_ids.length)} onClick={saveCurrentFilter}>{savedFilters.data?.some((item) => String(item.id) === selectedSavedFilterId && item.owner_id === account.id) ? "Atualizar filtro" : "Salvar filtro"}</button>
-              <small>Filtros compartilhados respeitam as permissões e o escopo dos cards de cada pessoa.</small>
-            </div>}
-            <small id="global-jql-help" className="muted">
-              Exemplos: <code>assignee = currentUser()</code> e <code>activity_number = 123</code>. Combina com os filtros acima e atualiza painel, quadro e relatórios.
-            </small>
+            {!isDashboardPage && (
+              <>
+                <Label title="Filtro salvo reutilizável">
+                  <select value={selectedSavedFilterId} onChange={(event) => selectSavedFilter(event.target.value)}>
+                    <option value="">Selecionar filtro salvo…</option>
+                    {savedFilters.data?.map((filter) => <option key={filter.id} value={filter.id}>{filter.name}{filter.owner_id !== account.id ? " · compartilhado" : ""}</option>)}
+                  </select>
+                </Label>
+                <Label title="Consulta avançada dos cards">
+                  <input
+                    maxLength={1000}
+                    value={jqlDraft}
+                    onChange={(event) => setJqlDraft(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        setJqlApplied(jqlDraft.trim());
+                      }
+                    }}
+                    placeholder="Ex.: activity_number = 123"
+                    aria-describedby="global-jql-help"
+                  />
+                </Label>
+                <div className="actions">
+                  <button type="button" className="primary" onClick={() => setJqlApplied(jqlDraft.trim())}>
+                    Aplicar consulta
+                  </button>
+                  <button type="button" disabled={!jqlDraft.trim() || savedFilters.isPending} onClick={() => {
+                    const selected = savedFilters.data?.find((item) => String(item.id) === selectedSavedFilterId && item.owner_id === account.id);
+                    if (selected) setSavedFilterDraft({ name: selected.name, shared: selected.shared, shared_roles: selected.shared_roles, shared_group_ids: [] });
+                    else setSavedFilterDraft({ name: "", shared: false, shared_roles: [], shared_group_ids: [] });
+                    setSavingFilter((value) => !value);
+                  }}>{savingFilter ? "Fechar salvamento" : "Salvar filtro…"}</button>
+                  {selectedSavedFilterId && savedFilters.data?.some((item) => String(item.id) === selectedSavedFilterId && item.owner_id === account.id) && <button type="button" className="danger" onClick={() => void deleteSelectedFilter()}>Excluir filtro</button>}
+                  {(jqlDraft || jqlApplied) && (
+                    <button type="button" onClick={() => { setJqlDraft(""); setJqlApplied(""); setSelectedSavedFilterId(""); setSavingFilter(false); }}>
+                      Limpar consulta
+                    </button>
+                  )}
+                </div>
+                {savingFilter && <div className="saved-filter-editor">
+                  <Label title="Nome do filtro"><input autoFocus maxLength={100} value={savedFilterDraft.name} onChange={(event) => setSavedFilterDraft({ ...savedFilterDraft, name: event.target.value })} placeholder="Ex.: Itens atrasados da sprint" /></Label>
+                  {can("manage_planning") && <div className="share-role-options">
+                    <label><input type="checkbox" checked={savedFilterDraft.shared} onChange={(event) => setSavedFilterDraft({ ...savedFilterDraft, shared: event.target.checked, shared_roles: event.target.checked ? (savedFilterDraft.shared_roles.length ? savedFilterDraft.shared_roles : ["admin", "manager"]) : [], shared_group_ids: event.target.checked ? savedFilterDraft.shared_group_ids : [] })} /> Compartilhar filtro com administradores e gestores</label>
+                    {savedFilterDraft.shared && <><span>Perfis:</span>{(["admin", "manager"] as const).map((role) => <label key={role}><input type="checkbox" checked={savedFilterDraft.shared_roles.includes(role)} onChange={(event) => setSavedFilterDraft({ ...savedFilterDraft, shared_roles: event.target.checked ? [...savedFilterDraft.shared_roles, role] : savedFilterDraft.shared_roles.filter((item) => item !== role) })} />{{ admin: "Administradores", manager: "Gestores" }[role]}</label>)}</>}
+                  </div>}
+                  <button type="button" className="primary" disabled={!savedFilterDraft.name.trim() || !jqlDraft.trim() || (savedFilterDraft.shared && !savedFilterDraft.shared_roles.length && !savedFilterDraft.shared_group_ids.length)} onClick={saveCurrentFilter}>{savedFilters.data?.some((item) => String(item.id) === selectedSavedFilterId && item.owner_id === account.id) ? "Atualizar filtro" : "Salvar filtro"}</button>
+                  <small>Filtros compartilhados respeitam as permissões e o escopo dos cards de cada pessoa.</small>
+                </div>}
+                <small id="global-jql-help" className="muted">
+                  Exemplos: <code>assignee = currentUser()</code> e <code>activity_number = 123</code>. Combina com os filtros acima e atualiza painel, quadro e relatórios.
+                </small>
+              </>
+            )}
             </fieldset>
-          </details>
+          </details>}
           </>}
+          <Suspense fallback={analyticsFallback}>
           <Routes>
             <Route path="/" element={
               <Suspense fallback={analyticsFallback}>
-                <Dashboard query={params.toString()} account={account} run={run} />
+                {(() => {
+                  const dashParams = new URLSearchParams();
+                  for (const [key, value] of Object.entries(filters)) {
+                    if (value && key !== "order_id") dashParams.set(key, value);
+                  }
+                  let scopeLabel = "Todas as O.S.s";
+                  if (dashboardScope === "all") {
+                    dashParams.set("all_boards", "true");
+                  } else {
+                    dashParams.set("board_id", dashboardScope);
+                    const selectedBoard = boards.data?.find((b) => String(b.id) === dashboardScope);
+                    if (selectedBoard) {
+                      const matchedOrder = selectedBoard.order_code
+                        ? catalog.data?.orders.find((order) => order.code.toLowerCase() === selectedBoard.order_code?.toLowerCase())
+                        : undefined;
+                      scopeLabel = matchedOrder
+                        ? `${matchedOrder.code} - ${matchedOrder.name}`
+                        : selectedBoard.name.replace(" · ", " - ");
+                    }
+                  }
+                  return <Dashboard query={dashParams.toString()} scopeLabel={scopeLabel} />;
+                })()}
               </Suspense>
             } />
             <Route
-              path="/backlog"
+              path="/planos"
               element={
-                <TaskList
+                <PlansView
+                  account={account}
+                  boards={boards.data ?? []}
+                  isPending={boards.isPending}
+                  isError={boards.isError}
+                  errorMessage={boards.error?.message}
+                  orders={catalog.data?.orders ?? []}
+                  run={run}
+                  onSelectBoard={(boardId) => {
+                    setAccount((current) => (current ? { ...current, active_board_id: boardId } : current));
+                    void client.invalidateQueries({ predicate: (query) => query.queryKey[0] !== "session" });
+                  }}
+                />
+              }
+            />
+            <Route
+              path="/planos/:boardId"
+              element={
+                <PlanBoardRoute
+                  account={account}
+                  boards={boards.data ?? []}
                   query={params.toString()}
                   suppliers={suppliers.data ?? []}
-                  canCreate={can("create_tasks")}
-                  canDelete={account.role === "admin"}
+                  sprints={sprints.data ?? []}
+                  onSelectBoard={(boardId) => {
+                    setAccount((current) => (current ? { ...current, active_board_id: boardId } : current));
+                  }}
+                  onShareBoard={() => navigate("/planos")}
+                  onDeleteBoard={canDeleteActiveBoard ? deleteActiveBoard : undefined}
                   run={run}
-                  open={setOpened}
+                  open={(task) => setOpenedTaskId(task.id)}
                 />
+              }
+            />
+            <Route
+              path="/backlog"
+              element={
+                account.role === "supplier" ? (
+                  <TaskList
+                    query={params.toString()}
+                    account={account}
+                    suppliers={suppliers.data ?? []}
+                    canCreate={account.role === "supplier" || can("create_tasks")}
+                    selfAssigned={account.role === "supplier"}
+                    boardId={account.active_board_id}
+                    canDelete={true}
+                    run={run}
+                    open={(task) => setOpenedTaskId(task.id)}
+                  />
+                ) : (
+                  <Navigate to="/planos" replace />
+                )
               }
             />
             <Route
@@ -604,24 +710,31 @@ export default function App() {
                     status: "review",
                     ...(jqlApplied ? { jql: jqlApplied } : {}),
                   }).toString()}
+                  account={account}
                   suppliers={suppliers.data ?? []}
                   canCreate={false}
+                  boardId={account.active_board_id}
                   run={run}
-                  open={setOpened}
+                  open={(task) => setOpenedTaskId(task.id)}
                 />
               }
             />
             <Route
               path="/kanban"
               element={
-                <Board
+                <PlanBoardRoute
+                  account={account}
+                  boards={boards.data ?? []}
                   query={params.toString()}
                   suppliers={suppliers.data ?? []}
                   sprints={sprints.data ?? []}
-                  account={account}
-                  run={run}
+                  onSelectBoard={(boardId) => {
+                    setAccount((current) => (current ? { ...current, active_board_id: boardId } : current));
+                  }}
+                  onShareBoard={() => navigate("/planos")}
                   onDeleteBoard={canDeleteActiveBoard ? deleteActiveBoard : undefined}
-                  open={setOpened}
+                  run={run}
+                  open={(task) => setOpenedTaskId(task.id)}
                 />
               }
             />
@@ -637,7 +750,7 @@ export default function App() {
                 />
               }
             />
-            <Route path="/planejamento" element={<Planning suppliers={suppliers.data ?? []} canPlan={account.role !== "supplier"} canCapacity={account.role !== "supplier"} canWorkflow={account.role !== "supplier"} canAutomation={account.role !== "supplier"} run={run} />} />
+            <Route path="/planejamento" element={<Planning canAutomation={account.role !== "supplier"} run={run} />} />
             <Route path="/filtros-salvos" element={<FilterSubscriptions run={run} />} />
             <Route
               path="/profissionais"
@@ -646,7 +759,7 @@ export default function App() {
             />
             <Route path="/os" element={account.role === "supplier" ? <Empty>Acesso restrito a usuários internos.</Empty> : <WorkCatalog key="orders" kind="orders" canManage={account.role === "admin"} />} />
             <Route path="/catalogo-de-servicos" element={account.role === "admin"
-              ? <section className="service-catalog"><h1>Catálogo de serviços</h1><iframe title="Catálogo de serviços do Sebrae Ceará" src="/catalogo-de-servicos.html" sandbox="allow-scripts" /></section>
+              ? <ServiceCatalog />
               : <Empty>Acesso restrito a administradores.</Empty>} />
             <Route path="/projetos" element={account.role === "supplier" ? <Empty>Acesso restrito a usuários internos.</Empty> : <WorkCatalog key="projects" kind="projects" canManage={account.role === "admin"} />} />
             <Route path="/fornecedores" element={<Navigate to="/profissionais/tarifas" replace />} />
@@ -671,28 +784,17 @@ export default function App() {
                     <Reports
                       activeBoardId={account.active_board_id}
                       monthlyExport={account.role === "admin" || account.role === "manager"}
-                      key={`${filters.sprint_id}:${reportReset}`}
+                      key={`${filters.sprint_id}:${filters.order_id}`}
                       query={params.toString()}
-                      onCompleteReport={
-                        account.role === "admin"
-                          ? () => {
-                              setFilters({
-                                sprint_id: "",
-                                supplier_id: "",
-                                order_id: "",
-                                project_id: "",
-                                status: "",
-                                starts: "",
-                                ends: "",
-                              });
-                              setJqlDraft("");
-                              setJqlApplied("");
-                              setReportReset((value) => value + 1);
-                              setNotice(
-                                "Relatório completo do quadro ativo, sem filtros de seleção.",
-                              );
-                            }
-                          : undefined
+                      orders={catalog.data?.orders ?? []}
+                      selectedOrderId={filters.order_id}
+                      onOrderChange={(order_id) =>
+                        setFilters((current) => ({ ...current, order_id, project_id: "" }))
+                      }
+                      starts={filters.starts}
+                      ends={filters.ends}
+                      onPeriodChange={(starts, ends) =>
+                        setFilters((current) => ({ ...current, starts, ends }))
                       }
                       financial={can("export_financial") && can("view_financial")}
                       run={run}
@@ -713,20 +815,74 @@ export default function App() {
                 )
               }
             />
-            <Route path="/quadros" element={account.role === "admin" ? <BoardAdministration run={run} activeBoardId={account.active_board_id} /> : <Empty>Acesso restrito a administradores.</Empty>} />
+            <Route path="/quadros" element={account.role === "admin" || account.role === "manager" ? <BoardAdministration run={run} activeBoardId={account.active_board_id} currentUserId={account.id} currentUserRole={account.role} /> : <Empty>Acesso restrito a administradores e gestores.</Empty>} />
             <Route path="*" element={<Empty>Página não encontrada.</Empty>} />
           </Routes>
+          </Suspense>
         </main>
       </AppShell>
-      {opened && (
+      {openedTaskId !== null && (
         <TaskDetail
-          identity={opened.id}
+          key={openedTaskId}
+          identity={openedTaskId}
           account={account}
           suppliers={suppliers.data ?? []}
           run={run}
-          close={() => setOpened(null)}
+          onOpenTask={(nextId) => setOpenedTaskId(nextId)}
+          close={() => setOpenedTaskId(null)}
         />
       )}
     </>
+  );
+}
+
+
+function PlanBoardRoute({
+  account,
+  boards,
+  query,
+  suppliers,
+  sprints,
+  onSelectBoard,
+  onShareBoard,
+  onDeleteBoard,
+  run,
+  open,
+}: {
+  account: Account;
+  boards: PlanBoard[];
+  query: string;
+  suppliers: Supplier[];
+  sprints: import("./types").Sprint[];
+  onSelectBoard: (boardId: number) => void;
+  onShareBoard: () => void;
+  onDeleteBoard?: () => void;
+  run: Run;
+  open: (task: Task) => void;
+}) {
+  const { boardId } = useParams();
+  const parsedId = boardId ? Number(boardId) : account.active_board_id;
+  useEffect(() => {
+    if (parsedId && !Number.isNaN(parsedId) && parsedId !== account.active_board_id) {
+      setActiveBoardId(parsedId);
+      onSelectBoard(parsedId);
+    }
+  }, [parsedId, account.active_board_id, onSelectBoard]);
+  const currentBoard = boards.find((board) => board.id === parsedId) ?? boards.find((board) => board.id === account.active_board_id);
+  const canManageAnyBoard = account.role === "admin" || account.role === "manager";
+  return (
+    <Board
+      key={parsedId}
+      boardId={parsedId}
+      query={query}
+      suppliers={suppliers}
+      sprints={sprints}
+      account={account}
+      run={run}
+      boardName={currentBoard?.name ?? "Quadro Kanban"}
+      onShareBoard={canManageAnyBoard ? onShareBoard : undefined}
+      onDeleteBoard={onDeleteBoard}
+      open={open}
+    />
   );
 }

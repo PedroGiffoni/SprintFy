@@ -35,7 +35,7 @@ const triggerOptions = [
 const actionOptions: Array<[WorkflowAction["action"], string]> = [
   ["set_priority", "Definir prioridade"], ["add_label", "Adicionar etiqueta"], ["remove_label", "Remover etiqueta"],
   ["add_comment", "Adicionar comentário"], ["set_due_after_days", "Definir prazo após criação"],
-  ["assign_internal_user", "Atribuir responsável interno"], ["add_watcher", "Adicionar observador interno"],
+  ["assign_internal_user", "Atribuir responsável de gestão"], ["add_watcher", "Adicionar observador"],
   ["set_custom_fields", "Atualizar campos personalizados"],
 ];
 
@@ -145,7 +145,7 @@ export function AutomationFlowBuilder({ rule, setRule, actions, setActions, enab
     </header>
 
     <div className="automation-studio-workspace">
-      <main className="automation-flow-canvas" aria-label="Fluxo da automação">
+      <section className="automation-flow-canvas" aria-label="Fluxo da automação">
         <div className="automation-flow-column">
           <button type="button" className="automation-flow-node trigger" onClick={() => setPane("trigger")}>
             <span className="automation-node-icon"><Zap size={18} /></span><span><small>QUANDO</small><strong>{triggerOptions.find(([key]) => key === rule.trigger)?.[1] ?? "Escolher gatilho"}</strong>{rule.trigger === "scheduled_daily" && <em>{rule.schedule_frequency === "weekly" ? "Semanal" : "Diariamente"} · {rule.schedule_time} UTC</em>}</span><Settings2 size={16} className="automation-node-edit" />
@@ -165,8 +165,7 @@ export function AutomationFlowBuilder({ rule, setRule, actions, setActions, enab
           <button type="button" className="automation-add-step" onClick={openNewAction} disabled={actions.length >= 10}><Plus size={17} /> Adicionar ação</button>
           <p className="automation-flow-hint"><CircleHelp size={14} /> As etapas são executadas de cima para baixo. Cada regra aceita até 10 ações.</p>
         </div>
-        <div className="automation-canvas-zoom" aria-hidden="true"><button type="button">−</button><span>100%</span><button type="button">＋</button></div>
-      </main>
+      </section>
 
       {pane && <aside className="automation-config-panel" aria-label="Configurar etapa">
         <header><div><small>{pane === "trigger" ? "ETAPA 1" : pane === "conditions" ? "FILTROS DO FLUXO" : pane === "action" ? "ETAPA DE AÇÃO" : "CONFIGURAÇÕES"}</small><h3>{pane === "trigger" ? "Adicionar gatilho" : pane === "conditions" ? "Adicionar condições" : pane === "action" ? (editingAction === null ? "Adicionar ação" : "Editar ação") : "Detalhes do fluxo"}</h3></div><button type="button" className="header-icon" onClick={() => setPane(null)} aria-label="Fechar painel"><X size={18} /></button></header>
@@ -199,7 +198,7 @@ export function AutomationFlowBuilder({ rule, setRule, actions, setActions, enab
               : rule.action === "set_priority" ? <label className="field-label">Prioridade numérica<input type="number" value={rule.priority} onChange={(event) => { update("priority", event.target.value); setActionDraftDirty(true); }} /></label>
                 : rule.action === "add_label" || rule.action === "remove_label" ? <><label className="field-label">Texto da etiqueta<input maxLength={40} value={rule.label} onChange={(event) => { update("label", event.target.value); setActionDraftDirty(true); }} /></label>{rule.action === "add_label" && <label className="field-label">Cor da etiqueta<input type="color" value={rule.color} onChange={(event) => { update("color", event.target.value); setActionDraftDirty(true); }} /></label>}</>
                   : rule.action === "set_due_after_days" ? <label className="field-label">Dias após a criação (0–3.650)<input type="number" min="0" max="3650" value={rule.due_days} onChange={(event) => { update("due_days", event.target.value); setActionDraftDirty(true); }} /></label>
-                    : rule.action === "assign_internal_user" || rule.action === "add_watcher" ? <label className="field-label">Pessoa interna<select value={rule.assignee_user} onChange={(event) => { update("assignee_user", event.target.value); setActionDraftDirty(true); }}><option value="">Selecione uma pessoa</option>{users.map((person) => <option key={person.id} value={person.id}>{person.username}</option>)}</select></label>
+                    : rule.action === "assign_internal_user" || rule.action === "add_watcher" ? <label className="field-label">Administrador ou gestor<select value={rule.assignee_user} onChange={(event) => { update("assignee_user", event.target.value); setActionDraftDirty(true); }}><option value="">Selecione uma pessoa</option>{users.map((person) => <option key={person.id} value={person.id}>{person.username}</option>)}</select></label>
                       : <label className="field-label">Comentário automático<textarea maxLength={1000} rows={4} value={rule.comment} onChange={(event) => { update("comment", event.target.value); setActionDraftDirty(true); }} placeholder="Escreva o comentário que será adicionado ao card" /></label>}
             {jsonError && <p className="rejection" role="alert">{jsonError}</p>}
           </>}

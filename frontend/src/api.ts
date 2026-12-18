@@ -42,7 +42,7 @@ export async function download(path: string, filename?: string) {
     headers: boardHeaders(path),
   });
   if (!response.ok) {
-    const data = await response.json();
+    const data = await response.json().catch(() => ({}));
     throw new Error(data.detail?.message ?? "Exportação indisponível.");
   }
   const blob = await response.blob();
@@ -83,7 +83,7 @@ export async function upload(path: string, file: File) {
     body: data,
   });
   if (!response.ok) {
-    const body = await response.json();
+    const body = await response.json().catch(() => ({}));
     throw new Error(body.detail?.message ?? "Falha no envio do anexo.");
   }
   return response.json();

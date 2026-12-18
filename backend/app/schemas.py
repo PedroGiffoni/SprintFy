@@ -17,7 +17,9 @@ class Login(Input):
 class BoardInput(Input):
     name: str = Field(min_length=2, max_length=120)
     description: str = Field(default="", max_length=1000)
+    order_code: str | None = Field(default=None, max_length=80)
     user_ids: list[StrictInt] = Field(default_factory=list, max_length=500)
+    professional_ids: list[StrictInt] | None = Field(default=None, max_length=500)
     @model_validator(mode="after")
     def valid_members(self):
         if any(identity <= 0 for identity in self.user_ids) or len(set(self.user_ids)) != len(self.user_ids):
@@ -69,15 +71,32 @@ class PushSubscriptionInput(Input):
 class UserInput(Input):
     username: str = Field(min_length=3, max_length=120)
     password: str = Field(min_length=8, max_length=256)
-    role: str
+    role: Literal["admin", "manager", "supplier"]
     grants: list[str] = []
     professional_id: StrictInt | None = Field(default=None, gt=0)
     board_id: StrictInt | None = Field(default=None, gt=0)
+    order_ids: list[StrictInt] | None = Field(default=None, max_length=500)
+
+    @model_validator(mode="after")
+    def valid_order_ids(self):
+        if self.order_ids is not None and (any(identity <= 0 for identity in self.order_ids) or len(set(self.order_ids)) != len(self.order_ids)):
+            raise ValueError("Selecione O.S. válidas, sem repetições.")
+        return self
+
+
+class ManagerAccessInput(Input):
+    order_ids: list[StrictInt] = Field(max_length=500)
+    grants: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def valid_order_ids(self):
+        if any(identity <= 0 for identity in self.order_ids) or len(set(self.order_ids)) != len(self.order_ids):
+            raise ValueError("Selecione O.S. válidas, sem repetições.")
+        return self
 
 
 class ProfessionalAccessInput(Input):
     professional_id: StrictInt = Field(gt=0)
-    board_id: StrictInt = Field(gt=0)
 
 
 class CredentialsInput(Input):
@@ -98,6 +117,8 @@ class ProfessionalInput(Input):
     email: str = Field(max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
     function: str = Field(min_length=1, max_length=160)
     seniority: str = Field(min_length=1, max_length=80)
+    max_hours: StrictInt | None = Field(default=None, ge=1, le=744)
+    order_codes: list[str] = Field(default_factory=list, max_length=50)
     user_id: StrictInt | None = None
     rate_cents: StrictInt | None = Field(default=None, gt=0, le=100000000)
     active: bool = True
@@ -122,13 +143,24 @@ class TaskLabel(Input):
 
 
 class CatalogOrderInput(Input):
-    code: str = Field(min_length=1, max_length=100)
+    code: str = Field(min_length=1, max_length=80)
     name: str = Field(min_length=1, max_length=160)
 
 
 class CatalogProjectInput(Input):
     name: str = Field(min_length=1, max_length=200)
     order_id: StrictInt = Field(gt=0)
+
+
+class CatalogServiceInput(Input):
+    name: str = Field(min_length=1, max_length=200)
+    profile: str = Field(default="", max_length=160)
+    category: str = Field(default="", max_length=160)
+    complexity: str = Field(default="", max_length=80)
+    scope: str = Field(default="", max_length=10000)
+    deliverables: str = Field(default="", max_length=10000)
+    evidence: str = Field(default="", max_length=10000)
+    acceptance: str = Field(default="", max_length=10000)
 
 
 class TaskInput(Input):
@@ -141,6 +173,7 @@ class TaskInput(Input):
     supplier_id: StrictInt = Field(gt=0)
     assignee_user_id: StrictInt | None = None
     due: date | None = None
+    planned_start: date | None = None
     priority: StrictInt = 0
     work_type: Literal["epic", "story", "task", "bug", "subtask"] = "task"
     parent_id: StrictInt | None = None
@@ -154,18 +187,47 @@ class TaskInput(Input):
         return self
 
 
+class ChecklistItem(Input):
+    id: str = Field(min_length=1, max_length=64)
+    text: str = Field(min_length=1, max_length=300)
+    done: bool = False
+
+
+class ChecklistUpdate(Input):
+    version: StrictInt | None = Field(default=None, gt=0)
+    checklist: list[ChecklistItem] = Field(default_factory=list, max_length=50)
+
+
+class TaskSprintsUpdate(Input):
+    version: StrictInt | None = Field(default=None, gt=0)
+    sprint_ids: list[StrictInt] = Field(default_factory=list, max_length=50)
+
+
+class TaskSupplierUpdate(Input):
+    version: StrictInt = Field(ge=1)
+    supplier_id: StrictInt | None = Field(default=None, gt=0)
+
+
 class TaskCreate(TaskInput):
     sprint_id: StrictInt | None = Field(default=None, gt=0)
+    sprint_ids: list[StrictInt] = Field(default_factory=list, max_length=50)
+    checklist: list[ChecklistItem] = Field(default_factory=list, max_length=50)
+    status: str | None = Field(default=None, max_length=60)
     estimate_policy: Literal["absent", "optional", "required"] = "absent"
 
 
 class TaskEdit(TaskInput):
     version: StrictInt = Field(gt=0)
+    sprint_id: StrictInt | None = Field(default=None, gt=0)
+    sprint_ids: list[StrictInt] | None = Field(default=None, max_length=50)
+    checklist: list[ChecklistItem] | None = Field(default=None, max_length=50)
 
 
 class Move(Version):
     status: str
     priority: StrictInt = 0
+    sprint_id: StrictInt | None = Field(default=None, gt=0)
+    sprint_ids: list[StrictInt] | None = Field(default=None, max_length=50)
     reason: str = Field(default="", max_length=1000)
     resolution: Literal["Done", "Fixed", "Duplicate", "Won't Do", "Cannot Reproduce", "Other"] = "Done"
 
@@ -195,7 +257,7 @@ class SavedViewInput(Input):
     layout: Literal["board", "table", "timeline", "calendar"] = "board"
     config: dict = Field(default_factory=dict)
     shared: bool = False
-    shared_roles: list[Literal["admin", "manager", "internal"]] = Field(
+    shared_roles: list[Literal["admin", "manager"]] = Field(
         default_factory=list, max_length=3
     )
     shared_group_ids: list[StrictInt] = Field(default_factory=list, max_length=50)
@@ -216,7 +278,7 @@ class SavedFilterInput(Input):
     name: str = Field(min_length=1, max_length=100)
     query: str = Field(max_length=1000)
     shared: bool = False
-    shared_roles: list[Literal["admin", "manager", "internal"]] = Field(
+    shared_roles: list[Literal["admin", "manager"]] = Field(
         default_factory=list, max_length=3
     )
     shared_group_ids: list[StrictInt] = Field(default_factory=list, max_length=50)
@@ -318,7 +380,7 @@ class CalendarExportInput(Input):
 
 class WorkflowTypeRule(Input):
     enabled: bool = True
-    roles: list[Literal["admin", "manager", "internal", "supplier"]] = Field(
+    roles: list[Literal["admin", "manager", "supplier"]] = Field(
         default_factory=list, max_length=4
     )
     required_fields: list[str] = Field(default_factory=list, max_length=20)
@@ -460,7 +522,7 @@ class WorkflowTransitionInput(Input):
     source: str = Field(min_length=1, max_length=60)
     target: str = Field(min_length=1, max_length=60)
     enabled: bool = True
-    roles: list[Literal["admin", "manager", "internal", "supplier"]] = Field(
+    roles: list[Literal["admin", "manager", "supplier"]] = Field(
         default_factory=list, max_length=4
     )
     work_types: list[Literal["epic", "story", "task", "bug", "subtask"]] = Field(
@@ -679,7 +741,7 @@ class DashboardWidgetInput(Input):
     result_columns: list[Literal["key", "summary", "status", "priority", "assignee", "supplier", "sprint", "due", "created_at", "work_type"]] = Field(default_factory=list, max_length=10)
     max_results: StrictInt = Field(default=50, ge=1, le=100)
     shared: bool = False
-    shared_roles: list[Literal["admin", "manager", "internal"]] = Field(
+    shared_roles: list[Literal["admin", "manager"]] = Field(
         default_factory=list, max_length=3
     )
     shared_group_ids: list[StrictInt] = Field(default_factory=list, max_length=50)
@@ -766,8 +828,9 @@ class Decision(Version):
 
 
 class SprintInput(Input):
+    color: str = Field(default="#005EB8", pattern=r"^#[0-9a-fA-F]{6}$")
     name: str = Field(min_length=1, max_length=160)
-    objective: str = Field(max_length=5000)
+    objective: str = Field(default="", max_length=5000)
     starts: date
     ends: date
 
@@ -789,8 +852,8 @@ class FieldDefinition(Input):
     native_key: str | None = None
     options: list[str] = Field(default=[], max_length=100)
     required_for: list[str] = []
-    visible_to: list[str] = ["admin", "manager", "internal", "supplier"]
-    editable_by: list[str] = ["admin", "manager", "internal"]
+    visible_to: list[str] = ["admin", "manager", "supplier"]
+    editable_by: list[str] = ["admin", "manager"]
 
 
 class CardSchema(Version):

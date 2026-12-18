@@ -1,0 +1,10 @@
+.manager-order-picker { min-width: 0; border: 1px solid hsl(var(--border)); border-radius: 12px; padding: 16px; margin: 16px 0; }
+.manager-order-picker legend { font-weight: 700; padding-inline: 6px; }
+.manager-order-picker > p { margin: 8px 0 12px; }
+.manager-order-picker > label { max-width: 560px; }
+.manager-order-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 10px; max-height: 300px; overflow: auto; padding: 3px; }
+.manager-order-options .manager-order-option { display: flex; flex-direction: row; align-items: center; gap: 12px; margin: 0; min-height: 64px; padding: 12px; border: 1px solid hsl(var(--border)); border-radius: 10px; cursor: pointer; }
+.manager-order-option:has(input:checked) { background: hsl(var(--accent)); border-color: hsl(var(--primary)); }
+.manager-order-option input { margin: 0; }
+.manager-order-option > span { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.manager-order-option > span > span { color: hsl(var(--muted-foreground)); font-weight: 400; }

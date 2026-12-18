@@ -58,9 +58,9 @@ describe("calendário de demandas", () => {
   });
 });
 
-describe("filtros avançados das views", () => {
-  it("expõe a consulta avançada e encaminha a edição", () => {
-    const onAdvancedQuery = vi.fn();
+describe("filtros das views", () => {
+  it("omite consulta avançada e encaminha a edição de filtros", () => {
+    const onQuery = vi.fn();
     render(
       <ViewTools
         views={[]}
@@ -68,7 +68,6 @@ describe("filtros avançados das views", () => {
         currentUserId={1}
         layout="board"
         query=""
-        advancedQuery=""
         groupBy=""
         sortBy=""
         zoom="quarter"
@@ -87,8 +86,7 @@ describe("filtros avançados das views", () => {
         canShare={false}
         onSelect={vi.fn()}
         onLayout={vi.fn()}
-        onQuery={vi.fn()}
-        onAdvancedQuery={onAdvancedQuery}
+        onQuery={onQuery}
         onGroup={vi.fn()}
         onSort={vi.fn()}
         onZoom={vi.fn()}
@@ -111,25 +109,22 @@ describe("filtros avançados das views", () => {
 
     const filtersToggle = screen.getByRole("button", { name: /Visualizações e filtros/ });
     expect(filtersToggle).toHaveAttribute("aria-expanded", "false");
-    expect(screen.getByLabelText("Consulta avançada (servidor)")).not.toBeVisible();
+    expect(screen.queryByLabelText("Consulta avançada (servidor)")).toBeNull();
     fireEvent.click(filtersToggle);
     expect(filtersToggle).toHaveAttribute("aria-expanded", "true");
 
-    const input = screen.getByLabelText("Consulta avançada (servidor)");
+    const input = screen.getByLabelText("Filtros");
     fireEvent.change(input, {
-      target: { value: 'status = "review" ORDER BY due ASC' },
+      target: { value: "status:review no:due" },
     });
 
-    expect(onAdvancedQuery).toHaveBeenCalledWith(
-      'status = "review" ORDER BY due ASC',
-    );
-    expect(screen.getByText(/Use AND\/OR, parênteses/)).toBeInTheDocument();
+    expect(onQuery).toHaveBeenCalledWith("status:review no:due");
   });
 });
 
 describe("filtros rápidos do quadro", () => {
   it("aceita somente consultas simples permitidas para o quadro", () => {
-    expect(isQuickFilterQueryAllowed('status:"Em produção" no:sprint')).toBe(true);
+    expect(isQuickFilterQueryAllowed('status:"Fazendo" no:sprint')).toBe(true);
     expect(isQuickFilterQueryAllowed('status = "production"')).toBe(false);
     expect(isQuickFilterQueryAllowed("status:review OR status:done")).toBe(false);
     expect(isQuickFilterQueryAllowed("priority:>=4")).toBe(true);
@@ -281,5 +276,18 @@ describe("dependências no cronograma", () => {
     await waitFor(() => expect(document.querySelector(".timeline-dependency title")?.textContent).toBe("Atividade 4 bloqueia Atividade 5"));
     expect(screen.getByLabelText("Dependências entre cards")).toBeInTheDocument();
     geometry.mockRestore();
+  });
+});
+
+
+describe("cor da sprint no calendário", () => {
+  it("atualiza a faixa ao receber a cor editada", () => {
+    const date = new Date();
+    const iso = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-15`;
+    const sprint = { id: 999, name: "Sprint colorida", starts: iso, ends: iso, color: "#9933ff", objective: "", state: "planned", owner_id: 1, version: 1 };
+    const { container, rerender } = render(<CalendarView tasks={[]} sprints={[sprint]} open={vi.fn()} />);
+    expect(container.querySelector(".calendar-sprint-bar")).toHaveStyle({ backgroundColor: "#9933ff" });
+    rerender(<CalendarView tasks={[]} sprints={[{ ...sprint, color: "#22aa44" }]} open={vi.fn()} />);
+    expect(container.querySelector(".calendar-sprint-bar")).toHaveStyle({ backgroundColor: "#22aa44" });
   });
 });

@@ -1,0 +1,68 @@
+.board-dialog-fields {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.board-dialog-form textarea {
+  width: 100%;
+  min-height: 96px;
+  resize: vertical;
+}
+.board-dialog-members {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.board-dialog-members-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 16px;
+  max-height: 200px;
+  overflow: auto;
+  padding: 3px;
+}
+.board-dialog-members-grid .plans-member-check {
+  min-width: 0;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.board-dialog-members-grid p {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.board-dialog-error {
+  color: hsl(var(--destructive));
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.board-access-dialog .board-member-picker {
+  border: 1px solid hsl(var(--border));
+  border-radius: 12px;
+  padding: 14px;
+}
+.board-access-form .board-member-picker legend {
+  padding-inline: 6px;
+  font-weight: 700;
+}
+.board-access-form .board-member-list {
+  max-height: 240px;
+}
+.board-access-form .board-member-list label {
+  border-color: hsl(var(--border));
+  margin: 0;
+}
+.board-access-form .board-member-list label span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.board-access-form .board-member-list small {
+  color: hsl(var(--muted-foreground));
+}
+@media (max-width: 600px) {
+  .board-dialog-members-grid {
+    grid-template-columns: 1fr;
+  }
+}

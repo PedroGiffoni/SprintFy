@@ -48,6 +48,8 @@ from .models import (
     Role,
     Session,
     Supplier,
+    CatalogOrder,
+    CatalogProject,
     Rate,
     Task,
     Sprint,
@@ -80,6 +82,7 @@ from .models import (
     NotificationPreference,
     PushSubscription,
 )
+from .manager_access import manager_users_for_order, order_access_by_user, set_manager_orders, validate_manager_orders
 from .security import (
     current_user,
     require,
@@ -101,6 +104,7 @@ from .schemas import (
     CredentialsInput,
     ProfessionalAccessInput,
     UserInput,
+    ManagerAccessInput,
     SupplierInput,
     ProfessionalInput,
     ProfessionalStatus,
@@ -108,6 +112,9 @@ from .schemas import (
     RateInput,
     TaskCreate,
     TaskEdit,
+    ChecklistUpdate,
+    TaskSprintsUpdate,
+    TaskSupplierUpdate,
     Move,
     HoursInput,
     Decision,
@@ -142,12 +149,15 @@ from .schemas import (
     PushSubscriptionInput,
 )
 from .services import (
+    STATUSES,
+    validate_board_order,
     fail,
     version,
     audit,
     scoped_tasks,
     get_task,
     task_payload,
+    task_payloads_batch,
     responsible_photo_query,
     set_supplier,
     set_internal_assignee,
@@ -160,6 +170,8 @@ from .services import (
     cost_cents,
     blocking_path_exists,
     get_column,
+    resolve_sprint_ids_from_labels,
+    sprint_matches_label,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -362,69 +374,217 @@ def boards(user=Depends(current_user), db=Depends(get_db)):
     return board_list_payload(db, user)
 
 
-@app.post(PREFIX + "/boards", status_code=201)
-def create_board(data: BoardInput, user=Depends(current_user), db=Depends(get_db)):
-    require_admin(user)
-    validate_board_members(db, data.user_ids)
-    duplicate = db.scalar(select(Board.id).where(func.lower(Board.name) == data.name.lower()))
-    if duplicate:
-        fail("Já existe um quadro com esse nome.", 409, "DUPLICATE_BOARD")
-    row = Board(name=data.name, description=data.description, author_id=user.id)
-    db.add(row)
-    db.flush()
-    for identity in data.user_ids:
-        db.add(BoardMember(board_id=row.id, user_id=identity, granted_by=user.id))
-    # New boards need their own workflow columns because status configuration is
-    # isolated by board. Start from the existing principal board's catalog.
+def provision_board_columns(db, board_id):
     defaults = list(db.scalars(
         select(KanbanColumn)
         .where(KanbanColumn.board_id == 1)
         .execution_options(skip_board_scope=True)
         .order_by(KanbanColumn.view_order)
     ))
+    previous_board = db.info.get("board_id")
+    db.info["board_id"] = board_id
+    try:
+        for column in defaults:
+            db.add(KanbanColumn(
+                board_id=board_id,
+                key=column.key,
+                title=column.title,
+                is_system=column.is_system,
+                category=column.category,
+                workflow_order=column.workflow_order,
+                view_order=column.view_order,
+                wip_limit=column.wip_limit,
+            ))
+        if not any(column.key == "backlog_sprint" for column in defaults):
+            db.add(KanbanColumn(
+                board_id=board_id,
+                key="backlog_sprint",
+                title="Backlog Sprint",
+                is_system=True,
+                category="todo",
+                workflow_order=50,
+                view_order=1,
+            ))
+        if not any(column.key == "custom_blocked" or column.title.strip().casefold() == "bloqueio" for column in defaults):
+            db.add(KanbanColumn(
+                board_id=board_id,
+                key="custom_blocked",
+                title="Bloqueio",
+                is_system=False,
+                category="in_progress",
+                workflow_order=max((column.workflow_order for column in defaults), default=0) + 100,
+                view_order=max((column.view_order for column in defaults), default=-1) + 1,
+            ))
+        db.flush()
+    finally:
+        db.info["board_id"] = previous_board
+
+
+@app.post(PREFIX + "/boards", status_code=201)
+def create_board(data: BoardInput, user=Depends(current_user), db=Depends(get_db)):
+    internal_manager(user)
+    member_ids = list(dict.fromkeys(data.user_ids))
+    if user.role == "manager" and user.id not in member_ids:
+        member_ids.append(user.id)
+    validate_board_members(db, member_ids)
+    duplicate = db.scalar(select(Board.id).where(func.lower(Board.name) == data.name.lower()))
+    if duplicate:
+        fail("Já existe um quadro com esse nome.", 409, "DUPLICATE_BOARD")
+    row = Board(name=data.name, description=data.description, order_code=data.order_code, author_id=user.id)
+    db.add(row)
+    db.flush()
+    for identity in member_ids:
+        db.add(BoardMember(board_id=row.id, user_id=identity, granted_by=user.id))
+    for identity in manager_users_for_order(db, row.order_code):
+        if identity not in member_ids:
+            db.add(BoardMember(board_id=row.id, user_id=identity, granted_by=user.id))
+            member_ids.append(identity)
+    if row.order_code:
+        for professional in db.scalars(select(Supplier).where(Supplier.active.is_(True), Supplier.user_id.is_not(None))):
+            if professional.user_id not in member_ids and any(code and code.strip().lower() == row.order_code.strip().lower() for code in (professional.order_codes or [])):
+                db.add(BoardMember(board_id=row.id, user_id=professional.user_id, granted_by=user.id))
+    provision_board_columns(db, row.id)
+    previous_board = db.info.get("board_id")
     db.info["board_id"] = row.id
-    for column in defaults:
-        db.add(KanbanColumn(
-            board_id=row.id,
-            key=column.key,
-            title=column.title,
-            is_system=column.is_system,
-            category=column.category,
-            workflow_order=column.workflow_order,
-            view_order=column.view_order,
-            wip_limit=column.wip_limit,
-        ))
-    if not any(column.key == "custom_blocked" or column.title.strip().casefold() == "bloqueio" for column in defaults):
-        db.add(KanbanColumn(
-            board_id=row.id,
-            key="custom_blocked",
-            title="Bloqueio",
-            is_system=False,
-            category="in_progress",
-            workflow_order=max((column.workflow_order for column in defaults), default=0) + 100,
-            view_order=max((column.view_order for column in defaults), default=-1) + 1,
-        ))
-    audit(db, user, "board", row.id, "created", name=row.name, members=data.user_ids)
-    db.commit()
+    try:
+        audit(db, user, "board", row.id, "created", name=row.name, members=member_ids)
+        db.commit()
+    finally:
+        db.info["board_id"] = previous_board
     return next(board for board in board_list_payload(db, user) if board["id"] == row.id)
 
 
 @app.put(PREFIX + "/boards/{identity}")
 def update_board(identity: int, data: BoardInput, user=Depends(current_user), db=Depends(get_db)):
-    require_admin(user)
+    internal_manager(user)
     row = db.get(Board, identity)
     if not row or not row.active:
         fail("Quadro não encontrado.", 404, "NOT_FOUND")
-    validate_board_members(db, data.user_ids)
+    if user.role == "manager":
+        is_member = db.scalar(select(BoardMember.board_id).where(BoardMember.board_id == identity, BoardMember.user_id == user.id))
+        if not is_member:
+            fail("Quadro não encontrado.", 404, "NOT_FOUND")
+    member_ids = list(dict.fromkeys(data.user_ids))
+    if user.role == "manager" and user.id not in member_ids:
+        member_ids.append(user.id)
+    validate_board_members(db, member_ids)
     duplicate = db.scalar(select(Board.id).where(func.lower(Board.name) == data.name.lower(), Board.id != identity))
     if duplicate:
         fail("Já existe um quadro com esse nome.", 409, "DUPLICATE_BOARD")
     before = {"name": row.name, "description": row.description}
     row.name, row.description = data.name, data.description
+    if data.order_code is not None:
+        row.order_code = data.order_code
+    if data.professional_ids is not None and row.order_code:
+        target_code = row.order_code.strip()
+        target_lower = target_code.lower()
+        wanted_prof_ids = set(data.professional_ids)
+        for sup in db.scalars(select(Supplier).where(Supplier.active.is_(True))):
+            current_codes = list(sup.order_codes or [])
+            has_code = any(c and c.strip().lower() == target_lower for c in current_codes)
+            if sup.id in wanted_prof_ids:
+                if not has_code:
+                    sup.order_codes = [*current_codes, target_code]
+                if sup.user_id and sup.user_id not in member_ids:
+                    member_ids.append(sup.user_id)
+            elif has_code:
+                sup.order_codes = [c for c in current_codes if not (c and c.strip().lower() == target_lower)]
+                if sup.user_id and sup.user_id in member_ids:
+                    member_ids = [uid for uid in member_ids if uid != sup.user_id]
+        member_ids = list(dict.fromkeys(member_ids))
+        validate_board_members(db, member_ids)
     db.query(BoardMember).filter(BoardMember.board_id == identity).delete(synchronize_session=False)
-    for member_id in data.user_ids:
+    for member_id in member_ids:
         db.add(BoardMember(board_id=identity, user_id=member_id, granted_by=user.id))
-    audit(db, user, "board", identity, "updated", before=before, after={"name": row.name, "description": row.description, "members": data.user_ids})
+    audit(db, user, "board", identity, "updated", before=before, after={"name": row.name, "description": row.description, "members": member_ids})
+    db.commit()
+    return next(board for board in board_list_payload(db, user) if board["id"] == identity)
+
+
+@app.get(PREFIX + "/boards/eligible-professionals")
+def board_eligible_professionals(user=Depends(current_user), db=Depends(get_db)):
+    internal_manager(user)
+    rows = list(db.scalars(select(Supplier).where(Supplier.active.is_(True)).order_by(Supplier.name, Supplier.id)))
+    return [
+        {
+            "id": row.id,
+            "name": row.name,
+            "function": row.function,
+            "user_id": row.user_id,
+            "order_codes": row.order_codes or [],
+        }
+        for row in rows
+    ]
+
+
+@app.get(PREFIX + "/boards/eligible-members")
+def board_eligible_members(user=Depends(current_user), db=Depends(get_db)):
+    internal_manager(user)
+    active_suppliers = {
+        row.user_id: row.name
+        for row in db.scalars(select(Supplier).where(Supplier.active.is_(True), Supplier.user_id.is_not(None)))
+    }
+    rows = list(db.scalars(select(User).where(User.active.is_(True)).order_by(User.username, User.id)))
+    return [
+        {
+            "id": row.id,
+            "username": row.username,
+            "role": row.role,
+            "active": row.active,
+            "professional_name": active_suppliers.get(row.id),
+        }
+        for row in rows
+        if row.role != "supplier" or row.id in active_suppliers
+    ]
+
+
+@app.delete(PREFIX + "/boards/{identity}/members/{member_user_id}")
+def remove_board_member(identity: int, member_user_id: int, user=Depends(current_user), db=Depends(get_db)):
+    internal_manager(user)
+    row = db.get(Board, identity)
+    if not row or not row.active:
+        fail("Quadro não encontrado.", 404, "NOT_FOUND")
+    if user.role == "manager":
+        is_member = db.scalar(select(BoardMember.board_id).where(BoardMember.board_id == identity, BoardMember.user_id == user.id))
+        if not is_member:
+            fail("Quadro não encontrado.", 404, "NOT_FOUND")
+        if member_user_id == user.id:
+            fail("Não é permitido remover o próprio acesso ao quadro.", 409)
+    membership = db.get(BoardMember, (identity, member_user_id))
+    if not membership:
+        fail("Acesso não encontrado neste quadro.", 404, "NOT_FOUND")
+    db.delete(membership)
+    if row.order_code:
+        code_lower = row.order_code.strip().lower()
+        sup = db.scalar(select(Supplier).where(Supplier.user_id == member_user_id))
+        if sup and sup.order_codes:
+            sup.order_codes = [c for c in sup.order_codes if not (c and c.strip().lower() == code_lower)]
+    audit(db, user, "board", identity, "member_removed", removed_user_id=member_user_id)
+    db.commit()
+    return next(board for board in board_list_payload(db, user) if board["id"] == identity)
+
+
+@app.delete(PREFIX + "/boards/{identity}/professionals/{supplier_id}")
+def remove_board_professional(identity: int, supplier_id: int, user=Depends(current_user), db=Depends(get_db)):
+    internal_manager(user)
+    row = db.get(Board, identity)
+    if not row or not row.active:
+        fail("Quadro não encontrado.", 404, "NOT_FOUND")
+    if user.role == "manager":
+        is_member = db.scalar(select(BoardMember.board_id).where(BoardMember.board_id == identity, BoardMember.user_id == user.id))
+        if not is_member:
+            fail("Quadro não encontrado.", 404, "NOT_FOUND")
+    sup = db.get(Supplier, supplier_id)
+    if not sup:
+        fail("Profissional não encontrado.", 404, "NOT_FOUND")
+    if row.order_code and sup.order_codes:
+        code_lower = row.order_code.strip().lower()
+        sup.order_codes = [c for c in sup.order_codes if not (c and c.strip().lower() == code_lower)]
+    if sup.user_id:
+        membership = db.get(BoardMember, (identity, sup.user_id))
+        if membership:
+            db.delete(membership)
+    audit(db, user, "board", identity, "professional_removed", removed_supplier_id=supplier_id)
     db.commit()
     return next(board for board in board_list_payload(db, user) if board["id"] == identity)
 
@@ -438,8 +598,9 @@ def delete_board(identity: int, user=Depends(current_user), db=Depends(get_db)):
     row = db.scalar(query.with_for_update())
     if not row or not row.active:
         fail("Quadro não encontrado.", 404, "NOT_FOUND")
-    if row.id == 1:
-        fail("O quadro principal serve de modelo para novos quadros.", 409, "PRIMARY_BOARD")
+    active_count = db.scalar(select(func.count(Board.id)).where(Board.active.is_(True))) or 0
+    if active_count <= 1:
+        fail("Mantenha ao menos um quadro ativo no sistema.", 409, "LAST_ACTIVE_BOARD")
     row.active = False
     audit(db, user, "board", identity, "deleted", name=row.name)
     db.commit()
@@ -507,6 +668,10 @@ def me(request: Request, user=Depends(current_user), db=Depends(get_db)):
     return {
         "id": user.id,
         "username": user.username,
+        "display_name": user.display_name or "",
+        "photo_url": f"{PREFIX}/me/profile/photo?v={user.profile_photo_version}"
+        if user.profile_photo and user.profile_photo_type
+        else None,
         "role": user.role,
         "permissions": sorted(effective_permissions(user)),
         "csrf": request.state.session.csrf,
@@ -604,7 +769,16 @@ def update_my_credentials(
 
 @app.get(PREFIX + "/tasks/{identity}/responsible-photo")
 def get_responsible_photo(identity: int, user=Depends(current_user), db=Depends(get_db)):
-    task = get_task(db, user, identity)
+    visible_boards = [board.id for board in list_visible_boards(db, user)]
+    query = select(Task).execution_options(skip_board_scope=True).where(
+        Task.id == identity, Task.board_id.in_(visible_boards), Task.archived.is_(False),
+    )
+    if user.role == "supplier":
+        professional = supplier_for(db, user)
+        query = query.where(Task.supplier_id == (professional.id if professional else -1))
+    task = db.scalar(query)
+    if not task:
+        fail("Foto de perfil não encontrada.", 404, "NOT_FOUND")
     row = db.execute(responsible_photo_query(task).with_only_columns(
         User.profile_photo, User.profile_photo_type
     )).one_or_none()
@@ -612,6 +786,23 @@ def get_responsible_photo(identity: int, user=Depends(current_user), db=Depends(
         fail("Foto de perfil não encontrada.", 404, "NOT_FOUND")
     return Response(
         content=row.profile_photo, media_type=row.profile_photo_type,
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@app.get(PREFIX + "/suppliers/{identity}/photo")
+def get_supplier_photo(identity: int, user=Depends(current_user), db=Depends(get_db)):
+    supplier = db.get(Supplier, identity)
+    if not supplier or not supplier.user_id:
+        fail("Foto de perfil não encontrada.", 404, "NOT_FOUND")
+    row = db.execute(
+        select(User.profile_photo, User.profile_photo_type).where(User.id == supplier.user_id)
+    ).first()
+    if not row or not row.profile_photo or not row.profile_photo_type:
+        fail("Foto de perfil não encontrada.", 404, "NOT_FOUND")
+    return Response(
+        content=row.profile_photo,
+        media_type=row.profile_photo_type,
         headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
     )
 
@@ -677,6 +868,7 @@ def logout(request: Request, response: Response, user=Depends(current_user), db=
 @app.get(PREFIX + "/users")
 def users(user=Depends(current_user), db=Depends(get_db)):
     require(user, "manage_users")
+    manager_orders = order_access_by_user(db)
     return [
         {
             "id": row.id,
@@ -684,6 +876,7 @@ def users(user=Depends(current_user), db=Depends(get_db)):
             "role": row.role,
             "grants": row.grants,
             "active": row.active,
+            "order_ids": manager_orders.get(row.id, []),
         }
         for row in db.scalars(select(User).order_by(User.id))
     ]
@@ -696,147 +889,70 @@ def permissions(user=Depends(current_user)):
 
 
 def user_group_ids(db, user):
-    if user.role == "supplier":
-        return set()
-    return set(
-        db.scalars(
-            select(UserGroupMembership.group_id)
-            .join(UserGroup, UserGroup.id == UserGroupMembership.group_id)
-            .where(UserGroupMembership.user_id == user.id, UserGroup.active.is_(True))
-        )
-    )
+    return set()
 
 
 def shared_with_user(row, user, db):
-    if user.role == "supplier" or not row.shared:
-        return False
-    return user.role in (row.shared_roles or []) or bool(
-        user_group_ids(db, user).intersection(row.shared_group_ids or [])
-    )
+    return user.role in {"admin", "manager"} and row.shared and user.role in (row.shared_roles or [])
 
 
 def validate_shared_groups(db, identity_list):
-    if not identity_list:
-        return
-    active = set(
-        db.scalars(
-            select(UserGroup.id).where(UserGroup.id.in_(identity_list), UserGroup.active.is_(True))
-        )
-    )
-    if active != set(identity_list):
-        fail("Um ou mais grupos selecionados não estão disponíveis.")
+    if identity_list:
+        fail("Compartilhamento por grupos foi descontinuado. Selecione os perfis de acesso.")
 
 
 @app.get(PREFIX + "/directory/groups")
-def directory_groups(user=Depends(current_user), db=Depends(get_db)):
-    require(user, "manage_planning")
-    return [
-        {"id": row.id, "name": row.name}
-        for row in db.scalars(select(UserGroup).where(UserGroup.active.is_(True)).order_by(UserGroup.name))
-    ]
+def directory_groups(user=Depends(current_user)):
+    return []
 
 
 @app.get(PREFIX + "/user-groups")
-def list_user_groups(user=Depends(current_user), db=Depends(get_db)):
-    require(user, "manage_users")
-    rows = db.scalars(select(UserGroup).order_by(UserGroup.name))
-    result = []
-    for group in rows:
-        members = db.execute(
-            select(User.id, User.username, User.role)
-            .join(UserGroupMembership, UserGroupMembership.user_id == User.id)
-            .where(UserGroupMembership.group_id == group.id)
-            .order_by(User.username)
-        ).all()
-        result.append(
-            {
-                "id": group.id,
-                "name": group.name,
-                "description": group.description,
-                "active": group.active,
-                "members": [{"id": row.id, "username": row.username, "role": row.role} for row in members],
-            }
-        )
-    return result
+def list_user_groups(user=Depends(current_user)):
+    require_admin(user)
+    return []
 
 
-@app.post(PREFIX + "/user-groups", status_code=201)
-def create_user_group(data: UserGroupInput, user=Depends(current_user), db=Depends(get_db)):
-    require(user, "manage_users")
-    if user.role != "admin":
-        fail("Somente administrador pode gerenciar grupos internos.", 403)
-    if db.scalar(select(UserGroup.id).where(UserGroup.name == data.name)):
-        fail("Já existe um grupo com esse nome.", 409)
-    row = UserGroup(**data.model_dump(), author_id=user.id)
-    db.add(row)
-    db.flush()
-    audit(db, user, "user_group", row.id, "created", name=row.name, active=row.active)
-    db.commit()
-    return {"id": row.id, "name": row.name, "description": row.description, "active": row.active, "members": []}
-
-
+@app.post(PREFIX + "/user-groups")
 @app.put(PREFIX + "/user-groups/{identity}")
-def update_user_group(identity: int, data: UserGroupInput, user=Depends(current_user), db=Depends(get_db)):
-    require(user, "manage_users")
-    if user.role != "admin":
-        fail("Somente administrador pode gerenciar grupos internos.", 403)
-    row = db.get(UserGroup, identity)
-    if not row:
-        fail("Grupo não encontrado.", 404)
-    duplicate = db.scalar(select(UserGroup.id).where(UserGroup.name == data.name, UserGroup.id != identity))
-    if duplicate:
-        fail("Já existe um grupo com esse nome.", 409)
-    before = {"name": row.name, "description": row.description, "active": row.active}
-    row.name, row.description, row.active = data.name, data.description, data.active
-    audit(db, user, "user_group", row.id, "updated", before=before, after=data.model_dump())
-    db.commit()
-    return {"id": row.id, **data.model_dump()}
-
-
 @app.put(PREFIX + "/user-groups/{identity}/members")
-def replace_user_group_members(
-    identity: int, data: UserGroupMembersInput, user=Depends(current_user), db=Depends(get_db)
-):
-    require(user, "manage_users")
-    if user.role != "admin":
-        fail("Somente administrador pode gerenciar grupos internos.", 403)
-    group = db.get(UserGroup, identity)
-    if not group or not group.active:
-        fail("Grupo não encontrado ou inativo.", 404)
-    members = list(db.scalars(select(User).where(User.id.in_(data.user_ids)))) if data.user_ids else []
-    if len(members) != len(data.user_ids) or any(member.role == "supplier" or not member.active for member in members):
-        fail("Grupos internos aceitam somente contas internas ativas.")
-    previous = list(
-        db.scalars(select(UserGroupMembership.user_id).where(UserGroupMembership.group_id == identity))
-    )
-    db.query(UserGroupMembership).filter(UserGroupMembership.group_id == identity).delete(synchronize_session=False)
-    db.add_all(
-        UserGroupMembership(group_id=identity, user_id=member_id, author_id=user.id)
-        for member_id in data.user_ids
-    )
-    audit(db, user, "user_group", identity, "members_replaced", previous_user_ids=previous, user_ids=data.user_ids)
-    db.commit()
-    return {"ok": True, "group_id": identity, "user_ids": data.user_ids}
+def retired_user_groups(identity: int | None = None, user=Depends(current_user)):
+    require_admin(user)
+    fail("Grupos internos foram descontinuados.", 410)
 
 
-def activate_professional_access(db, actor, account, professional_id, board_id):
+def sync_professional_order_boards(db, actor, professional):
+    if not professional.user_id:
+        return []
+    codes = {code.strip().lower() for code in (professional.order_codes or []) if code and code.strip()} if professional.active else set()
+    boards = list(db.scalars(select(Board).where(Board.active.is_(True))))
+    allowed_ids = {board.id for board in boards if (board.order_code or "").strip().lower() in codes}
+    members = list(db.scalars(select(BoardMember).where(BoardMember.user_id == professional.user_id)))
+    current_ids = {member.board_id for member in members}
+    for member in members:
+        if member.board_id not in allowed_ids:
+            db.delete(member)
+    added = sorted(allowed_ids - current_ids)
+    for identity in added:
+        db.add(BoardMember(board_id=identity, user_id=professional.user_id, granted_by=actor.id))
+    return added
+
+
+def activate_professional_access(db, actor, account, professional_id):
     if account.role != "supplier" or not account.active:
         fail("Selecione uma conta de profissional ativa.")
     professional = db.get(Supplier, professional_id, with_for_update=True)
-    board = db.get(Board, board_id, with_for_update=True)
     if not professional or not professional.active:
         fail("Selecione um profissional ativo.")
-    if not board or not board.active:
-        fail("Selecione um quadro ativo.")
+    if not professional.order_codes:
+        fail("Vincule o profissional a uma O.S. em Profissionais antes de liberar o acesso.")
     if professional.user_id not in (None, account.id):
         fail("O profissional já está vinculado a outra conta.", 409)
     linked = supplier_for(db, account)
     if linked and linked.id != professional.id:
         fail("A conta já está vinculada a outro profissional.", 409)
     professional.user_id = account.id
-    if not db.get(BoardMember, (board.id, account.id)):
-        db.add(BoardMember(board_id=board.id, user_id=account.id, granted_by=actor.id))
-    audit(db, actor, "user", account.id, "professional_access_enabled", professional_id=professional.id, board_id=board.id)
+    added = sync_professional_order_boards(db, actor, professional)
+    audit(db, actor, "user", account.id, "professional_access_enabled", professional_id=professional.id, order_board_ids=added)
 
 
 @app.put(PREFIX + "/users/{identity}/professional-access")
@@ -845,7 +961,7 @@ def configure_professional_access(identity: int, data: ProfessionalAccessInput, 
     account = db.get(User, identity, with_for_update=True)
     if not account:
         fail("Usuário não encontrado.", 404)
-    activate_professional_access(db, user, account, data.professional_id, data.board_id)
+    activate_professional_access(db, user, account, data.professional_id)
     db.commit()
     return {"ok": True}
 
@@ -855,19 +971,29 @@ def create_user(data: UserInput, user=Depends(current_user), db=Depends(get_db))
     require(user, "manage_users")
     if (
         user.role != "admin"
-        or data.role not in {"admin", "manager", "internal", "supplier"}
+        or data.role not in {"admin", "manager", "supplier"}
         or set(data.grants) - PERMISSIONS
     ):
         fail("Somente administrador pode atribuir acessos válidos.", 403)
     if data.role == "supplier" and data.grants:
         fail("Profissional não pode receber permissões internas.")
-    has_professional_access = data.role == "supplier" and (data.professional_id is not None or data.board_id is not None)
-    if has_professional_access and (not data.professional_id or not data.board_id):
-        fail("Para liberar o acesso profissional, selecione um profissional e um quadro.")
+    if data.role != "admin" and "approve_hours" in data.grants:
+        fail("Aprovação de horas é exclusiva do administrador.", 403)
+    has_professional_access = data.role == "supplier"
+    if data.order_ids is not None:
+        if data.role != "manager" or data.board_id is not None:
+            fail("Selecione O.S. apenas para contas de gestor, sem combinar com um quadro individual.")
+        if not data.order_ids:
+            fail("Selecione ao menos uma O.S. para o gestor.")
+        validate_manager_orders(db, data.order_ids)
+    if has_professional_access and not data.professional_id:
+        fail("Selecione o cadastro profissional para criar esta conta.")
+    if has_professional_access and data.board_id is not None:
+        fail("O acesso profissional aos quadros é definido pelas O.S. do cadastro.")
     if data.professional_id is not None and data.role != "supplier":
         fail("Somente contas de profissional podem ser vinculadas a um cadastro profissional.")
     internal_board = None
-    if data.role in {"manager", "internal"} and data.board_id is not None:
+    if data.role == "manager" and data.board_id is not None:
         internal_board = db.get(Board, data.board_id, with_for_update=True)
         if not internal_board or not internal_board.active:
             fail("Selecione um quadro ativo.")
@@ -886,10 +1012,12 @@ def create_user(data: UserInput, user=Depends(current_user), db=Depends(get_db))
     try:
         db.flush()
         if has_professional_access:
-            activate_professional_access(db, user, row, data.professional_id, data.board_id)
+            activate_professional_access(db, user, row, data.professional_id)
         if internal_board:
             db.add(BoardMember(board_id=internal_board.id, user_id=row.id, granted_by=user.id))
-        audit(db, user, "user", row.id, "created", role=row.role, grants=row.grants)
+        if data.order_ids is not None:
+            set_manager_orders(db, user, row, data.order_ids)
+        audit(db, user, "user", row.id, "created", role=row.role, grants=row.grants, order_ids=data.order_ids)
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -918,6 +1046,24 @@ def reset_user_access(identity: int, user=Depends(current_user), db=Depends(get_
     return {"id": row.id, "username": row.username}
 
 
+@app.put(PREFIX + "/users/{identity}/manager-access")
+def configure_manager_access(identity: int, data: ManagerAccessInput, user=Depends(current_user), db=Depends(get_db)):
+    require_admin(user)
+    account = db.get(User, identity, with_for_update=True)
+    if not account or account.role != "manager":
+        fail("Selecione uma conta de gestor válida.", 404)
+    if "approve_hours" in data.grants:
+        fail("Aprovação de horas é exclusiva do administrador.", 403)
+    if set(data.grants) - PERMISSIONS:
+        fail("Permissões inválidas.")
+    before_grants = list(account.grants)
+    before_orders = set_manager_orders(db, user, account, data.order_ids)
+    account.grants = sorted(set(data.grants))
+    audit(db, user, "user", account.id, "manager_access_changed", before={"grants": before_grants, "order_ids": before_orders}, after={"grants": account.grants, "order_ids": sorted(data.order_ids)})
+    db.commit()
+    return {"ok": True}
+
+
 @app.put(PREFIX + "/users/{identity}/grants")
 def update_grants(identity: int, grants: list[str], user=Depends(current_user), db=Depends(get_db)):
     if user.role != "admin":
@@ -925,6 +1071,8 @@ def update_grants(identity: int, grants: list[str], user=Depends(current_user), 
     row = db.get(User, identity)
     if not row:
         fail("Usuário não encontrado.", 404)
+    if row.role != "admin" and "approve_hours" in grants:
+        fail("Aprovação de horas é exclusiva do administrador.", 403)
     if set(grants) - PERMISSIONS or row.role == "supplier":
         fail("Permissões inválidas.")
     row.grants = grants
@@ -934,17 +1082,50 @@ def update_grants(identity: int, grants: list[str], user=Depends(current_user), 
 
 
 def supplier_payload(db, user, row):
+    photo_version = None
+    if row.user_id:
+        photo_version = db.scalar(
+            select(User.profile_photo_version).where(
+                User.id == row.user_id,
+                User.profile_photo.is_not(None),
+                User.profile_photo_type.is_not(None),
+            )
+        )
     result = {
         "id": row.id,
         "name": row.name,
         "function": row.function,
+        "email": row.email,
+        "order_codes": row.order_codes or [],
         "active": row.active,
         "user_id": row.user_id,
+        "photo_url": f"{PREFIX}/suppliers/{row.id}/photo?v={photo_version}" if photo_version is not None else None,
     }
     if user.role in {"admin", "manager"} and allowed(user, "view_financial"):
         rate = db.scalar(select(Rate).where(Rate.supplier_id == row.id).order_by(Rate.id.desc()))
         result["rate_cents"] = rate.cents if rate else None
     return result
+
+
+@app.get(PREFIX + "/boards/{identity}/suppliers")
+def board_suppliers(identity: int, assignable: bool = False, user=Depends(current_user), db=Depends(get_db)):
+    board = next((row for row in list_visible_boards(db, user) if row.id == identity), None)
+    if board is None:
+        fail("Quadro não encontrado.", 404, "NOT_FOUND")
+    member_ids = set(db.scalars(select(BoardMember.user_id).where(BoardMember.board_id == identity)))
+    active_member_ids = set(db.scalars(select(User.id).where(User.id.in_(member_ids), User.active.is_(True)))) if assignable else member_ids
+    order_code = (board.order_code or "").strip().lower()
+    query = select(Supplier).where(Supplier.active.is_(True))
+    if user.role == "supplier":
+        query = query.where(Supplier.user_id == user.id)
+    rows = db.scalars(query.order_by(Supplier.name, Supplier.id))
+    return [
+        supplier_payload(db, user, row)
+        for row in rows
+        if (row.user_id in active_member_ids and order_code and any(code and code.strip().lower() == order_code for code in (row.order_codes or [])) if assignable else row.user_id in member_ids or (
+            order_code and any(code and code.strip().lower() == order_code for code in (row.order_codes or []))
+        ))
+    ]
 
 
 @app.get(PREFIX + "/suppliers")
@@ -963,17 +1144,54 @@ def suppliers(
         query = query.where(Supplier.name.contains(q, autoescape=True))
     if active is not None:
         query = query.where(Supplier.active == active)
-    return [
-        supplier_payload(db, user, row)
-        for row in db.scalars(query.order_by(Supplier.name).offset(offset).limit(limit))
-    ]
+    supplier_rows = list(db.scalars(query.order_by(Supplier.name).offset(offset).limit(limit)))
+    if not supplier_rows:
+        return []
+    rates_by_supplier: dict[int, int] = {}
+    can_view_financial = user.role in {"admin", "manager"} and allowed(user, "view_financial")
+    if can_view_financial:
+        supplier_ids = [row.id for row in supplier_rows]
+        for rate in db.scalars(
+            select(Rate).where(Rate.supplier_id.in_(supplier_ids)).order_by(Rate.supplier_id, Rate.id.desc())
+        ):
+            if rate.supplier_id not in rates_by_supplier:
+                rates_by_supplier[rate.supplier_id] = rate.cents
+    user_ids = [row.user_id for row in supplier_rows if row.user_id is not None]
+    photo_versions_by_user: dict[int, int] = {}
+    if user_ids:
+        photo_versions_by_user = dict(
+            db.execute(
+                select(User.id, User.profile_photo_version).where(
+                    User.id.in_(user_ids),
+                    User.profile_photo.is_not(None),
+                    User.profile_photo_type.is_not(None),
+                )
+            ).all()
+        )
+    results = []
+    for row in supplier_rows:
+        photo_version = photo_versions_by_user.get(row.user_id) if row.user_id is not None else None
+        item = {
+            "id": row.id,
+            "name": row.name,
+            "function": row.function,
+            "email": row.email,
+            "order_codes": row.order_codes or [],
+            "active": row.active,
+            "user_id": row.user_id,
+            "photo_url": f"{PREFIX}/suppliers/{row.id}/photo?v={photo_version}" if photo_version is not None else None,
+        }
+        if can_view_financial:
+            item["rate_cents"] = rates_by_supplier.get(row.id)
+        results.append(item)
+    return results
 
 
 def professional_payload(row, rate_cents):
     return {
         "id": row.id, "name": row.name, "email": row.email, "function": row.function,
-        "seniority": row.seniority, "active": row.active, "user_id": row.user_id,
-        "rate_cents": rate_cents,
+        "seniority": row.seniority, "max_hours": row.max_hours, "order_codes": row.order_codes or [],
+        "active": row.active, "user_id": row.user_id, "rate_cents": rate_cents,
     }
 
 
@@ -1016,7 +1234,8 @@ def create_professional(data: ProfessionalInput, user=Depends(current_user), db=
     db.add(row)
     db.flush()
     cents = set_professional_rate(db, user, row, data.rate_cents)
-    audit(db, user, "supplier", row.id, "professional_created")
+    granted_boards = sync_professional_order_boards(db, user, row)
+    audit(db, user, "supplier", row.id, "professional_created", granted_board_ids=granted_boards)
     db.commit()
     return professional_payload(row, cents)
 
@@ -1037,7 +1256,8 @@ def update_professional(identity: int, data: ProfessionalInput, user=Depends(cur
     for field, value in changes.items():
         setattr(row, field, value)
     cents = set_professional_rate(db, user, row, data.rate_cents)
-    audit(db, user, "supplier", row.id, "professional_updated", previous_active=previous_active, active=row.active)
+    granted_boards = sync_professional_order_boards(db, user, row)
+    audit(db, user, "supplier", row.id, "professional_updated", previous_active=previous_active, active=row.active, granted_board_ids=granted_boards)
     db.commit()
     return professional_payload(row, cents)
 
@@ -1050,6 +1270,7 @@ def update_professional_status(identity: int, data: ProfessionalStatus, user=Dep
         fail("Profissional não encontrado.", 404)
     previous_active = row.active
     row.active = data.active
+    sync_professional_order_boards(db, user, row)
     audit(db, user, "supplier", row.id, "professional_updated", previous_active=previous_active, active=row.active)
     db.commit()
     return professional_payload(row, current_professional_rate(db, identity))
@@ -1343,6 +1564,7 @@ def tasks(
     status: str | None = None,
     sprint_id: int | None = None,
     supplier_id: int | None = None,
+    parent_id: int | None = None,
     starts: date | None = None,
     ends: date | None = None,
     offset: int = Query(0, ge=0),
@@ -1354,11 +1576,14 @@ def tasks(
     db=Depends(get_db),
 ):
     board_cards = kanban and user.role == "supplier"
+    base_query = filtered_tasks(
+        db, user, q, status, sprint_id, supplier_id, starts, ends,
+        order_id=order_id, project_id=project_id, board_cards=board_cards,
+    )
+    if parent_id is not None:
+        base_query = base_query.where(Task.parent_id == parent_id)
     query = apply_query(
-        filtered_tasks(
-            db, user, q, status, sprint_id, supplier_id, starts, ends,
-            order_id=order_id, project_id=project_id, board_cards=board_cards,
-        ),
+        base_query,
         jql,
         allow_configuration_history=user.role == "admin",
         actor_user_id=user.id,
@@ -1370,11 +1595,13 @@ def tasks(
     query = query.offset(offset).limit(limit)
     rows = list(db.scalars(query))
     if not board_cards:
-        return [task_payload(db, user, row) for row in rows]
+        return task_payloads_batch(db, user, rows)
 
     professional = supplier_for(db, user)
     if not professional:
         fail("Acesso de profissional indisponível.", 403, "PROFESSIONAL_INACTIVE")
+    own_rows = [row for row in rows if row.supplier_id == professional.id]
+    own_payloads = {item["id"]: item for item in task_payloads_batch(db, user, own_rows)}
     other_supplier_ids = {
         row.supplier_id for row in rows
         if row.supplier_id is not None and row.supplier_id != professional.id
@@ -1383,7 +1610,7 @@ def tasks(
         select(Supplier.id, Supplier.name).where(Supplier.id.in_(other_supplier_ids))
     ).all()) if other_supplier_ids else {}
     return [
-        task_payload(db, user, row)
+        own_payloads[row.id]
         if row.supplier_id == professional.id
         else {
             "id": row.id,
@@ -1391,18 +1618,22 @@ def tasks(
             "activity_number": row.activity_number,
             "description": row.description[:95],
             "labels": row.labels,
+            "checklist": row.checklist or [],
             "status": row.status,
             "priority": row.priority,
             "due": row.due,
+            "planned_start": row.planned_start,
             "supplier_id": row.supplier_id,
             "supplier_name": names.get(row.supplier_id),
             "sprint_id": row.sprint_id,
+            "sprint_ids": list(row.sprint_ids or ([row.sprint_id] if row.sprint_id else [])),
             "approval": row.approval,
             "created_at": row.created_at,
             "estimated_minutes": 0,
             "used_minutes": 0,
             "fields": [],
             "board_read_only": True,
+            "can_delete": False,
         }
         for row in rows
     ]
@@ -1548,6 +1779,48 @@ def delete_filter_subscription(identity: int, user=Depends(current_user), db=Dep
     db.delete(row)
     db.commit()
     return {"ok": True}
+
+
+@app.get(PREFIX + "/workspace/updates")
+def workspace_updates(after: int | None = Query(None, ge=0), user=Depends(current_user), db=Depends(get_db)):
+    board_ids = [board.id for board in list_visible_boards(db, user)]
+    # Only revisions cross the professional boundary; status details are restricted below.
+    visible_tasks = select(Task).where(Task.board_id.in_(board_ids), Task.archived.is_(False))
+    if user.role == "supplier":
+        professional = supplier_for(db, user)
+        visible_tasks = visible_tasks.where(Task.supplier_id == (professional.id if professional else -1))
+    photo_user_ids = select(Supplier.user_id).where(Supplier.id.in_(visible_tasks.with_only_columns(Task.supplier_id)))
+    assignee_ids = visible_tasks.with_only_columns(Task.assignee_user_id)
+    eligible = select(Audit).execution_options(skip_board_scope=True).where(or_(
+        Audit.board_id.in_(board_ids),
+        (Audit.entity == "user_profile") & Audit.action.in_(["photo_updated", "photo_removed"]) &
+        (Audit.entity_id.in_(photo_user_ids) | Audit.entity_id.in_(assignee_ids)),
+    ))
+    # Start at the current revision: an online session must not replay old alerts.
+    if after is None:
+        latest_row = db.scalar(eligible.order_by(Audit.id.desc()).limit(1))
+        return {"cursor": latest_row.id if latest_row else 0, "changed": False, "statuses": [], "more": False}
+    rows = list(db.scalars(eligible.where(Audit.id > after).order_by(Audit.id).limit(101)))
+    more = len(rows) > 100
+    rows = rows[:100]
+    statuses = []
+    if rows and user.role in {"admin", "manager"}:
+        titles = {(column.board_id, column.key): column.title for column in db.scalars(
+            select(KanbanColumn).execution_options(skip_board_scope=True).where(KanbanColumn.board_id.in_(board_ids)))}
+        board_names = {board.id: board.name for board in list_visible_boards(db, user)}
+        for event in rows:
+            if event.entity != "task" or event.action != "status_changed" or event.actor_id == user.id:
+                continue
+            task = db.scalar(select(Task).execution_options(skip_board_scope=True).where(Task.id == event.entity_id))
+            if task:
+                statuses.append({"id": event.id, "board_id": event.board_id, "task_id": task.id,
+                    "task_title": task.title, "activity_number": task.activity_number,
+                    "actor": event.details.get("actor_name", "Sistema"),
+                    "origin": event.details.get("origin", ""), "destination": event.details.get("destination", ""),
+                    "board_name": board_names.get(event.board_id, "Quadro"),
+                    "origin_title": titles.get((event.board_id, event.details.get("origin"))),
+                    "destination_title": titles.get((event.board_id, event.details.get("destination")))})
+    return {"cursor": rows[-1].id if rows else after, "changed": bool(rows), "statuses": statuses, "more": more}
 
 
 @app.get(PREFIX + "/notifications")
@@ -1809,7 +2082,9 @@ def validate_parent(db, task, parent_id, work_type):
     if work_type == "epic" and parent_id is not None:
         fail("Um épico não pode ter card pai.")
     if task is not None and task.work_type != work_type:
-        children = db.scalars(select(Task).where(Task.parent_id == task.id)).all()
+        children = db.scalars(
+            select(Task).where(Task.parent_id == task.id, Task.archived.is_(False))
+        ).all()
         incompatible = [
             child
             for child in children
@@ -2039,7 +2314,9 @@ def update_task_planning_links(
     db=Depends(get_db),
 ):
     require(user, "manage_planning")
-    task = get_task(db, user, identity, True)
+    task = get_task(db, user, identity, True, for_update=True)
+    if task.status == "done":
+        fail("Reabra a atividade antes de alterar versões ou componentes.", 409)
     if (
         len(releases) > 20
         or len(set(releases)) != len(releases)
@@ -2081,7 +2358,9 @@ def create_task_link(
     identity: int, data: TaskLinkInput, user=Depends(current_user), db=Depends(get_db)
 ):
     require(user, "manage_planning")
-    source = get_task(db, user, identity, True)
+    source = get_task(db, user, identity, True, for_update=True)
+    if source.status == "done":
+        fail("Reabra a atividade antes de vincular dependências.", 409)
     target = get_task(db, user, data.target_task_id, True)
     if data.link_type == "blocks" and blocking_path_exists(db, target.id, source.id):
         fail(
@@ -2125,7 +2404,9 @@ def create_task_link(
 @app.delete(PREFIX + "/tasks/{identity}/links/{link_id}")
 def delete_task_link(identity: int, link_id: int, user=Depends(current_user), db=Depends(get_db)):
     require(user, "manage_planning")
-    task = get_task(db, user, identity, True)
+    task = get_task(db, user, identity, True, for_update=True)
+    if task.status == "done":
+        fail("Reabra a atividade antes de remover dependências.", 409)
     link = db.get(TaskDependency, link_id)
     if not link or task.id not in {link.source_task_id, link.target_task_id}:
         fail("Relação não encontrada.", 404)
@@ -3193,17 +3474,29 @@ def delete_saved_view(identity: int, user=Depends(current_user), db=Depends(get_
 def update_task_schedule(
     identity: int, data: TaskScheduleInput, user=Depends(current_user), db=Depends(get_db)
 ):
-    require(user, "create_tasks")
-    row = get_task(db, user, identity, True)
-    version(row, data.version)
-    if row.status == "done":
-        fail("Reabra a atividade antes de alterar o cronograma.", 409)
-    previous_due = row.due
-    if data.planned_start and data.due and data.due < data.planned_start:
-        fail("O prazo deve ser igual ou posterior ao início planejado.")
-    row.planned_start = data.planned_start.isoformat() if data.planned_start else None
-    row.due = data.due.isoformat() if data.due else None
-    row.version += 1
+    if user.role == "supplier":
+        row = get_task(db, user, identity, True, for_update=True)
+        version(row, data.version)
+        if row.status == "done":
+            fail("Reabra a atividade antes de alterar a data de início.", 409)
+        requested_due = data.due.isoformat() if data.due else None
+        if requested_due != row.due:
+            fail("Apenas gestores ou administradores podem alterar o prazo.", 403)
+        previous_due = row.due
+        row.planned_start = data.planned_start.isoformat() if data.planned_start else None
+        row.version += 1
+    else:
+        require(user, "create_tasks")
+        row = get_task(db, user, identity, True, for_update=True)
+        version(row, data.version)
+        if row.status == "done":
+            fail("Reabra a atividade antes de alterar o cronograma.", 409)
+        previous_due = row.due
+        if data.planned_start and data.due and data.due < data.planned_start and requested_due_changed(row, data):
+            fail("O prazo deve ser igual ou posterior ao início planejado.")
+        row.planned_start = data.planned_start.isoformat() if data.planned_start else None
+        row.due = data.due.isoformat() if data.due else None
+        row.version += 1
     audit(
         db, user, "task", row.id, "schedule_changed", planned_start=row.planned_start, due=row.due
     )
@@ -3219,25 +3512,26 @@ def update_task_schedule(
     return task_payload(db, user, row)
 
 
+def requested_due_changed(row, data) -> bool:
+    return (data.due.isoformat() if data.due else None) != row.due
+
+
 def eligible_creation_sprints(user):
-    return select(Sprint).where(
-        Sprint.board_id == user.active_board_id,
+    return select(Sprint).execution_options(skip_board_scope=True).where(
         Sprint.archived.is_(False),
-        Sprint.state.in_(("planned", "active")),
+        Sprint.state != "closed",
     )
 
 
 @app.get(PREFIX + "/sprints/creation-options")
 def sprint_creation_options(user=Depends(current_user), db=Depends(get_db)):
-    if user.role != "supplier":
-        require(user, "create_tasks")
     rows = db.scalars(eligible_creation_sprints(user).order_by(Sprint.starts.desc(), Sprint.id.desc()))
-    return [{"id": row.id, "name": row.name, "state": row.state} for row in rows]
+    return [{"id": row.id, "name": row.name, "color": row.color, "starts": row.starts, "ends": row.ends, "state": row.state} for row in rows]
 
 
 def link_task_to_sprint(db, user, task, sprint):
     origin = task.status
-    task.sprint_id, task.status = sprint.id, "todo"
+    task.sprint_id, task.status = sprint.id, "backlog_sprint"
     sprint.version += 1
     db.add(SprintTask(task_id=task.id, sprint_id=sprint.id))
     audit(
@@ -3257,26 +3551,96 @@ def link_task_to_sprint(db, user, task, sprint):
     )
 
 
+def link_labeled_tasks_to_sprint(db, sprint: Sprint):
+    db.info["allow_cross_board_sprint_cleanup"] = True
+    try:
+        candidates = list(
+            db.scalars(
+                select(Task)
+                .execution_options(skip_board_scope=True)
+                .where(Task.archived.is_(False))
+            )
+        )
+        for task in candidates:
+            labels = task.labels or []
+            if not any(
+                isinstance(lbl, dict) and sprint_matches_label(sprint.name, lbl.get("text"))
+                for lbl in labels
+            ):
+                continue
+            existing_sids = list(
+                dict.fromkeys(
+                    [int(sid) for sid in (task.sprint_ids or []) if sid]
+                    + ([int(task.sprint_id)] if task.sprint_id else [])
+                )
+            )
+            if sprint.id not in existing_sids:
+                existing_sids.append(sprint.id)
+                task.sprint_ids = existing_sids
+                task.sprint_id = existing_sids[-1]
+            existing_links = list(db.scalars(select(SprintTask).where(SprintTask.task_id == task.id)))
+            if not any(link.sprint_id == sprint.id for link in existing_links):
+                has_active = any(link.active_key == "active" for link in existing_links)
+                db.add(
+                    SprintTask(
+                        task_id=task.id,
+                        sprint_id=sprint.id,
+                        active_key=None if has_active else "active",
+                    )
+                )
+        db.flush()
+    finally:
+        db.info.pop("allow_cross_board_sprint_cleanup", None)
+
+
 @app.post(PREFIX + "/tasks", status_code=201)
 def create_task(data: TaskCreate, user=Depends(current_user), db=Depends(get_db)):
-    if user.role == "supplier":
-        professional = supplier_for(db, user)
-        if not professional or data.supplier_id != professional.id or data.assignee_user_id is not None:
-            fail("O profissional só pode criar cards para si.", 403)
-    else:
+    if user.role == "manager":
         require(user, "create_tasks")
-    sprint = None
-    if data.sprint_id is not None:
-        sprint = db.scalar(
-            eligible_creation_sprints(user).where(Sprint.id == data.sprint_id).with_for_update()
+    elif user.role == "supplier":
+        professional = supplier_for(db, user)
+        if not professional:
+            fail("Perfil profissional não vinculado.", 403)
+        if data.assignee_user_id is not None:
+            fail("O profissional não pode definir responsável interno.", 403)
+        if data.supplier_id != professional.id:
+            fail("Você só pode criar atividades atribuídas ao seu próprio perfil.", 403)
+    elif user.role != "admin":
+        fail("Sem autorização para criar atividades.", 403)
+    label_sprint_ids = resolve_sprint_ids_from_labels(db, data.labels or [])
+    requested_sprint_ids = list(dict.fromkeys(
+        [int(sid) for sid in (data.sprint_ids or []) if sid and sid > 0]
+        + ([int(data.sprint_id)] if data.sprint_id is not None else [])
+        + label_sprint_ids
+    ))
+    primary_sprint = None
+    if requested_sprint_ids:
+        matched_sprints = list(
+            db.scalars(
+                select(Sprint)
+                .execution_options(skip_board_scope=True)
+                .where(Sprint.id.in_(requested_sprint_ids), Sprint.archived.is_(False))
+                .with_for_update()
+            )
         )
-        if sprint is None:
-            fail("Selecione uma sprint ativa ou planejada deste quadro.")
+        if len(matched_sprints) != len(requested_sprint_ids):
+            fail("Uma ou mais sprints selecionadas não foram encontradas.")
+        by_id = {s.id: s for s in matched_sprints}
+        primary_sprint = by_id[requested_sprint_ids[-1]]
     if user.role == "supplier" and data.parent_id is not None:
         get_task(db, user, data.parent_id, for_update=True)
     validate_parent(db, None, data.parent_id, data.work_type)
+    validate_board_order(db, data.report_os)
     project, order = resolve_card_project(db, data)
-    validate_service(data.report_service)
+    validate_service(data.report_service, db=db)
+    initial_status = (data.status or "backlog").strip()
+    if initial_status not in {"backlog", "backlog_sprint", "todo", "production", "review", "done"}:
+        if not get_column(db, initial_status):
+            fail("Coluna de destino inválida.")
+    if initial_status in {"review", "done"}:
+        fail("Não é possível criar uma atividade diretamente em Homologação ou Concluído.", 422)
+    if initial_status in {"backlog_sprint", "todo"} and not requested_sprint_ids:
+        fail("Selecione ao menos uma sprint para criar uma tarefa em Backlog Sprint ou A fazer.")
     row = Task(
         title=data.title,
         description=data.description,
@@ -3287,7 +3651,9 @@ def create_task(data: TaskCreate, user=Depends(current_user), db=Depends(get_db)
         work_type=data.work_type,
         parent_id=data.parent_id,
         labels=[label.model_dump() for label in data.labels or []],
+        checklist=[item.model_dump() for item in data.checklist or []],
         due=data.due.isoformat() if data.due else None,
+        planned_start=data.planned_start.isoformat() if data.planned_start else None,
         priority=data.priority,
         creator_id=user.id,
     )
@@ -3312,7 +3678,7 @@ def create_task(data: TaskCreate, user=Depends(current_user), db=Depends(get_db)
                         "required_for": ["production"]
                         if data.estimate_policy == "required"
                         else [],
-                        "visible_to": ["admin", "manager", "internal", "supplier"],
+                        "visible_to": ["admin", "manager", "supplier"],
                         "editable_by": ["supplier"],
                     }
                 ],
@@ -3325,7 +3691,7 @@ def create_task(data: TaskCreate, user=Depends(current_user), db=Depends(get_db)
         row.id,
         "created",
         estimate_policy=data.estimate_policy,
-        status="backlog",
+        status=initial_status,
         initial={
             key: getattr(row, key)
             for key in [
@@ -3338,15 +3704,121 @@ def create_task(data: TaskCreate, user=Depends(current_user), db=Depends(get_db)
                 "parent_id",
                 "labels",
                 "due",
+                "planned_start",
                 "priority",
                 "supplier_id",
                 "assignee_user_id",
             ]
         },
     )
-    if sprint is not None:
-        link_task_to_sprint(db, user, row, sprint)
+    if primary_sprint is not None:
+        row.sprint_ids = requested_sprint_ids
+        link_task_to_sprint(db, user, row, primary_sprint)
+        for extra_sid in requested_sprint_ids:
+            if extra_sid != primary_sprint.id:
+                db.add(SprintTask(task_id=row.id, sprint_id=extra_sid, active_key=None))
+    if data.status and row.status != initial_status:
+        row.status = initial_status
+        if initial_status not in STATUSES:
+            row.board_origin_status = "todo" if requested_sprint_ids else "backlog"
     run_automations(db, user, row, "card_created")
+    db.commit()
+    return task_payload(db, user, row)
+
+
+@app.put(PREFIX + "/tasks/{identity}/checklist")
+def update_task_checklist(
+    identity: int,
+    data: ChecklistUpdate,
+    user=Depends(current_user),
+    db=Depends(get_db),
+):
+    row = get_task(db, user, identity, True, for_update=True)
+    if data.version is not None:
+        version(row, data.version)
+    if row.status == "done":
+        fail("Reabra a atividade antes de alterar a lista de verificação.", 409)
+    row.checklist = [item.model_dump() for item in data.checklist]
+    row.version += 1
+    audit(db, user, "task", row.id, "checklist_updated", total=len(row.checklist), done=sum(1 for i in row.checklist if i.get("done")))
+    db.commit()
+    return task_payload(db, user, row)
+
+
+@app.put(PREFIX + "/tasks/{identity}/sprints")
+def update_task_sprints(
+    identity: int,
+    data: TaskSprintsUpdate,
+    user=Depends(current_user),
+    db=Depends(get_db),
+):
+    row = get_task(db, user, identity, True, for_update=True)
+    if data.version is not None:
+        version(row, data.version)
+    if row.status == "done":
+        fail("Reabra a atividade antes de alterar as sprints.", 409)
+    previous_sids = list(row.sprint_ids or ([row.sprint_id] if row.sprint_id else []))
+    cleaned_sids = list(dict.fromkeys(int(sid) for sid in data.sprint_ids if sid and sid > 0))
+    if row.status in {"backlog_sprint", "todo"} and not cleaned_sids:
+        fail("Atividades em Backlog Sprint ou A fazer precisam ter ao menos uma sprint vinculada.")
+    if cleaned_sids:
+        valid = list(
+            db.scalars(
+                select(Sprint)
+                .execution_options(skip_board_scope=True)
+                .where(Sprint.id.in_(cleaned_sids), Sprint.archived.is_(False))
+            )
+        )
+        if len(valid) != len(cleaned_sids):
+            fail("Uma ou mais sprints selecionadas não foram encontradas.")
+        primary_sid = cleaned_sids[-1]
+        row.sprint_ids = cleaned_sids
+        row.sprint_id = primary_sid
+        existing_links = list(db.scalars(select(SprintTask).where(SprintTask.task_id == row.id)))
+        existing_by_sprint = {link.sprint_id: link for link in existing_links}
+        for link in existing_links:
+            if link.sprint_id not in cleaned_sids:
+                db.delete(link)
+            elif link.sprint_id != primary_sid and link.active_key is not None:
+                link.active_key = None
+        db.flush()
+        if primary_sid in existing_by_sprint:
+            existing_by_sprint[primary_sid].active_key = "active"
+        for sid in cleaned_sids:
+            if sid not in existing_by_sprint:
+                db.add(SprintTask(task_id=row.id, sprint_id=sid, active_key="active" if sid == primary_sid else None))
+    else:
+        row.sprint_ids = []
+        row.sprint_id = None
+        for link in db.scalars(select(SprintTask).where(SprintTask.task_id == row.id)):
+            db.delete(link)
+    row.version += 1
+    audit(
+        db,
+        user,
+        "task",
+        row.id,
+        "sprints_updated",
+        previous_sprint_ids=previous_sids,
+        sprint_ids=cleaned_sids,
+    )
+    db.commit()
+    return task_payload(db, user, row)
+
+
+@app.put(PREFIX + "/tasks/{identity}/supplier")
+def update_task_supplier(
+    identity: int,
+    data: TaskSupplierUpdate,
+    user=Depends(current_user),
+    db=Depends(get_db),
+):
+    require(user, "create_tasks")
+    row = get_task(db, user, identity, True, for_update=True)
+    version(row, data.version)
+    if row.status == "done":
+        fail("Reabra a atividade antes de alterar o profissional.", 409)
+    set_supplier(db, user, row, data.supplier_id)
     db.commit()
     return task_payload(db, user, row)
 
@@ -3370,14 +3842,18 @@ def update_task(identity: int, data: TaskEdit, user=Depends(current_user), db=De
             "work_type",
             "parent_id",
             "labels",
+            "sprint_ids",
             "priority",
             "due",
+            "planned_start",
             "supplier_id",
             "assignee_user_id",
         ]
     }
     set_supplier(db, user, row, data.supplier_id)
     set_internal_assignee(db, user, row, data.assignee_user_id)
+    if data.report_os != row.report_os:
+        validate_board_order(db, data.report_os)
     row.title, row.description, row.priority, row.work_type, row.parent_id = (
         data.title,
         data.description,
@@ -3387,11 +3863,56 @@ def update_task(identity: int, data: TaskEdit, user=Depends(current_user), db=De
     )
     project, order = resolve_card_project(db, data)
     row.project_id = project.id
-    validate_service(data.report_service, row.report_service)
+    validate_service(data.report_service, row.report_service, db=db)
     row.report_os, row.report_project, row.report_service = order.code, project.name, data.report_service
     if data.labels is not None:
         row.labels = [label.model_dump() for label in data.labels]
+    if data.checklist is not None:
+        row.checklist = [item.model_dump() for item in data.checklist]
+    label_sprint_ids = resolve_sprint_ids_from_labels(db, row.labels or [])
+    if data.sprint_ids is not None or label_sprint_ids:
+        base_sids = (
+            [int(sid) for sid in (data.sprint_ids or []) if sid and sid > 0]
+            if data.sprint_ids is not None
+            else [int(sid) for sid in (row.sprint_ids or []) if sid] + ([int(row.sprint_id)] if row.sprint_id else [])
+        )
+        cleaned_sids = list(dict.fromkeys([*base_sids, *label_sprint_ids]))
+        if row.status in {"backlog_sprint", "todo"} and not cleaned_sids:
+            fail("Atividades em Backlog Sprint ou A fazer precisam ter ao menos uma sprint vinculada.")
+        if cleaned_sids:
+            valid = list(
+                db.scalars(
+                    select(Sprint)
+                    .execution_options(skip_board_scope=True)
+                    .where(Sprint.id.in_(cleaned_sids), Sprint.archived.is_(False))
+                )
+            )
+            if len(valid) != len(cleaned_sids):
+                fail("Uma ou mais sprints selecionadas não foram encontradas.")
+            primary_sid = cleaned_sids[-1]
+            row.sprint_ids = cleaned_sids
+            row.sprint_id = primary_sid
+            existing_links = list(db.scalars(select(SprintTask).where(SprintTask.task_id == row.id)))
+            existing_by_sprint = {link.sprint_id: link for link in existing_links}
+            for link in existing_links:
+                if link.sprint_id not in cleaned_sids:
+                    db.delete(link)
+                elif link.sprint_id != primary_sid and link.active_key is not None:
+                    link.active_key = None
+            db.flush()
+            if primary_sid in existing_by_sprint:
+                existing_by_sprint[primary_sid].active_key = "active"
+            for sid in cleaned_sids:
+                if sid not in existing_by_sprint:
+                    db.add(SprintTask(task_id=row.id, sprint_id=sid, active_key="active" if sid == primary_sid else None))
+        else:
+            row.sprint_ids = []
+            row.sprint_id = None
+            for link in db.scalars(select(SprintTask).where(SprintTask.task_id == row.id)):
+                db.delete(link)
     row.due = data.due.isoformat() if data.due else None
+    if "planned_start" in data.model_fields_set:
+        row.planned_start = data.planned_start.isoformat() if data.planned_start else None
     after = {key: getattr(row, key) for key in before}
     audit(
         db,
@@ -3493,7 +4014,7 @@ def put_hours(identity: int, data: HoursInput, user=Depends(current_user), db=De
     if row.status == "done" or row.approval == "approved":
         fail("Horas aprovadas exigem reabertura formal.", 409)
     if row.status not in {"todo", "production", "review"}:
-        fail("Horas previstas podem ser preenchidas em A fazer; horas utilizadas, durante produção ou revisão.")
+        fail("Horas previstas podem ser preenchidas em A fazer; horas utilizadas, durante Fazendo ou Homologação.")
     if (
         row.status in {"todo", "production"}
         and estimate_required(db, row, "production")
@@ -3503,7 +4024,7 @@ def put_hours(identity: int, data: HoursInput, user=Depends(current_user), db=De
     ):
         fail("Horas positivas são obrigatórias nesta etapa.")
     if row.status in {"backlog", "todo"} and data.used_minutes:
-        fail("Horas utilizadas são informadas durante produção ou revisão.")
+        fail("Horas utilizadas são informadas durante Fazendo ou Homologação.")
     before = {"estimated_minutes": row.estimated_minutes, "used_minutes": row.used_minutes}
     previous_hours_version = row.hours_version
     previous_approval = row.approval
@@ -3545,8 +4066,8 @@ def put_hours(identity: int, data: HoursInput, user=Depends(current_user), db=De
 @app.post(PREFIX + "/tasks/{identity}/approval")
 def approve(identity: int, data: Decision, user=Depends(current_user), db=Depends(get_db)):
     require(user, "approve_hours")
-    if user.role not in {"admin", "manager"}:
-        fail("Aprovação exige gestor autorizado.", 403)
+    if user.role != "admin":
+        fail("Somente o administrador pode aprovar ou rejeitar horas.", 403)
     row = get_task(db, user, identity, True)
     existing = db.scalar(
         select(Approval).where(
@@ -3730,13 +4251,12 @@ def update_values(identity: int, data: FieldValues, user=Depends(current_user), 
 
 @app.get(PREFIX + "/sprints")
 def sprints(user=Depends(current_user), db=Depends(get_db)):
-    query = select(Sprint).where(Sprint.archived.is_(False))
-    if user.role == "supplier":
-        query = query.where(Sprint.id.in_(scoped_tasks(db, user).with_only_columns(Task.sprint_id)))
+    query = select(Sprint).execution_options(skip_board_scope=True).where(Sprint.archived.is_(False))
     return [
         {
             "id": row.id,
             "name": row.name,
+            "color": row.color,
             "objective": row.objective,
             "starts": row.starts,
             "ends": row.ends,
@@ -3744,7 +4264,7 @@ def sprints(user=Depends(current_user), db=Depends(get_db)):
             "owner_id": row.owner_id,
             "version": row.version,
         }
-        for row in db.scalars(query.order_by(Sprint.id.desc()))
+        for row in db.scalars(query.order_by(Sprint.starts.desc(), Sprint.id.desc()))
     ]
 
 
@@ -3755,6 +4275,7 @@ def create_sprint(data: SprintInput, user=Depends(current_user), db=Depends(get_
         fail("Término deve ser posterior ou igual ao início.")
     row = Sprint(
         name=data.name,
+        color=data.color,
         objective=data.objective,
         starts=data.starts.isoformat(),
         ends=data.ends.isoformat(),
@@ -3762,6 +4283,7 @@ def create_sprint(data: SprintInput, user=Depends(current_user), db=Depends(get_
     )
     db.add(row)
     db.flush()
+    link_labeled_tasks_to_sprint(db, row)
     audit(db, user, "sprint", row.id, "created")
     db.commit()
     return {"id": row.id}
@@ -3906,6 +4428,14 @@ def sprint_action(
 def audit_history(entity: str, identity: int, user=Depends(current_user), db=Depends(get_db)):
     if user.role == "supplier":
         fail("Auditoria restrita a usuários internos.", 403)
+    allowed_entities = {
+        "task", "security", "supplier", "sprint", "board",
+        "user", "rate", "automation", "release", "component",
+    }
+    if entity not in allowed_entities:
+        fail("Entidade de auditoria inválida.")
+    if entity != "task" and user.role != "admin":
+        fail("Auditoria desta entidade restrita a administradores.", 403)
     if entity == "task":
         if not db.get(Task, identity):
             fail("Atividade não encontrada.", 404)
@@ -4454,60 +4984,179 @@ def dashboard(
     ends: date | None = None,
     order_id: int | None = None,
     project_id: int | None = None,
+    board_id: int | None = None,
+    all_boards: bool = False,
     user=Depends(current_user),
     db=Depends(get_db),
 ):
     from .reporting import records, indicators
-
     from .report_filters import filter_context
 
-    context = filter_context(db, user, field_filters, sprint_id)
-    rows = records(db, user, status, sprint_id, supplier_id, starts, ends, context, jql=jql, order_id=order_id, project_id=project_id)
-    result = indicators(db, rows)
-    if user.role in {"admin", "manager"} and allowed(user, "view_financial"):
-        result["cost_cents"] = sum(row["cost_cents"] for row in rows)
-        by_supplier = {}
+    if user.role == "admin":
+        accessible_boards = list(db.scalars(select(Board).where(Board.active.is_(True)).order_by(Board.id)))
+    else:
+        accessible_boards = list(
+            db.scalars(
+                select(Board)
+                .where(
+                    Board.active.is_(True),
+                    Board.id.in_(select(BoardMember.board_id).where(BoardMember.user_id == user.id)),
+                )
+                .order_by(Board.id)
+            )
+        )
+    accessible_by_id = {b.id: b for b in accessible_boards}
+
+    previous_board_id = db.info.get("board_id")
+    selected_board = None
+    target_board_ids: list[int] | None = None
+    if all_boards:
+        target_board_ids = [b.id for b in accessible_boards]
+    elif board_id is not None:
+        if board_id not in accessible_by_id:
+            fail("Quadro não encontrado.", 404, "NOT_FOUND")
+        selected_board = accessible_by_id[board_id]
+        target_board_ids = [board_id]
+        db.info["board_id"] = board_id
+    else:
+        selected_board = accessible_by_id.get(previous_board_id)
+
+    try:
+        context = filter_context(db, user, field_filters, sprint_id)
+        rows = records(
+            db,
+            user,
+            status,
+            sprint_id,
+            supplier_id,
+            starts,
+            ends,
+            context,
+            jql=jql,
+            order_id=order_id,
+            project_id=project_id,
+            board_ids=target_board_ids,
+        )
+        result = indicators(db, rows)
+        can_view_financial = user.role in {"admin", "manager"} and allowed(user, "view_financial")
+        if can_view_financial:
+            result["cost_cents"] = sum(row.get("cost_cents") or 0 for row in rows)
+
+        all_suppliers = list(db.scalars(select(Supplier).order_by(Supplier.name, Supplier.id)))
+        suppliers_by_id = {s.id: s for s in all_suppliers}
+        by_supplier: dict[int, dict] = {}
+
+        # Include professionals explicitly linked to the selected O.S. (even with 0 logged hours)
+        if selected_board and selected_board.order_code and supplier_id is None:
+            target_code = selected_board.order_code.strip().lower()
+            for sup in all_suppliers:
+                if not sup.active:
+                    continue
+                if user.role == "supplier" and sup.user_id != user.id:
+                    continue
+                codes = {c.strip().lower() for c in (sup.order_codes or []) if c and c.strip()}
+                if target_code in codes:
+                    entry = {
+                        "supplier_id": sup.id,
+                        "supplier_name": sup.name,
+                        "tasks_count": 0,
+                        "estimated_minutes": 0,
+                        "used_minutes": 0,
+                        "approved_minutes": 0,
+                    }
+                    if can_view_financial:
+                        entry["cost_cents"] = 0
+                    by_supplier[sup.id] = entry
+
         for row in rows:
-            identity = row["supplier_id"]
+            identity = row.get("supplier_id")
             if identity is None:
                 continue
-            totals = by_supplier.setdefault(
-                identity, {"supplier_id": identity, "cost_cents": 0, "approved_minutes": 0}
-            )
-            totals["cost_cents"] += row["cost_cents"]
-            if row["approval"] == "approved":
-                totals["approved_minutes"] += row["used_minutes"]
-        result["by_supplier"] = [by_supplier[identity] for identity in sorted(by_supplier)]
-    result["sprint_evolution"] = []
-    visible = db.scalars(select(Sprint).order_by(Sprint.starts, Sprint.id))
-    for sprint in visible:
-        sprint_rows = records(
-            db, user, status, sprint.id, supplier_id, starts, ends, context, jql=jql, order_id=order_id, project_id=project_id
-        )
-        if sprint_rows:
-            summary = indicators(db, sprint_rows)
-            result["sprint_evolution"].append(
-                {
-                    "name": sprint.name,
-                    "planned": summary["planned"],
-                    "done": summary["done"],
-                    "completion_percent": summary["completion_percent"],
+            sup = suppliers_by_id.get(identity)
+            totals = by_supplier.get(identity)
+            if totals is None:
+                totals = {
+                    "supplier_id": identity,
+                    "supplier_name": sup.name if sup else f"Profissional #{identity}",
+                    "tasks_count": 0,
+                    "estimated_minutes": 0,
+                    "used_minutes": 0,
+                    "approved_minutes": 0,
                 }
+                if can_view_financial:
+                    totals["cost_cents"] = 0
+                by_supplier[identity] = totals
+            totals["tasks_count"] += 1
+            totals["estimated_minutes"] += int(row.get("estimated_minutes") or 0)
+            totals["used_minutes"] += int(row.get("used_minutes") or 0)
+            if row.get("approval") == "approved":
+                totals["approved_minutes"] += int(row.get("used_minutes") or 0)
+            if can_view_financial:
+                totals["cost_cents"] += int(row.get("cost_cents") or 0)
+
+        result["by_supplier"] = sorted(
+            by_supplier.values(),
+            key=lambda item: (item["supplier_name"].casefold(), item["supplier_id"]),
+        )
+
+        result["sprint_evolution"] = []
+        visible_sprints = list(
+            db.scalars(select(Sprint).where(Sprint.archived.is_(False)).order_by(Sprint.starts, Sprint.id))
+        )
+        for sprint in visible_sprints:
+            sprint_rows = [
+                row
+                for row in rows
+                if sprint.id in (row.get("sprint_ids") or ([row["sprint_id"]] if row.get("sprint_id") else []))
+            ]
+            if sprint_rows:
+                summary = indicators(db, sprint_rows)
+                result["sprint_evolution"].append(
+                    {
+                        "name": sprint.name,
+                        "planned": summary["planned"],
+                        "done": summary["done"],
+                        "completion_percent": summary["completion_percent"],
+                    }
+                )
+        return result
+    finally:
+        db.info["board_id"] = previous_board_id
+
+
+def _resolve_report_board_scope(db, user, order_id: int | None):
+    if user.role == "admin":
+        accessible_boards = list(db.scalars(select(Board).where(Board.active.is_(True))))
+    else:
+        accessible_boards = list(
+            db.scalars(
+                select(Board).where(
+                    Board.active.is_(True),
+                    Board.id.in_(select(BoardMember.board_id).where(BoardMember.user_id == user.id)),
+                )
             )
-    return result
+        )
+    accessible_board_ids = [b.id for b in accessible_boards]
+    order_code = None
+    order_board_ids = None
+    order_project_ids = None
+    if order_id is not None:
+        order_row = db.get(CatalogOrder, order_id)
+        if not order_row:
+            fail("O.S. não encontrada.", 404, "NOT_FOUND")
+        order_code = order_row.code
+        order_board_ids = [
+            b.id
+            for b in accessible_boards
+            if b.order_code and b.order_code.strip().lower() == order_code.strip().lower()
+        ]
+        order_project_ids = list(
+            db.scalars(select(CatalogProject.id).where(CatalogProject.order_id == order_id))
+        )
+    return accessible_board_ids, order_board_ids, order_code, order_project_ids
 
 
-@app.get(PREFIX + "/reports/agile/{sprint_id}")
-def agile_sprint_report(
-    sprint_id: int,
-    jql: str = "",
-    cycle_start_status: str = Query(default="production", max_length=60),
-    cycle_end_status: str = Query(default="done", max_length=60),
-    user=Depends(current_user),
-    db=Depends(get_db),
-):
-    if user.role == "supplier":
-        fail("Relatórios disponíveis apenas a usuários internos.", 403)
+def _validate_cycle_statuses(db, cycle_start_status: str, cycle_end_status: str):
     status_keys = {row.key for row in db.scalars(select(KanbanColumn))}
     if (
         cycle_start_status not in status_keys
@@ -4515,6 +5164,60 @@ def agile_sprint_report(
         or cycle_start_status == cycle_end_status
     ):
         fail("Selecione duas etapas diferentes existentes no quadro.")
+
+
+@app.get(PREFIX + "/reports/agile/all")
+def agile_all_sprints_report(
+    jql: str = "",
+    order_id: int | None = None,
+    starts: date | None = None,
+    ends: date | None = None,
+    cycle_start_status: str = Query(default="production", max_length=60),
+    cycle_end_status: str = Query(default="done", max_length=60),
+    user=Depends(current_user),
+    db=Depends(get_db),
+):
+    if user.role == "supplier":
+        fail("Relatórios disponíveis apenas a usuários internos.", 403)
+    _validate_cycle_statuses(db, cycle_start_status, cycle_end_status)
+    accessible_board_ids, order_board_ids, order_code, order_project_ids = _resolve_report_board_scope(db, user, order_id)
+
+    from .agile_reporting import all_sprints_agile_report
+
+    return all_sprints_agile_report(
+        db,
+        jql,
+        cycle_start_status=cycle_start_status,
+        cycle_end_status=cycle_end_status,
+        allow_configuration_history=user.role == "admin",
+        actor_user_id=user.id,
+        actor_role=user.role,
+        board_ids=accessible_board_ids,
+        order_board_ids=order_board_ids,
+        order_project_ids=order_project_ids,
+        order_code=order_code,
+        starts=starts,
+        ends=ends,
+    )
+
+
+@app.get(PREFIX + "/reports/agile/{sprint_id}")
+def agile_sprint_report(
+    sprint_id: int,
+    jql: str = "",
+    order_id: int | None = None,
+    starts: date | None = None,
+    ends: date | None = None,
+    cycle_start_status: str = Query(default="production", max_length=60),
+    cycle_end_status: str = Query(default="done", max_length=60),
+    user=Depends(current_user),
+    db=Depends(get_db),
+):
+    if user.role == "supplier":
+        fail("Relatórios disponíveis apenas a usuários internos.", 403)
+    _validate_cycle_statuses(db, cycle_start_status, cycle_end_status)
+    accessible_board_ids, order_board_ids, order_code, order_project_ids = _resolve_report_board_scope(db, user, order_id)
+
     from .agile_reporting import sprint_agile_report
 
     return sprint_agile_report(
@@ -4526,6 +5229,12 @@ def agile_sprint_report(
         allow_configuration_history=user.role == "admin",
         actor_user_id=user.id,
         actor_role=user.role,
+        board_ids=accessible_board_ids,
+        order_board_ids=order_board_ids,
+        order_project_ids=order_project_ids,
+        order_code=order_code,
+        starts=starts,
+        ends=ends,
     )
 
 
@@ -4585,14 +5294,26 @@ def export(
             fail("Exportação financeira restrita.", 403)
     if format not in {"xlsx", "pdf", "html"}:
         fail("Formato indisponível.", 404)
-    from .reporting import records, indicators
+    from .reporting import records, indicators, resolve_report_board_ids
     from .exports import build_export
 
     from .report_filters import filter_context
 
-    context = filter_context(db, user, field_filters, sprint_id)
+    board_ids = resolve_report_board_ids(db, user, order_id)
+    context = filter_context(db, user, field_filters, sprint_id, board_ids=board_ids)
     rows = records(
-        db, user, status, sprint_id, supplier_id, starts, ends, context, jql=jql, order_id=order_id, project_id=project_id
+        db,
+        user,
+        status,
+        sprint_id,
+        supplier_id,
+        starts,
+        ends,
+        context,
+        jql=jql,
+        order_id=order_id,
+        project_id=project_id,
+        board_ids=board_ids,
     )
     from .report_filters import filter_summary
 
@@ -4681,12 +5402,10 @@ def update_sprint(
     db=Depends(get_db),
 ):
     require(user, "manage_sprints")
-    row = db.get(Sprint, identity, with_for_update=True)
+    row = db.scalar(select(Sprint).execution_options(skip_board_scope=True).where(Sprint.id == identity).with_for_update())
     if not row or row.archived:
         fail("Sprint não encontrada.", 404)
     version(row, expected_version)
-    if row.state != "planned":
-        fail("Somente sprint planejada pode ter seus dados alterados.", 409)
     if data.ends < data.starts:
         fail("Período inválido.")
     row.name, row.objective, row.starts, row.ends = (
@@ -4695,6 +5414,8 @@ def update_sprint(
         data.starts.isoformat(),
         data.ends.isoformat(),
     )
+    row.color = data.color
+    link_labeled_tasks_to_sprint(db, row)
     audit(db, user, "sprint", identity, "edited")
     db.commit()
     return {"ok": True}
@@ -4705,28 +5426,52 @@ def archive_sprint(
     identity: int, expected_version: int, user=Depends(current_user), db=Depends(get_db)
 ):
     internal_manager(user)
-    row = db.get(Sprint, identity, with_for_update=True)
+    row = db.scalar(select(Sprint).execution_options(skip_board_scope=True).where(Sprint.id == identity).with_for_update())
     if not row or row.archived:
         fail("Sprint não encontrada.", 404)
     version(row, expected_version)
+    linked_task_subquery = select(SprintTask.task_id).where(SprintTask.sprint_id == identity)
     tasks = {
         task.id: task
         for task in db.scalars(
-            select(Task).where(Task.sprint_id == identity).order_by(Task.id).with_for_update()
+            select(Task)
+            .execution_options(skip_board_scope=True)
+            .where((Task.sprint_id == identity) | (Task.id.in_(linked_task_subquery)))
+            .order_by(Task.id)
+            .with_for_update()
         )
     }
+    for task in db.scalars(
+        select(Task)
+        .execution_options(skip_board_scope=True)
+        .where(Task.archived.is_(False), Task.sprint_ids.is_not(None))
+        .order_by(Task.id)
+        .with_for_update()
+    ):
+        if task.id not in tasks and any(int(sid) == identity for sid in (task.sprint_ids or [])):
+            tasks[task.id] = task
     for link in db.scalars(select(SprintTask).where(SprintTask.sprint_id == identity)):
         task = tasks.get(link.task_id)
         if link.active_key is not None:
             if task is not None:
                 link.final_status = task.status
             link.active_key = None
-    for task in tasks.values():
-        task.sprint_id = None
-        audit(db, user, "task", task.id, "removed_from_sprint", sprint_id=identity)
-    row.archived = True
-    audit(db, user, "sprint", identity, "archived", detached_task_ids=list(tasks))
-    db.commit()
+    db.info["allow_cross_board_sprint_cleanup"] = True
+    previous_board = db.info.get("board_id")
+    try:
+        for task in tasks.values():
+            remaining_ids = [int(sid) for sid in (task.sprint_ids or []) if int(sid) != identity]
+            task.sprint_ids = remaining_ids
+            task.sprint_id = remaining_ids[-1] if remaining_ids else None
+            db.info["board_id"] = task.board_id
+            audit(db, user, "task", task.id, "removed_from_sprint", sprint_id=identity)
+        db.info["board_id"] = previous_board
+        row.archived = True
+        audit(db, user, "sprint", identity, "archived", detached_task_ids=list(tasks))
+        db.commit()
+    finally:
+        db.info["board_id"] = previous_board
+        db.info.pop("allow_cross_board_sprint_cleanup", None)
     return {"ok": True}
 
 
@@ -4734,10 +5479,14 @@ def archive_sprint(
 def archive_task(
     identity: int, expected_version: int, user=Depends(current_user), db=Depends(get_db)
 ):
-    if user.role != "admin":
-        fail("Somente administradores podem excluir atividades.", 403, "FORBIDDEN")
+    if user.role not in {"admin", "manager", "supplier"}:
+        fail("Sem autorização para excluir esta atividade.", 403, "FORBIDDEN")
+    if user.role == "manager":
+        require(user, "create_tasks")
     row = get_task(db, user, identity, for_update=True)
     version(row, expected_version)
+    if row.status == "done" or row.approval == "approved":
+        fail("Não é possível excluir uma atividade concluída ou com horas aprovadas.", 409)
     active_child = db.scalar(
         select(Task.id).where(Task.parent_id == row.id, Task.archived.is_(False)).limit(1)
     )
@@ -4763,6 +5512,8 @@ def reorder(items: list[ReorderItem], user=Depends(current_user), db=Depends(get
         fail("Sem autorização para reordenar.", 403)
     if len({(row.sprint_id, row.status) for row in rows}) != 1:
         fail("Ordene somente cards da mesma etapa e sprint.")
+    if any(row.status == "done" for row in rows):
+        fail("Reabra a atividade antes de reordenar um card concluído.", 409)
     for row, item in zip(rows, items):
         version(row, item.version)
     positions = sorted(row.priority for row in rows)

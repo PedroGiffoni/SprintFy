@@ -29,7 +29,7 @@ import {
   YAxis,
 } from "recharts";
 import { api, download } from "./api";
-import { activityLabel, stages, approvals, money, formatTimestamp, type Field } from "./types";
+import { activityLabel, stages, approvals, money, formatTimestamp, priorityMeta, type Field } from "./types";
 import { Label, Empty, type Run } from "./App";
 
 type Passage = {
@@ -196,6 +196,7 @@ const eventNames: Record<string, string> = {
   supplier_changed: "Profissional alterado",
   comment_added: "Comentário adicionado",
   attachment_added: "Anexo adicionado",
+  sprints_updated: "Sprints atualizadas",
 };
 const deadlineNames: Record<string, string> = {
   no_due: "Sem prazo",
@@ -252,6 +253,7 @@ function Stat({
 }
 const statusColors: Record<string, string> = {
   backlog: "#758195",
+  backlog_sprint: "#6366f1",
   todo: "#4f7de8",
   production: "#1367b1",
   review: "#e3a329",
@@ -272,6 +274,7 @@ const actionLabels: Record<string, string> = {
   supplier_changed: "alterou o profissional",
   comment_added: "comentou no card",
   attachment_added: "adicionou um anexo",
+  sprints_updated: "atualizou as sprints",
 };
 function displayDate(value: string) {
   return new Date(`${value.slice(0, 10)}T12:00:00`).toLocaleDateString("pt-BR", {
@@ -293,9 +296,14 @@ function ReportOverview({
     ...item,
     name: stages[item.status] ?? item.status,
   }));
-  const priorityData = overview.priority_counts.map((item) => ({
-    name: `Prioridade ${item.priority}`,
-    count: item.count,
+  const priorityTotals = new Map<string, number>();
+  for (const item of overview.priority_counts) {
+    const label = priorityMeta(item.priority).label;
+    priorityTotals.set(label, (priorityTotals.get(label) ?? 0) + item.count);
+  }
+  const priorityData = Array.from(priorityTotals.entries()).map(([name, count]) => ({
+    name,
+    count,
   }));
   return (
     <div className="report-overview" aria-label="Resumo dos cards filtrados">
@@ -417,8 +425,10 @@ function CardAnalysis({
     <dialog
       ref={dialog}
       className="analysis-detail"
+      aria-modal="true"
       aria-labelledby="analysis-card-title"
       onCancel={(event) => {
+        if (event.target !== event.currentTarget) return;
         event.preventDefault();
         close();
       }}
@@ -563,7 +573,7 @@ function CardAnalysis({
                   {card.cycles.map((cycle, index) => (
                     <tr key={index}>
                       <td>
-                        {cycle.kind === "reopening" ? "Reabertura" : "Produção"}{" "}
+                        {cycle.kind === "reopening" ? "Reabertura" : "Fazendo"}{" "}
                         {index + 1}
                       </td>
                       <td>{timestamp(cycle.started_at)}</td>
@@ -579,9 +589,9 @@ function CardAnalysis({
               </table>
             </div>
           ) : (
-            <p>Sem ciclo de produção comprovado.</p>
+            <p>Sem ciclo em Fazendo comprovado.</p>
           )}
-          <h3>Horas prazo e retrabalho</h3>
+          <h3>Horas, prazo e retrabalho</h3>
           <dl className="totals">
             <div>
               <dt>Horas previstas</dt>
@@ -740,18 +750,8 @@ export function OperationalReports({
     [page, setPage] = useState(0),
     [selected, setSelected] = useState<number | null>(null),
     [include, setInclude] = useState(false);
-  const [filters, setFilters] = useState({
-    min_phase_hours: "",
-    overdue_only: false,
-    only_reopened: false,
-    approval_state: "",
-    idle_days: "7",
-  });
-  const [applied, setApplied] = useState(filters);
   const params = new URLSearchParams(query);
-  Object.entries(applied).forEach(([key, value]) => {
-    if (value !== "" && value !== false) params.set(key, String(value));
-  });
+  params.set("idle_days", "7");
   const reportQuery = params.toString();
   const response = useQuery({
     queryKey: ["operational-report", reportQuery, page],
@@ -767,86 +767,6 @@ export function OperationalReports({
   ];
   return (
     <>
-      <section className="panel">
-        <div className="section-title">
-          <div>
-            <span className="eyebrow">Análise operacional</span>
-            <h2>Cards sprints e backlog</h2>
-          </div>
-          <span>Tempos em horas corridas</span>
-        </div>
-        <form
-          className="analysis-filters"
-          onSubmit={(event) => {
-            event.preventDefault();
-            setApplied(filters);
-            setPage(0);
-          }}
-        >
-          <Label title="Tempo mínimo na fase atual (horas)">
-            <input
-              inputMode="decimal"
-              value={filters.min_phase_hours}
-              onChange={(event) =>
-                setFilters({ ...filters, min_phase_hours: event.target.value })
-              }
-              placeholder="Ex.: 24"
-            />
-          </Label>
-          <Label title="Situação das horas">
-            <select
-              value={filters.approval_state}
-              onChange={(event) =>
-                setFilters({ ...filters, approval_state: event.target.value })
-              }
-            >
-              <option value="">Todas as situações</option>
-              {Object.entries(approvals).map(([key, label]) => (
-                <option key={key} value={key}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </Label>
-          <Label title="Parado há pelo menos (dias)">
-            <input
-              type="number"
-              min="1"
-              max="3650"
-              required
-              value={filters.idle_days}
-              onChange={(event) =>
-                setFilters({ ...filters, idle_days: event.target.value })
-              }
-            />
-          </Label>
-          <Label title="Somente com atraso">
-            <input
-              type="checkbox"
-              checked={filters.overdue_only}
-              onChange={(event) =>
-                setFilters({ ...filters, overdue_only: event.target.checked })
-              }
-            />
-          </Label>
-          <Label title="Somente reabertos">
-            <input
-              type="checkbox"
-              checked={filters.only_reopened}
-              onChange={(event) =>
-                setFilters({ ...filters, only_reopened: event.target.checked })
-              }
-            />
-          </Label>
-          <button className="primary">Aplicar análise</button>
-        </form>
-        <p className="formula">
-          Período filtra a criação UTC dos cards. As durações abrangem o
-          histórico até o corte mostrado. Tempo de permanência não representa
-          horas trabalhadas; Concluído é uma etapa terminal. O limite de dias
-          parados classifica os cards do backlog.
-        </p>
-      </section>
       {response.isPending && (
         <p role="status">Calculando análise operacional…</p>
       )}
@@ -1157,13 +1077,13 @@ export function OperationalReports({
                       value={data.summary.backlog.idle}
                     />
                     <Stat
-                      label="Sem pendência visível para produção"
+                      label="Sem pendência visível para Fazendo"
                       value={data.summary.backlog.ready}
                     />
                   </div>
                   <p className="formula">
                     Prontidão considera o profissional e os campos visíveis
-                    exigidos para A fazer ou Em produção. A autorização final
+                    exigidos para A fazer ou Fazendo. A autorização final
                     continua validada pelo servidor. Histórico incompleto pode
                     impedir medir inatividade.
                   </p>
@@ -1213,7 +1133,7 @@ export function OperationalReports({
                       <ul>
                         {data.summary.backlog.by_priority.map((group) => (
                           <li key={group.value}>
-                            Prioridade {group.value}: {group.count} card(s)
+                            {priorityMeta(group.value).label}: {group.count} card(s)
                           </li>
                         ))}
                       </ul>
@@ -1236,7 +1156,7 @@ export function OperationalReports({
                   <p className="formula">{data.summary.recorded_flow.basis}</p>
                   <dl className="totals">
                     <div>
-                      <dt>Criações / inícios de produção</dt>
+                      <dt>Criações / entradas em Fazendo</dt>
                       <dd>
                         {data.summary.recorded_flow.created} /{" "}
                         {data.summary.recorded_flow.started}

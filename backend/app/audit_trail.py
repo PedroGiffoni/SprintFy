@@ -3,12 +3,12 @@
 from copy import deepcopy
 import json
 
-from sqlalchemy import select
+from sqlalchemy import select, or_
 from sqlalchemy.exc import IntegrityError
 
 from .email_notifications import queue_notification_emails
 from .push_notifications import queue_web_push_notifications
-from .models import InAppNotification, TaskFieldChange, TaskWatcher
+from .models import BoardMember, InAppNotification, TaskFieldChange, TaskWatcher, User
 
 
 def changes(before, after):
@@ -87,6 +87,15 @@ def notify_task_watchers(db, actor, task_id, action, timestamp=None):
             TaskWatcher.user_id != actor.id,
         )
     )
+    watcher_ids = set(watcher_ids)
+    email_watcher_ids = set(watcher_ids)
+    if action == "status_changed":
+        board_id = db.info.get("board_id", 1)
+        watcher_ids = set(db.scalars(select(User.id).where(
+            User.active.is_(True), User.id != actor.id,
+            or_(User.role == "admin", (User.role == "manager") & User.id.in_(
+                select(BoardMember.user_id).where(BoardMember.board_id == board_id))),
+        )))
     notifications = [
         InAppNotification(
             user_id=watcher_id,
@@ -98,8 +107,9 @@ def notify_task_watchers(db, actor, task_id, action, timestamp=None):
         for watcher_id in watcher_ids
     ]
     db.add_all(notifications)
-    queue_notification_emails(db, notifications)
-    queue_web_push_notifications(db, notifications)
+    external = [notice for notice in notifications if notice.user_id in email_watcher_ids]
+    queue_notification_emails(db, external)
+    queue_web_push_notifications(db, external)
 
 
 def add_task_watcher(db, task_id, user_id):

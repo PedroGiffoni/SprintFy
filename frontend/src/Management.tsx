@@ -1,67 +1,116 @@
+import "./professional-form.css";
+import "./board-dialog.css";
+import { FormDialog } from "./FormDialog";
+import { ManagerOrderPicker } from "./ManagerOrderPicker";
+import { ROLE_LABELS as roleLabels, permissionLabel } from "./accessLabels";
+import { confirmAction } from "./confirmAction";
+import { X } from "lucide-react";
 import { Link } from "react-router-dom";
+import { formatDatePtBr } from "./taskQueries";
 import { formatTimestamp } from "./types";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, setActiveBoardId } from "./api";
 import {
   money,
   decimalToUnits,
-  type Task,
   type Supplier,
   type Sprint,
 } from "./types";
 import { Label, Empty, type Run } from "./App";
+import { useWorkCatalog } from "./WorkCatalog";
 export function Sprints({
   rows,
   canManage,
   canCreateAndDelete,
-  canReopen,
   run,
 }: {
   rows: Sprint[];
   canManage: boolean;
   canCreateAndDelete: boolean;
-  canReopen: boolean;
+  canReopen?: boolean;
   run: Run;
 }) {
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<Sprint | null>(null);
-  const [assigning, setAssigning] = useState<Sprint | null>(null);
-  const [historyId, setHistoryId] = useState<number | null>(null);
-  const historyRows = useQuery({
-    queryKey: ["sprint-history", historyId],
-    queryFn: () => api<Task[]>(`/sprints/${historyId}/history`),
-    enabled: historyId !== null,
-  });
-  const backlog = useQuery({
-    queryKey: ["eligible"],
-    queryFn: () => api<Task[]>("/tasks?status=backlog&limit=200"),
-    enabled: canManage,
-  });
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const sprintDialog = useRef<HTMLDialogElement>(null);
+  const sprintTrigger = useRef<HTMLElement | null>(null);
+  const titleId = useId();
+  const descriptionId = useId();
+  useEffect(() => {
+    if (!creating) return;
+    const element = sprintDialog.current!;
+    const previous = sprintTrigger.current;
+    const previousOverflow = document.body.style.overflow;
+    element.showModal();
+    element.querySelector<HTMLInputElement>('input[name="name"]')?.focus({ preventScroll: true });
+    document.body.style.overflow = "hidden";
+    return () => {
+      element.close();
+      document.body.style.overflow = previousOverflow;
+      if (previous instanceof HTMLElement && previous.isConnected)
+        previous.focus();
+    };
+  }, [creating]);
+  const closeForm = () => {
+    if (saving) return;
+    setCreating(false);
+    setEditing(null);
+  };
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const data = Object.fromEntries(new FormData(event.currentTarget));
-    run(async () => {
-      await api(
-        "/sprints" +
-          (editing ? `/${editing.id}?expected_version=${editing.version}` : ""),
-        editing ? "PUT" : "POST",
-        data,
-      );
-      setCreating(false);
-      setEditing(null);
-    });
+    if (saving) return;
+    const raw = Object.fromEntries(new FormData(event.currentTarget));
+    const data = {
+      name: String(raw.name ?? "").trim(),
+      starts: String(raw.starts ?? ""),
+      ends: String(raw.ends ?? ""),
+      objective: "",
+      color: String(raw.color ?? "#005EB8"),
+    };
+    setSaving(true);
+    setSaveError("");
+    void run(async () => {
+      try {
+        await api(
+          "/sprints" +
+            (editing
+              ? `/${editing.id}?expected_version=${editing.version}`
+              : ""),
+          editing ? "PUT" : "POST",
+          data,
+        );
+        setCreating(false);
+        setEditing(null);
+      } catch (error) {
+        setSaveError(
+          error instanceof Error
+            ? error.message
+            : "Não foi possível salvar a sprint. Tente novamente.",
+        );
+        throw error;
+      }
+    }).finally(() => setSaving(false));
   };
   return (
     <section className="panel">
-      <div className="section-title">
-        <h2>Sprints</h2>
+      <div className="page-intro">
+        <div>
+          <p className="muted">
+            Cadastre sprints com nome, data de início e data de término. Elas
+            servem como indicativo nos cards, filtros e relatórios.
+          </p>
+        </div>
         {canCreateAndDelete && (
           <button
             className="primary"
-            onClick={() => {
+            onClick={(event) => {
+              sprintTrigger.current = event.currentTarget;
               setEditing(null);
-              setCreating(!creating);
+              setSaveError("");
+              setCreating(true);
             }}
           >
             + Nova sprint
@@ -69,220 +118,171 @@ export function Sprints({
         )}
       </div>
       {creating && (
-        <form
-          key={editing?.id ?? "new"}
-          className="inline-form"
-          onSubmit={submit}
+        <dialog
+          ref={sprintDialog}
+          className="profile-dialog sprint-dialog"
+          aria-labelledby={titleId}
+          aria-describedby={descriptionId}
+          onCancel={(event) => {
+            if (event.target !== event.currentTarget) return;
+            event.preventDefault();
+            closeForm();
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== "Tab") return;
+            const controls = Array.from(
+              event.currentTarget.querySelectorAll<HTMLElement>(
+                'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])',
+              ),
+            ).filter((el) => el.getClientRects().length > 0);
+            const first = controls[0];
+            const last = controls[controls.length - 1];
+            if (event.shiftKey && document.activeElement === first) {
+              event.preventDefault();
+              last?.focus();
+            } else if (!event.shiftKey && document.activeElement === last) {
+              event.preventDefault();
+              first?.focus();
+            }
+          }}
         >
-          <Label title="Nome">
-            <input name="name" defaultValue={editing?.name} required />
-          </Label>
-          <Label title="Objetivo">
-            <textarea
-              name="objective"
-              defaultValue={editing?.objective}
-              required
-            />
-          </Label>
-          <div className="form-grid">
-            <Label title="Início">
-              <input
-                type="date"
-                name="starts"
-                defaultValue={editing?.starts}
-                required
-              />
-            </Label>
-            <Label title="Término">
-              <input
-                type="date"
-                name="ends"
-                defaultValue={editing?.ends}
-                required
-              />
-            </Label>
-          </div>
-          <button className="primary">
-            {editing ? "Salvar sprint" : "Criar sprint"}
-          </button>
-        </form>
+          <form key={editing?.id ?? "new"} aria-busy={saving} onSubmit={submit}>
+            <div className="profile-dialog-heading">
+              <h2 id={titleId}>{editing ? "Editar sprint" : "Nova sprint"}</h2>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Fechar formulário da sprint"
+                disabled={saving}
+                onClick={closeForm}
+              >
+                <X size={20} aria-hidden="true" />
+              </button>
+            </div>
+            <p id={descriptionId} className="muted sprint-dialog-description">
+              Defina o nome, o período e a cor usada no calendário e nas tags
+              dos cards.
+            </p>
+            <fieldset className="sprint-dialog-fields" disabled={saving}>
+              <Label title="Nome da sprint">
+                <input
+                  name="name"
+                  defaultValue={editing?.name}
+                  placeholder="Ex.: Sprint 12"
+                  autoFocus
+                  required
+                />
+              </Label>
+              <Label title="Cor da sprint">
+                <input
+                  type="color"
+                  name="color"
+                  defaultValue={editing?.color ?? "#005EB8"}
+                />
+              </Label>
+              <div className="form-grid">
+                <Label title="Data de início">
+                  <input
+                    type="date"
+                    name="starts"
+                    defaultValue={editing?.starts}
+                    required
+                  />
+                </Label>
+                <Label title="Data de término">
+                  <input
+                    type="date"
+                    name="ends"
+                    defaultValue={editing?.ends}
+                    required
+                  />
+                </Label>
+              </div>
+            </fieldset>
+            {saveError && (
+              <p className="sprint-dialog-error" role="alert">
+                {saveError}
+              </p>
+            )}
+            <div className="profile-dialog-actions">
+              <button className="primary" disabled={saving}>
+                {saving
+                  ? "Salvando…"
+                  : editing
+                    ? "Salvar sprint"
+                    : "Criar sprint"}
+              </button>
+              <button type="button" disabled={saving} onClick={closeForm}>
+                Cancelar
+              </button>
+            </div>
+          </form>
+        </dialog>
       )}
       {rows.map((row) => (
         <article className="sprint-row" key={row.id}>
           <div>
-            <span className="badge">
-              {
-                { planned: "Planejada", active: "Ativa", closed: "Encerrada" }[
-                  row.state
-                ]
-              }
-            </span>
-            <h3>{row.name}</h3>
-            <p>{row.objective}</p>
+            <h3>
+              <span
+                aria-hidden="true"
+                style={{
+                  display: "inline-block",
+                  width: 12,
+                  height: 12,
+                  marginRight: 6,
+                  borderRadius: "50%",
+                  backgroundColor: row.color ?? "#005EB8",
+                }}
+              />
+              {row.name}
+            </h3>
             <small>
-              {row.starts} → {row.ends}
+              {formatDatePtBr(row.starts)} → {formatDatePtBr(row.ends)}
             </small>
           </div>
-          <button
-            onClick={() => setHistoryId(historyId === row.id ? null : row.id)}
-          >
-            Consultar histórico
-          </button>
-          {canManage && (
-            <div className="actions">
-              {row.state !== "closed" && (
-                <button
-                  onClick={() =>
-                    setAssigning(assigning?.id === row.id ? null : row)
-                  }
-                >
-                  Adicionar do backlog
-                </button>
-              )}
-              {row.state === "planned" && (
-                <>
-                  <button
-                    onClick={() => {
-                      setEditing(row);
-                      setCreating(true);
-                    }}
-                  >
-                    Editar sprint
-                  </button>
-                </>
-              )}
-              {row.state === "planned" && (
-                <button
-                  onClick={() =>
-                    run(() =>
-                      api(`/sprints/${row.id}/action`, "POST", {
-                        version: row.version,
-                        action: "start",
-                      }),
+          <div className="actions">
+            {canManage && (
+              <button
+                onClick={(event) => {
+                  sprintTrigger.current = event.currentTarget;
+                  setEditing(row);
+                  setSaveError("");
+                  setCreating(true);
+                }}
+              >
+                Editar sprint
+              </button>
+            )}
+            {canCreateAndDelete && (
+              <button
+                className="danger"
+                aria-label={`Excluir sprint ${row.name}`}
+                onClick={async () => {
+                  if (
+                    await confirmAction(
+                      `Excluir a sprint “${row.name}”? Os cards permanecem no quadro.`,
                     )
-                  }
-                >
-                  Iniciar sprint
-                </button>
-              )}
-              {row.state === "active" && (
-                <button
-                  onClick={() => {
-                    if (
-                      window.confirm(
-                        "Encerrar sprint e devolver tarefas pendentes ao backlog?",
-                      )
-                    )
-                      run(() =>
-                        api(`/sprints/${row.id}/action`, "POST", {
-                          version: row.version,
-                          action: "close",
-                        }),
+                  ) {
+                    void run(async () => {
+                      await api(
+                        `/sprints/${row.id}?expected_version=${row.version}`,
+                        "DELETE",
                       );
-                  }}
-                >
-                  Encerrar sprint
-                </button>
-              )}
-              {row.state === "closed" && canReopen && (
-                <button
-                  onClick={() => {
-                    const reason = window.prompt("Justificativa da reabertura");
-                    if (reason)
-                      run(() =>
-                        api(`/sprints/${row.id}/action`, "POST", {
-                          version: row.version,
-                          action: "reopen",
-                          reason,
-                        }),
-                      );
-                  }}
-                >
-                  Reabrir formalmente
-                </button>
-              )}
-            </div>
-          )}
-          {canCreateAndDelete && (
-            <button className="danger" aria-label={`Excluir sprint ${row.name}`} onClick={() => {
-              if (window.confirm(`Excluir a sprint “${row.name}”? Os cards permanecem no quadro e o histórico é preservado.`)) {
-                void run(async () => {
-                  await api(`/sprints/${row.id}?expected_version=${row.version}`, "DELETE");
-                  if (editing?.id === row.id) {
-                    setEditing(null);
-                    setCreating(false);
+                      if (editing?.id === row.id) {
+                        setEditing(null);
+                        setCreating(false);
+                      }
+                    });
                   }
-                  if (assigning?.id === row.id) setAssigning(null);
-                  if (historyId === row.id) setHistoryId(null);
-                });
-              }
-            }}>Excluir sprint</button>
-          )}
-          {assigning?.id === row.id && (
-            <div className="inline-form">
-              {backlog.data
-                ?.filter((task) => !task.sprint_id)
-                .map((task) => (
-                  <button
-                    key={task.id}
-                    onClick={() =>
-                      run(async () => {
-                        const current = rows.find(
-                          (item) => item.id === row.id,
-                        )!;
-                        await api(`/sprints/${row.id}/tasks`, "POST", {
-                          version: current.version,
-                          task_id: task.id,
-                          task_version: task.version,
-                        });
-                      })
-                    }
-                  >
-                    + #{task.id} {task.title}
-                  </button>
-                ))}
-              {!backlog.data?.some((task) => !task.sprint_id) && (
-                <p>Nenhuma atividade elegível.</p>
-              )}
-            </div>
-          )}
+                }}
+              >
+                Excluir sprint
+              </button>
+            )}
+          </div>
         </article>
       ))}
-      {historyId && (
-        <section className="inline-form">
-          <h3>Histórico da sprint #{historyId}</h3>
-          <p>
-            Somente leitura. Sprints encerradas preservam o retrato do
-            encerramento.
-          </p>
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Atividade</th>
-                  <th>Etapa no retrato</th>
-                  <th>Previstas / utilizadas</th>
-                  <th>Aprovação</th>
-                </tr>
-              </thead>
-              <tbody>
-                {historyRows.data?.map((task) => (
-                  <tr key={task.id}>
-                    <td>{task.title}</td>
-                    <td>{task.status}</td>
-                    <td>
-                      {task.estimated_minutes / 60}h / {task.used_minutes / 60}h
-                    </td>
-                    <td>{task.approval}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {historyRows.error && <p>{historyRows.error.message}</p>}
-        </section>
-      )}
-      {!rows.length && <Empty>Nenhuma sprint disponível.</Empty>}
+      {!rows.length && <Empty>Nenhuma sprint cadastrada.</Empty>}
     </section>
   );
 }
@@ -343,8 +343,7 @@ export function Suppliers({
   };
   return (
     <section className="panel">
-      <div className="section-title">
-        <h2>Tarifas de profissionais</h2>
+      <div className="page-intro">
         {canManage && (
           <button
             className="primary"
@@ -504,39 +503,27 @@ export function Suppliers({
     </section>
   );
 }
-function ProfessionalAccessFields({ professionals, boards, linked, activeBoardId }: {
-  professionals: Professional[];
-  boards: ManagedBoard[];
-  linked?: Professional;
-  activeBoardId: number;
-}) {
-  const eligible = linked ? [linked].filter((person) => person.active) : professionals.filter((person) => person.active && !person.user_id);
+function ProfessionalAccessFields({ professionals, linked }: { professionals: Professional[]; linked?: Professional }) {
+  const eligible = (linked ? [linked] : professionals.filter((person) => !person.user_id)).filter((person) => person.active && person.order_codes?.length);
   return <>
-    <div className="form-grid">
-      <Label title="Cadastro profissional">
-        <select name="professional_id" required defaultValue={linked?.active ? linked.id : ""}>
-          <option value="">Selecione um profissional ativo</option>
-          {eligible.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
-        </select>
-      </Label>
-      <Label title="Quadro para acesso">
-        <select name="board_id" required defaultValue={boards.some((board) => board.id === activeBoardId) ? activeBoardId : ""}>
-          <option value="">Selecione um quadro ativo</option>
-          {boards.map((board) => <option key={board.id} value={board.id}>{board.name}</option>)}
-        </select>
-      </Label>
-    </div>
-    {eligible.length === 0 && <p className="muted">Cadastre ou ative um profissional em <Link to="/profissionais">Profissionais</Link> para liberar o acesso.</p>}
+    <Label title="Cadastro profissional">
+      <select name="professional_id" required defaultValue={linked && eligible.some((person) => person.id === linked.id) ? linked.id : ""}>
+        <option value="">Selecione um profissional ativo</option>
+        {eligible.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
+      </select>
+    </Label>
+    <p className="muted">O acesso aos quadros é definido automaticamente pelas O.S. vinculadas ao profissional.</p>
+    {eligible.length === 0 && <p className="muted">Cadastre ou ative o profissional e vincule uma O.S. em <Link to="/profissionais">Profissionais</Link>.</p>}
   </>;
 }
 
 const accountProfileDescriptions = {
-  supplier: "Consulta o Kanban do quadro selecionado e registra horas nas próprias atividades.",
-  manager: "Gerencia atividades e sprints no quadro selecionado, aprova horas e consulta dados financeiros.",
-  admin: "Tem acesso a todos os quadros e administra usuários e configurações.",
+  supplier: "Acessa os quadros das O.S. vinculadas ao seu cadastro e registra horas nas próprias atividades.",
+  manager: "Administra os quadros, tarefas e sprints da equipe terceirizada. Não aprova nem rejeita horas.",
+  admin: "Perfil do Sebrae: administra usuários e configurações e é o único que pode aprovar ou rejeitar horas.",
 };
 
-export function Administration({ run, adminId, activeBoardId }: { run: Run; adminId?: number; activeBoardId: number }) {
+export function Administration({ run, adminId }: { run: Run; adminId?: number; activeBoardId: number }) {
   const users = useQuery({
     queryKey: ["users"],
     queryFn: () => api<any[]>("/users"),
@@ -545,8 +532,9 @@ export function Administration({ run, adminId, activeBoardId }: { run: Run; admi
     queryKey: ["permissions"],
     queryFn: () => api<string[]>("/permissions"),
   });
-  const groups = useQuery({ queryKey: ["user-groups"], queryFn: () => api<any[]>("/user-groups") });
   const [role, setRole] = useState<keyof typeof accountProfileDescriptions>("supplier");
+  const orderCatalog = useWorkCatalog(adminId !== undefined);
+  const [managerOrderIds, setManagerOrderIds] = useState<number[]>([]);
   const professionals = useQuery({ queryKey: ["professionals"], queryFn: () => api<Professional[]>("/professionals"), enabled: adminId !== undefined });
   const boards = useQuery({ queryKey: ["boards"], queryFn: () => api<ManagedBoard[]>("/boards"), enabled: adminId !== undefined });
   const activeBoards = (boards.data ?? []).filter((board) => board.active);
@@ -555,54 +543,49 @@ export function Administration({ run, adminId, activeBoardId }: { run: Run; admi
   const [accessError, setAccessError] = useState("");
   const [accessSaving, setAccessSaving] = useState(false);
   useEffect(() => {
-    if (accessUser && !accessDialog.current?.open) accessDialog.current?.showModal();
+    const element = accessDialog.current;
+    if (!element || !accessUser) return;
+    const previous = document.activeElement;
+    const prevOverflow = document.body.style.overflow;
+    if (!element.open) element.showModal();
+    document.body.style.overflow = "hidden";
+    return () => {
+      if (element.open) element.close();
+      document.body.style.overflow = prevOverflow;
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+    };
   }, [accessUser]);
   const linkedProfessional = (userId: number) => professionals.data?.find((person) => person.user_id === userId);
   const usesAlphanumericPassword = role === "supplier" || role === "manager";
   const [selected, setSelected] = useState<string[]>([]);
   const [editing, setEditing] = useState<any>(null);
-  const [groupEditing, setGroupEditing] = useState<any>(null);
-  const [groupName, setGroupName] = useState("");
-  const [groupDescription, setGroupDescription] = useState("");
-  const [groupMemberIds, setGroupMemberIds] = useState<number[]>([]);
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const values = Object.fromEntries(new FormData(event.currentTarget));
     run(async () => {
-      if (editing) await api(`/users/${editing.id}/grants`, "PUT", selected);
+      if (editing) await api(`/users/${editing.id}/manager-access`, "PUT", { grants: selected, order_ids: managerOrderIds });
       else
         await api("/users", "POST", {
           username: values.username,
           password: values.password,
           role,
-          ...(role !== "admin" && { board_id: Number(values.board_id) }),
+          ...(role === "manager" && { order_ids: managerOrderIds }),
           ...(role === "supplier" && { professional_id: Number(values.professional_id) }),
         });
       setEditing(null);
       setSelected([]);
-    });
-  };
-  const submitGroup = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    run(async () => {
-      let saved: any;
-      const payload = { name: groupName.trim(), description: groupDescription.trim(), active: groupEditing?.active ?? true };
-      if (groupEditing) saved = await api(`/user-groups/${groupEditing.id}`, "PUT", payload);
-      else saved = await api<any>("/user-groups", "POST", payload);
-      await api(`/user-groups/${saved.id}/members`, "PUT", { user_ids: groupMemberIds });
-      setGroupEditing(null); setGroupName(""); setGroupDescription(""); setGroupMemberIds([]);
+      setManagerOrderIds([]);
     });
   };
   return (
     <section className="panel">
-      <h2>Administração e permissões</h2>
       <p>
         A conta recebe as permissões padrão do perfil escolhido.
       </p>
       <form className="inline-form" onSubmit={submit}>
         <h3>
           {editing
-            ? "Permissões de " + editing.username
+            ? "Acessos de " + editing.username
             : "Criar conta individual"}
         </h3>
         {!editing && (
@@ -640,21 +623,22 @@ export function Administration({ run, adminId, activeBoardId }: { run: Run; admi
             </Label>
           </div>
         )}
-        {!editing && role === "supplier" && adminId !== undefined && professionals.data && boards.data &&
-          <ProfessionalAccessFields professionals={professionals.data} boards={activeBoards} activeBoardId={activeBoardId} />}
-        {!editing && role === "manager" && boards.data &&
-          <Label title="Quadro para acesso">
-            <select name="board_id" required defaultValue={activeBoards.some((board) => board.id === activeBoardId) ? activeBoardId : ""}>
-              <option value="">Selecione um quadro ativo</option>
-              {activeBoards.map((board) => <option key={board.id} value={board.id}>{board.name}</option>)}
-            </select>
-          </Label>}
+        {!editing && role === "supplier" && adminId !== undefined && professionals.data &&
+          <ProfessionalAccessFields professionals={professionals.data} />}
+        {((!editing && role === "manager") || editing?.role === "manager") && <ManagerOrderPicker
+          orders={orderCatalog.data?.orders ?? []}
+          selected={managerOrderIds}
+          onChange={setManagerOrderIds}
+          loading={orderCatalog.isPending}
+          failed={orderCatalog.isError}
+          onRetry={() => void orderCatalog.refetch()}
+        />}
         {editing && (
           <fieldset>
             <legend>Permissões explícitas</legend>
             <div className="permissions">
-              {permissions.data?.map((permission) => (
-                <Label key={permission} title={permission}>
+              {permissions.data?.filter((permission) => permission !== "approve_hours").map((permission) => (
+                <Label key={permission} title={permissionLabel(permission)}>
                   <input
                     type="checkbox"
                     checked={selected.includes(permission)}
@@ -671,17 +655,17 @@ export function Administration({ run, adminId, activeBoardId }: { run: Run; admi
             </div>
           </fieldset>
         )}
-        <button className="primary" disabled={!editing && (adminId === undefined || (role !== "admin" && !boards.data) || (role === "supplier" && !professionals.data))}>
-          {editing ? "Salvar permissões" : "Criar usuário"}
+        <button className="primary" disabled={adminId === undefined || ((!editing && role === "manager" || editing?.role === "manager") && (orderCatalog.isPending || orderCatalog.isError)) || (!editing && (role === "manager" && !managerOrderIds.length || role === "supplier" && !professionals.data))}>
+          {editing ? "Salvar acessos" : "Criar usuário"}
         </button>
         {editing && (
-          <button type="button" onClick={() => setEditing(null)}>
+          <button type="button" onClick={() => { setEditing(null); setSelected([]); setManagerOrderIds([]); }}>
             Cancelar
           </button>
         )}
       </form>
-      {accessUser && <dialog ref={accessDialog} className="profile-dialog access-dialog" aria-labelledby="professional-access-title"
-        onCancel={(event) => { event.preventDefault(); if (!accessSaving) setAccessUser(null); }}>
+      {accessUser && <dialog ref={accessDialog} className="profile-dialog access-dialog" aria-modal="true" aria-busy={accessSaving} aria-labelledby="professional-access-title"
+        onCancel={(event) => { if (event.target !== event.currentTarget) return; event.preventDefault(); if (!accessSaving) setAccessUser(null); }}>
         <form key={accessUser.id} onSubmit={(event) => {
           event.preventDefault();
           const values = new FormData(event.currentTarget);
@@ -691,7 +675,6 @@ export function Administration({ run, adminId, activeBoardId }: { run: Run; admi
             try {
               await api(`/users/${accessUser.id}/professional-access`, "PUT", {
                 professional_id: Number(values.get("professional_id")),
-                board_id: Number(values.get("board_id")),
               });
               setAccessUser(null);
             } catch (error) {
@@ -703,15 +686,15 @@ export function Administration({ run, adminId, activeBoardId }: { run: Run; admi
           });
         }}>
           <h3 id="professional-access-title">Vincular acesso de {accessUser.username}</h3>
-          {professionals.data && boards.data
-            ? <ProfessionalAccessFields professionals={professionals.data} boards={activeBoards} linked={linkedProfessional(accessUser.id)} activeBoardId={activeBoardId} />
-            : professionals.isError || boards.isError
-              ? <p role="alert">Falha ao carregar cadastros ou quadros. <button type="button" onClick={() => { void professionals.refetch(); void boards.refetch(); }}>Tentar novamente</button></p>
-              : <p role="status">Carregando profissionais e quadros…</p>}
+          {professionals.data
+            ? <ProfessionalAccessFields professionals={professionals.data} linked={linkedProfessional(accessUser.id)} />
+            : professionals.isError
+              ? <p role="alert">Falha ao carregar os cadastros profissionais. <button type="button" onClick={() => { void professionals.refetch(); }}>Tentar novamente</button></p>
+              : <p role="status">Carregando profissionais…</p>}
           {accessError && <p className="rejection" role="alert">{accessError}</p>}
           <div className="actions">
             <button type="button" disabled={accessSaving} onClick={() => setAccessUser(null)}>Cancelar</button>
-            <button className="primary" type="submit" disabled={accessSaving || !professionals.data || !boards.data}>{accessSaving ? "Liberando…" : "Liberar acesso"}</button>
+            <button className="primary" type="submit" disabled={accessSaving || !professionals.data}>{accessSaving ? "Liberando…" : "Liberar acesso"}</button>
           </div>
         </form>
       </dialog>}
@@ -726,6 +709,12 @@ export function Administration({ run, adminId, activeBoardId }: { run: Run; admi
             </tr>
           </thead>
           <tbody>
+            {users.isPending && (
+              <tr><td colSpan={4}><small className="muted" role="status">Carregando contas…</small></td></tr>
+            )}
+            {users.isError && (
+              <tr><td colSpan={4}><p className="rejection" role="alert">Não foi possível carregar as contas.</p></td></tr>
+            )}
             {users.data?.map((user) => (
               <tr key={user.id}>
                 <td>
@@ -733,6 +722,7 @@ export function Administration({ run, adminId, activeBoardId }: { run: Run; admi
                 </td>
                 <td>
                   {roleLabels[user.role] ?? user.role}
+                  {user.role === "manager" && <div className="muted">{(orderCatalog.data?.orders ?? []).filter((order) => (user.order_ids ?? []).includes(order.id)).map((order) => order.code).join(", ") || "Sem O.S. atribuída"}</div>}
                   {user.role === "supplier" && professionals.data && boards.data && <div className="muted">
                     {linkedProfessional(user.id)?.active
                       ? activeBoards.some((board) => board.members.some((member) => member.id === user.id)) ? "Acesso liberado" : "Sem quadro ativo"
@@ -740,14 +730,15 @@ export function Administration({ run, adminId, activeBoardId }: { run: Run; admi
                   </div>}
                 </td>
                 <td>
-                  {user.grants.join(", ") || "Nenhuma concessão adicional"}
+                  {user.grants.filter((permission: string) => user.role === "admin" || permission !== "approve_hours").map(permissionLabel).join(", ") || "Nenhuma concessão adicional"}
                 </td>
                 <td>
                   {adminId !== undefined && user.role !== "supplier" && user.role !== "admin" && (
                     <button
                       onClick={() => {
                         setEditing(user);
-                        setSelected(user.grants);
+                        setSelected(user.grants.filter((permission: string) => permission !== "approve_hours"));
+                        setManagerOrderIds(user.order_ids ?? (orderCatalog.data?.orders ?? []).filter((order) => activeBoards.some((board) => board.order_code === order.code && board.members.some((member) => member.id === user.id))).map((order) => order.id));
                       }}
                     >
                       Configurar acesso
@@ -755,8 +746,8 @@ export function Administration({ run, adminId, activeBoardId }: { run: Run; admi
                   )}
                   {adminId !== undefined && user.role === "supplier" &&
                     <button type="button" onClick={() => { setAccessError(""); setAccessUser(user); }}>Vincular acesso</button>}
-                  {adminId !== undefined && adminId !== user.id && <button type="button" onClick={() => {
-                    if (window.confirm(`Restaurar o usuário e a senha iniciais de ${user.username}? As sessões dessa conta serão encerradas.`)) {
+                  {adminId !== undefined && adminId !== user.id && <button type="button" onClick={async () => {
+                    if (await confirmAction(`Restaurar o usuário e a senha iniciais de ${user.username}? As sessões dessa conta serão encerradas.`)) {
                       run(() => api(`/users/${user.id}/reset-access`, "POST"));
                     }
                   }}>Restaurar acesso inicial</button>}
@@ -766,25 +757,21 @@ export function Administration({ run, adminId, activeBoardId }: { run: Run; admi
           </tbody>
         </table>
       </div>
-      <section className="inline-form" aria-labelledby="groups-title">
-        <h3 id="groups-title">Grupos internos</h3>
-        <p>Grupos organizam a visibilidade de visualizações e widgets compartilhados. Contas de profissionais não podem entrar nesses grupos.</p>
-        <form className="form-grid" onSubmit={submitGroup}>
-          <Label title="Nome do grupo"><input value={groupName} onChange={(event) => setGroupName(event.target.value)} minLength={2} maxLength={100} required placeholder="Ex.: Núcleo de Produto" /></Label>
-          <Label title="Descrição"><input value={groupDescription} onChange={(event) => setGroupDescription(event.target.value)} maxLength={500} /></Label>
-          <Label title="Membros internos"><select multiple value={groupMemberIds.map(String)} onChange={(event) => setGroupMemberIds(Array.from(event.target.selectedOptions, (option) => Number(option.value)))}>{(users.data ?? []).filter((user) => user.role !== "supplier" && user.active).map((user) => <option key={user.id} value={user.id}>{user.username} · {user.role}</option>)}</select></Label>
-          <div className="actions"><button className="primary" disabled={!groupName.trim()}>{groupEditing ? "Salvar grupo" : "Criar grupo"}</button>{groupEditing && <button type="button" onClick={() => { setGroupEditing(null); setGroupName(""); setGroupDescription(""); setGroupMemberIds([]); }}>Cancelar</button>}</div>
-        </form>
-        {groups.isPending ? <Empty>Carregando grupos…</Empty> : groups.isError ? <Empty>{groups.error.message}</Empty> : <div className="planning-list">{groups.data.map((group) => <article className="planning-item" key={group.id}><div><strong>{group.name}</strong><p>{group.description || "Sem descrição"}</p><small>{group.members.map((member: any) => member.username).join(", ") || "Sem membros"} · {group.active ? "Ativo" : "Inativo"}</small></div><div className="actions">{group.active && <button onClick={() => { setGroupEditing(group); setGroupName(group.name); setGroupDescription(group.description); setGroupMemberIds(group.members.map((member: any) => member.id)); }}>Editar</button>}<button className={group.active ? "danger" : ""} onClick={() => run(() => api(`/user-groups/${group.id}`, "PUT", { name: group.name, description: group.description, active: !group.active }))}>{group.active ? "Desativar" : "Reativar"}</button></div></article>)}</div>}
-      </section>
     </section>
   );
 }
 
-type ManagedBoard = { id: number; name: string; description: string; active: boolean; members: { id: number; username: string; role: string; active: boolean }[] };
-const roleLabels: Record<string, string> = {
-  admin: "Administrador", manager: "Gestor", internal: "Usuário interno", supplier: "Profissional",
+type ManagedBoard = {
+  id: number;
+  name: string;
+  description: string;
+  order_code?: string | null;
+  active: boolean;
+  members: { id: number; username: string; role: string; active: boolean; professional_name?: string | null }[];
+  order_professionals?: { id: number; name: string; function: string; user_id: number | null }[];
 };
+type EligibleBoardMember = { id: number; username: string; role: string; active: boolean; professional_name?: string | null };
+type EligibleBoardProfessional = { id: number; name: string; function: string; user_id: number | null; order_codes: string[] };
 type ManagedUser = { id: number; username: string; role: string; active: boolean };
 type Professional = {
   id: number;
@@ -792,82 +779,238 @@ type Professional = {
   email: string | null;
   function: string;
   seniority: string | null;
+  max_hours: number | null;
+  order_codes: string[];
   rate_cents: number | null;
   active: boolean;
   user_id: number | null;
 };
 
+const ARP_RATES: Record<string, Record<string, number>> = {
+  "Ciência de Dados": { "Júnior": 85.02, Pleno: 117.03, "Sênior": 139.40, Especialista: 171.49 },
+  "Engenharia de Dados": { "Júnior": 72.82, Pleno: 114.71, "Sênior": 165.31, Especialista: 180.97 },
+  "Arquitetura de Dados": { Pleno: 132.22, "Sênior": 164.72, Especialista: 173.39 },
+  "Business Intelligence": { "Júnior": 72.56, Pleno: 92.97, "Sênior": 142.82 },
+  "Soluções de Dados": { "Júnior": 77.00, Pleno: 98.73, "Sênior": 121.78, Especialista: 142.05 },
+  "Estatística e Matemática": { "Júnior": 69.95, Pleno: 97.70, "Sênior": 126.26, Especialista: 159.30 },
+  "UX Design": { "Júnior": 54.47, Pleno: 75.00, "Sênior": 96.75 },
+};
+
 export function Professionals({ run }: { run: Run }) {
   const catalogue = useQuery({ queryKey: ["professionals"], queryFn: () => api<Professional[]>("/professionals") });
   const users = useQuery({ queryKey: ["users"], queryFn: () => api<ManagedUser[]>("/users") });
+  const workCatalog = useWorkCatalog();
+  const orders = workCatalog.data?.orders ?? [];
   const [editing, setEditing] = useState<Professional | "new" | null>(null);
   const current = typeof editing === "object" ? editing : null;
+  const [selectedOrders, setSelectedOrders] = useState<string[]>([]);
+  const [roleValue, setRoleValue] = useState("");
+  const [seniorityValue, setSeniorityValue] = useState("");
+  const [rateValue, setRateValue] = useState("");
+  const [maxHoursValue, setMaxHoursValue] = useState("");
+
+  const startEditing = (target: Professional | "new") => {
+    setEditing(target);
+    if (target === "new") {
+      setSelectedOrders([]);
+      setRoleValue("");
+      setSeniorityValue("");
+      setRateValue("");
+      setMaxHoursValue("160");
+    } else {
+      setSelectedOrders(target.order_codes ?? []);
+      setRoleValue(target.function ?? "");
+      setSeniorityValue(target.seniority ?? "");
+      setRateValue(target.rate_cents == null ? "" : (target.rate_cents / 100).toFixed(2));
+      setMaxHoursValue(target.max_hours == null ? "" : String(target.max_hours));
+    }
+  };
+
+  const applyArpRate = (nextRole: string, nextSeniority: string) => {
+    const suggested = ARP_RATES[nextRole]?.[nextSeniority];
+    if (suggested != null) setRateValue(suggested.toFixed(2));
+  };
+
+  const toggleOrder = (code: string) => {
+    setSelectedOrders((list) =>
+      list.includes(code) ? list.filter((item) => item !== code) : [...list, code],
+    );
+  };
+
   const availableAccounts = (users.data ?? []).filter((user) =>
     user.active && user.role === "supplier" && !catalogue.data?.some((person) => person.user_id === user.id)
   );
+  const [profSaving, setProfSaving] = useState(false);
+  const [profError, setProfError] = useState("");
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (profSaving) return;
     const form = new FormData(event.currentTarget);
-    void run(async () => {
-      await api(current ? `/professionals/${current.id}` : "/professionals", current ? "PUT" : "POST", {
-        name: form.get("name"),
-        email: form.get("email"),
-        function: form.get("function"),
-        seniority: form.get("seniority"),
-        rate_cents: decimalToUnits(String(form.get("rate")), 100),
-        active: form.get("active") === "true",
-        user_id: current?.user_id ?? (form.get("user_id") ? Number(form.get("user_id")) : null),
-      });
-      setEditing(null);
-    });
+    const parsedMaxHours = maxHoursValue.trim() ? Number(maxHoursValue) : null;
+    setProfSaving(true);
+    setProfError("");
+    void run(
+      async () => {
+        await api(current ? `/professionals/${current.id}` : "/professionals", current ? "PUT" : "POST", {
+          name: form.get("name"),
+          email: form.get("email"),
+          function: roleValue.trim(),
+          seniority: seniorityValue.trim(),
+          max_hours: parsedMaxHours && Number.isInteger(parsedMaxHours) ? parsedMaxHours : null,
+          order_codes: selectedOrders,
+          rate_cents: decimalToUnits(rateValue, 100),
+          active: form.get("active") === "true",
+          user_id: current?.user_id ?? (form.get("user_id") ? Number(form.get("user_id")) : null),
+        });
+        setEditing(null);
+      },
+      { rethrow: true },
+    )
+      .catch((error) => {
+        setProfError(error instanceof Error ? error.message : "Não foi possível salvar o profissional.");
+      })
+      .finally(() => setProfSaving(false));
   };
 
   return <section className="panel">
-    <div className="section-title">
+    <div className="page-intro">
       <div>
-        <h2>Profissionais</h2>
-        <p className="muted">Cadastro local para simular o catálogo do OS Manager.</p>
+        <p className="muted">Cadastre cargo, senioridade, máximo de horas, valor-hora e as O.S. em que cada profissional atua.</p>
       </div>
-      <button className="primary" onClick={() => setEditing("new")}>Novo profissional</button>
+      <button className="primary" onClick={() => { setProfError(""); startEditing("new"); }}>Novo profissional</button>
     </div>
-    {editing && <form key={current?.id ?? "new"} className="inline-form" onSubmit={submit}>
-      <h3>{current ? "Editar profissional" : "Cadastrar profissional"}</h3>
-      <div className="form-grid">
-        <Label title="Nome"><input name="name" defaultValue={current?.name} maxLength={160} required /></Label>
-        <Label title="E-mail"><input name="email" type="email" defaultValue={current?.email ?? ""} maxLength={254} required /></Label>
-        <Label title="Cargo"><input name="function" defaultValue={current?.function} maxLength={160} required /></Label>
-        <Label title="Senioridade"><input name="seniority" defaultValue={current?.seniority ?? ""} maxLength={80} required /></Label>
-        <Label title="Valor por hora (R$)">
-          <input name="rate" type="number" min="0.01" max="1000000" step="0.01" required
-            defaultValue={current?.rate_cents == null ? "" : (current.rate_cents / 100).toFixed(2)} />
-        </Label>
-        <Label title="Status"><select name="active" defaultValue={String(current?.active ?? true)}>
-          <option value="true">Ativo</option><option value="false">Inativo</option>
-        </select></Label>
-        {!current?.user_id && <Label title="Conta de profissional (opcional)"><select name="user_id">
-          <option value="">Sem conta vinculada</option>
-          {availableAccounts.map((user) => <option key={user.id} value={user.id}>{user.username}</option>)}
-        </select></Label>}
-      </div>
-      <div className="actions">
-        <button className="primary">Salvar profissional</button>
-        <button type="button" onClick={() => setEditing(null)}>Cancelar</button>
-      </div>
-    </form>}
+    {editing && (
+      <FormDialog
+        title={current ? `Editar profissional · ${current.name}` : "Cadastrar profissional"}
+        description="Informe os dados contratuais, valor-hora e O.S. atendidas pelo profissional."
+        busy={profSaving}
+        wide
+        onDismiss={() => { setProfError(""); setEditing(null); }}
+      >
+        <form key={current?.id ?? "new"} className="card-editor professional-form" onSubmit={submit} aria-busy={profSaving}>
+          <div className="form-dialog-fields-scroll">
+              <div className="professional-form-fields">
+                <Label title="Nome"><input name="name" defaultValue={current?.name} maxLength={160} required autoFocus /></Label>
+                <Label title="E-mail"><input name="email" type="email" defaultValue={current?.email ?? ""} maxLength={254} required /></Label>
+                <div className="professional-form-role-row">
+                <Label title="Cargo">
+                  <input
+                    name="function"
+                    list="arp-cargos"
+                    value={roleValue}
+                    onChange={(event) => {
+                      setRoleValue(event.target.value);
+                      applyArpRate(event.target.value, seniorityValue);
+                    }}
+                    maxLength={160}
+                    required
+                  />
+                  <datalist id="arp-cargos">
+                    {Object.keys(ARP_RATES).map((cargo) => <option key={cargo} value={cargo} />)}
+                  </datalist>
+                </Label>
+                <Label title="Senioridade">
+                  <input
+                    name="seniority"
+                    list="arp-senioridades"
+                    value={seniorityValue}
+                    onChange={(event) => {
+                      setSeniorityValue(event.target.value);
+                      applyArpRate(roleValue, event.target.value);
+                    }}
+                    maxLength={80}
+                    required
+                  />
+                  <datalist id="arp-senioridades">
+                    {["Júnior", "Pleno", "Sênior", "Especialista"].map((level) => <option key={level} value={level} />)}
+                  </datalist>
+                </Label>
+                </div>
+                <div className="professional-form-capacity-row">
+                <Label title="Máximo de horas (h/mês)">
+                  <input
+                    name="max_hours"
+                    type="number"
+                    min="1"
+                    max="744"
+                    step="1"
+                    placeholder="Ex.: 160"
+                    value={maxHoursValue}
+                    onChange={(event) => setMaxHoursValue(event.target.value)}
+                  />
+                </Label>
+                <Label title="Valor por hora (R$)">
+                  <input
+                    name="rate"
+                    type="number"
+                    min="0.01"
+                    max="1000000"
+                    step="0.01"
+                    required
+                    value={rateValue}
+                    onChange={(event) => setRateValue(event.target.value)}
+                  />
+                </Label>
+                <Label title="Status"><select name="active" defaultValue={String(current?.active ?? true)}>
+                  <option value="true">Ativo</option><option value="false">Inativo</option>
+                </select></Label>
+                </div>
+                {!current?.user_id && <Label title="Conta de profissional (opcional)"><select name="user_id">
+                  <option value="">Sem conta vinculada</option>
+                  {availableAccounts.map((user) => <option key={user.id} value={user.id}>{user.username}</option>)}
+                </select></Label>}
+              </div>
+              <div className="os-chip-picker">
+                <span className="os-chip-label">O.S. em que atua (selecione uma ou mais)</span>
+                <div className="os-chip-list">
+                  {orders.map((order) => {
+                    const active = selectedOrders.includes(order.code);
+                    return (
+                      <button
+                        key={order.id}
+                        type="button"
+                        className={"os-chip" + (active ? " active" : "")}
+                        aria-pressed={active}
+                        title={`${order.code} · ${order.name}`}
+                        onClick={() => toggleOrder(order.code)}
+                      >
+                        {order.code} · {order.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+          </div>
+          {profError && <p className="rejection" role="alert">{profError}</p>}
+          <div className="profile-dialog-actions">
+            <button type="button" disabled={profSaving} onClick={() => { setProfError(""); setEditing(null); }}>Cancelar</button>
+            <button className="primary" disabled={profSaving}>{profSaving ? "Salvando…" : "Salvar profissional"}</button>
+          </div>
+        </form>
+      </FormDialog>
+    )}
     {catalogue.isPending ? <Empty>Carregando profissionais…</Empty> : catalogue.isError ? <Empty>{catalogue.error.message}</Empty> :
       catalogue.data.length === 0 ? <Empty>Nenhum profissional cadastrado.</Empty> :
       <div className="table-wrap">
         <table>
           <caption className="sr-only">Cadastro de profissionais</caption>
-          <thead><tr><th>Nome</th><th>E-mail</th><th>Cargo</th><th>Senioridade</th><th>Valor por hora</th><th>Status</th><th>Ações</th></tr></thead>
+          <thead><tr><th>Nome</th><th>Cargo</th><th>Senioridade</th><th>Máx. horas</th><th>Valor/h</th><th>O.S.</th><th>Status</th><th>Ações</th></tr></thead>
           <tbody>{catalogue.data.map((person) => <tr key={person.id}>
-            <td>{person.name}</td><td>{person.email ?? "—"}</td><td>{person.function}</td><td>{person.seniority ?? "—"}</td>
+            <td><strong>{person.name}</strong><small className="muted" style={{ display: "block" }}>{person.email ?? "—"}</small></td>
+            <td>{person.function}</td>
+            <td>{person.seniority ?? "—"}</td>
+            <td>{person.max_hours != null ? `${person.max_hours}h` : "—"}</td>
             <td>{person.rate_cents == null ? "Sem tarifa" : `${money(person.rate_cents)}/h`}</td>
+            <td>
+              <div className="os-chip-badges">
+                {(person.order_codes ?? []).length ? person.order_codes.map((code) => <span key={code} className="plans-os-tag">{code}</span>) : <span className="muted">—</span>}
+              </div>
+            </td>
             <td><span className={person.active ? "badge done" : "badge"}>{person.active ? "Ativo" : "Inativo"}</span></td>
             <td><div className="actions">
-              <button aria-label={`Editar profissional ${person.name}`} onClick={() => setEditing(person)}>Editar</button>
-              <button className={person.active ? "danger" : undefined} onClick={() => {
-                if (person.active && !window.confirm(`Inativar “${person.name}” e suspender o acesso da conta vinculada?`)) return;
+              <button aria-label={`Editar profissional ${person.name}`} onClick={() => startEditing(person)}>Editar</button>
+              <button className={person.active ? "danger" : undefined} onClick={async () => {
+                if (person.active && !await confirmAction(`Inativar “${person.name}” e suspender o acesso da conta vinculada?`)) return;
                 void run(async () => {
                   await api(`/professionals/${person.id}/status`, "PATCH", { active: !person.active });
                   if (current?.id === person.id) setEditing(null);
@@ -880,75 +1023,268 @@ export function Professionals({ run }: { run: Run }) {
   </section>;
 }
 
-export function BoardAdministration({ run, activeBoardId }: { run: Run; activeBoardId: number }) {
+export function BoardAdministration({
+  run,
+  activeBoardId,
+  currentUserId,
+  currentUserRole,
+}: {
+  run: Run;
+  activeBoardId: number;
+  currentUserId?: number;
+  currentUserRole?: string;
+}) {
+  const catalog = useWorkCatalog();
   const boards = useQuery({ queryKey: ["boards"], queryFn: () => api<ManagedBoard[]>("/boards") });
-  const users = useQuery({ queryKey: ["users"], queryFn: () => api<ManagedUser[]>("/users") });
-  const professionals = useQuery({ queryKey: ["professionals"], queryFn: () => api<Professional[]>("/professionals") });
-  const eligibleUsers = (users.data ?? []).filter((user) => user.active && (
-    user.role !== "supplier" || professionals.data?.some((person) => person.active && person.user_id === user.id)
-  ));
+  const membersQuery = useQuery({
+    queryKey: ["board-eligible-members"],
+    queryFn: () => api<EligibleBoardMember[]>("/boards/eligible-members"),
+  });
+  const profsQuery = useQuery({
+    queryKey: ["board-eligible-professionals"],
+    queryFn: () => api<EligibleBoardProfessional[]>("/boards/eligible-professionals"),
+  });
+  const eligibleUsers = membersQuery.data ?? [];
+  const eligibleProfs = profsQuery.data ?? [];
+  const memberNameById = new Map(
+    eligibleUsers.map((item) => [item.id, item.professional_name ? `${item.professional_name} (${item.username})` : item.username]),
+  );
   const [editing, setEditing] = useState<ManagedBoard | null>(null);
   const [creating, setCreating] = useState(false);
   const [selected, setSelected] = useState<number[]>([]);
-  const startCreate = () => { setEditing(null); setSelected([]); setCreating(true); };
+  const [selectedProfs, setSelectedProfs] = useState<number[]>([]);
+  const [orderCode, setOrderCode] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const [expandedBoards, setExpandedBoards] = useState<Record<number, boolean>>({});
+  const closeForm = () => {
+    if (saving) return;
+    setEditing(null); setCreating(false); setSelected([]); setSelectedProfs([]); setSaveError("");
+  };
+  const startCreate = () => { setSaveError(""); setOrderCode(""); setEditing(null); setSelected([]); setSelectedProfs([]); setCreating(true); };
   const startEdit = (board: ManagedBoard) => {
-    setEditing(board); setSelected(board.members.filter((member) => eligibleUsers.some((user) => user.id === member.id)).map((member) => member.id)); setCreating(false);
+    setSaveError("");
+    setEditing(board);
+    setOrderCode(board.order_code ?? "");
+    setSelected(board.members.filter((member) => eligibleUsers.some((user) => user.id === member.id)).map((member) => member.id));
+    setSelectedProfs((board.order_professionals ?? []).map((prof) => prof.id));
+    setCreating(false);
   };
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (saving) return;
+    if (!orderCode) {
+      setSaveError("Selecione a O.S. vinculada para que o quadro possa receber tarefas.");
+      return;
+    }
     const values = new FormData(event.currentTarget);
-    run(async () => {
-      await api(editing ? `/boards/${editing.id}` : "/boards", editing ? "PUT" : "POST", {
-        name: String(values.get("name") ?? "").trim(),
-        description: String(values.get("description") ?? "").trim(),
-        user_ids: selected,
-      });
-      setEditing(null); setCreating(false); setSelected([]);
+    setSaving(true);
+    setSaveError("");
+    void run(async () => {
+      try {
+        await api(editing ? `/boards/${editing.id}` : "/boards", editing ? "PUT" : "POST", {
+          name: String(values.get("name") ?? "").trim(),
+          description: String(values.get("description") ?? "").trim(),
+          order_code: orderCode,
+          user_ids: selected,
+          ...(editing?.order_code ? { professional_ids: selectedProfs } : {}),
+        });
+        setEditing(null); setCreating(false); setSelected([]); setSelectedProfs([]);
+      } catch (error) {
+        setSaveError(error instanceof Error ? error.message : "Não foi possível salvar o quadro. Tente novamente.");
+        throw error;
+      }
+    }).finally(() => setSaving(false));
+  };
+  const removeMemberAccess = async (board: ManagedBoard, member: { id: number; username: string; professional_name?: string | null }) => {
+    const label = member.professional_name ?? memberNameById.get(member.id) ?? member.username;
+    if (!await confirmAction(`Remover o acesso de ${label} ao quadro “${board.name}”? O cadastro do profissional será mantido.`)) return;
+    void run(async () => {
+      await api(`/boards/${board.id}/members/${member.id}`, "DELETE");
+      if (editing?.id === board.id) {
+        setSelected((current) => current.filter((id) => id !== member.id));
+      }
     });
   };
-  const removeBoard = (board: ManagedBoard) => {
-    if (!window.confirm(`Excluir o quadro “${board.name}”? Ele sairá da lista de quadros ativos e seus dados serão preservados.`)) return;
+  const removeProfessionalAccess = async (board: ManagedBoard, prof: { id: number; name: string; user_id: number | null }) => {
+    if (!await confirmAction(`Remover o acesso de ${prof.name} ao quadro “${board.name}”? O cadastro do profissional será mantido.`)) return;
+    void run(async () => {
+      await api(`/boards/${board.id}/professionals/${prof.id}`, "DELETE");
+      if (editing?.id === board.id) {
+        setSelectedProfs((current) => current.filter((id) => id !== prof.id));
+        if (prof.user_id) {
+          setSelected((current) => current.filter((id) => id !== prof.user_id));
+        }
+      }
+    });
+  };
+  const removeBoard = async (board: ManagedBoard) => {
+    if (!await confirmAction(`Excluir o quadro “${board.name}”? Ele sairá da lista de quadros ativos e seus dados serão preservados.`)) return;
     void run(async () => {
       await api(`/boards/${board.id}`, "DELETE");
       if (activeBoardId === board.id) {
-        setActiveBoardId(1);
+        setActiveBoardId(null);
         window.location.reload();
         return;
       }
       if (editing?.id === board.id) {
         setEditing(null);
         setSelected([]);
+        setSelectedProfs([]);
       }
     });
   };
   const open = creating || editing !== null;
   return <section className="panel board-administration">
-    <div className="section-title">
-      <div><span className="eyebrow">CONFIGURAÇÃO DO ESPAÇO</span><h2>Quadros e acessos</h2><p className="muted">Cada quadro tem cards, sprints, colunas e configurações isolados. Somente administradores podem criar quadros ou alterar seus membros.</p></div>
-      {!open && <button className="primary" onClick={startCreate}>+ Criar quadro</button>}
+    <div className="page-intro">
+      <div><span className="eyebrow">CONFIGURAÇÃO DO ESPAÇO</span><p className="muted">Profissionais vinculados a uma O.S. recebem acesso imediato ao quadro correspondente. Administradores e gestores podem adicionar ou remover acessos sem excluir o profissional.</p></div>
+      <button className="primary" onClick={startCreate}>+ Criar quadro</button>
     </div>
-    {open && <form className="inline-form" onSubmit={submit}>
-      <h3>{editing ? `Editar acesso — ${editing.name}` : "Novo quadro"}</h3>
+    {open && <FormDialog
+      title={editing ? `Gerenciar acessos — ${editing.name}` : "Criar quadro"}
+      description={editing ? "Edite os dados do quadro e escolha quem pode acessá-lo." : "Defina o nome, a descrição e as pessoas com acesso ao novo quadro."}
+      onDismiss={closeForm}
+      busy={saving}
+      wide
+      className="board-access-dialog"
+    >
+    <form className="board-dialog-form board-access-form" onSubmit={submit} aria-busy={saving}>
+      <div className="board-access-fields form-dialog-fields-scroll">
+      <fieldset className="board-dialog-fields" disabled={saving}>
       <div className="form-grid">
         <Label title="Nome do quadro"><input name="name" minLength={2} maxLength={120} defaultValue={editing?.name} required placeholder="Ex.: Demandas internas" /></Label>
         <Label title="Descrição"><input name="description" maxLength={1000} defaultValue={editing?.description} placeholder="Finalidade ou equipe responsável" /></Label>
       </div>
-      <fieldset className="board-member-picker"><legend>Pessoas autorizadas</legend>
-        <p className="muted">Profissionais também precisam estar selecionados aqui e continuarão vendo apenas os cards atribuídos a eles.</p>
+      <Label title="O.S. vinculada">
+        {editing?.order_code ? <input value={orderCode} readOnly aria-describedby="access-board-order-help" /> : <select
+          name="order_code"
+          aria-describedby="access-board-order-help"
+          value={orderCode}
+          required
+          disabled={catalog.isPending || catalog.isError || membersQuery.isPending || membersQuery.isError || profsQuery.isPending || profsQuery.isError}
+          onChange={(event) => {
+            const code = event.target.value;
+            setOrderCode(code);
+            const matchingIds = eligibleProfs.filter((person) => (person.order_codes ?? []).some((item) => item.trim().toLowerCase() === code.trim().toLowerCase()) && eligibleUsers.some((member) => member.id === person.user_id)).map((person) => person.user_id!);
+            const professionalAccounts = new Set(eligibleProfs.map((person) => person.user_id));
+            setSelected((current) => [...new Set([...current.filter((id) => !professionalAccounts.has(id)), ...matchingIds])]);
+          }}
+        >
+          <option value="">Selecione uma O.S.</option>
+          {catalog.data?.orders.map((order) => <option key={order.id} value={order.code}>{order.code} · {order.name}</option>)}
+        </select>}
+      </Label>
+        <small id="access-board-order-help">As tarefas usarão automaticamente a O.S. do quadro.</small>
+        {!editing?.order_code && (catalog.isPending || membersQuery.isPending || profsQuery.isPending) && <small role="status">Carregando O.S. e acessos disponíveis…</small>}
+        {!editing?.order_code && catalog.isError && <small role="alert">Não foi possível carregar as O.S. <button type="button" onClick={() => void catalog.refetch()}>Tentar novamente</button></small>}
+        {!editing?.order_code && profsQuery.isError && <small role="alert">Não foi possível carregar os profissionais. <button type="button" onClick={() => void profsQuery.refetch()}>Tentar novamente</button></small>}
+        {!editing?.order_code && catalog.data && !catalog.data.orders.length && <small role="status">{currentUserRole === "admin" ? <Link to="/os">Cadastre uma O.S. antes de criar o quadro.</Link> : "Peça ao administrador para cadastrar uma O.S. antes de criar o quadro."}</small>}
+      <fieldset className="board-member-picker"><legend>Usuários e contas autorizadas</legend>
+        <p className="muted">Marque para adicionar ou desmarque para remover o acesso a este quadro.</p>
+        {membersQuery.isPending && <p role="status">Carregando contas…</p>}
+        {membersQuery.isError && <p role="alert">Não foi possível carregar as contas. <button type="button" onClick={() => void membersQuery.refetch()}>Tentar novamente</button></p>}
         <div className="board-member-list">{eligibleUsers.map((member) => <label key={member.id}>
-          <input type="checkbox" checked={selected.includes(member.id)} onChange={(event) => setSelected((current) => event.target.checked ? [...current, member.id] : current.filter((id) => id !== member.id))} />
-          <span><strong>{member.username}</strong><small>{({ admin: "Administrador · acesso global", manager: "Gestor", internal: "Usuário interno", supplier: "Profissional · somente cards atribuídos" } as Record<string, string>)[member.role] ?? member.role}</small></span>
+          <input type="checkbox" checked={selected.includes(member.id)} disabled={currentUserRole === "manager" && member.id === currentUserId} onChange={(event) => setSelected((current) => event.target.checked ? [...current, member.id] : current.filter((id) => id !== member.id))} />
+          <span><strong>{member.professional_name ? `${member.professional_name} (${member.username})` : member.username}</strong><small>{({ admin: "Administrador · acesso global", manager: "Gestor", supplier: "Profissional · somente cards atribuídos" } as Record<string, string>)[member.role] ?? member.role}</small></span>
         </label>)}</div>
       </fieldset>
-      <div className="actions"><button className="primary" disabled={!users.data || !professionals.data}>{editing ? "Salvar quadro e acessos" : "Criar quadro"}</button><button type="button" onClick={() => { setEditing(null); setCreating(false); setSelected([]); }}>Cancelar</button></div>
-    </form>}
-    {boards.isPending ? <Empty>Carregando quadros…</Empty> : boards.isError ? <Empty>Não foi possível carregar os quadros.</Empty> : <div className="board-admin-list">{(boards.data ?? []).map((board) => <article className="board-admin-card" key={board.id}>
-      <div><span className="badge">{board.id === 1 ? "Principal" : "Quadro"}</span><h3>{board.name}</h3><p>{board.description || "Sem descrição."}</p><small>{board.members.length} pessoa(s) com acesso direto</small></div>
+      {editing?.order_code && eligibleProfs.length > 0 && (
+        <fieldset className="board-member-picker"><legend>Profissionais vinculados à {editing.order_code}</legend>
+          <p className="muted">Marque para incluir ou desmarque para remover o profissional deste quadro (sem excluir o cadastro do profissional).</p>
+          <div className="board-member-list">{eligibleProfs.map((prof) => <label key={prof.id}>
+            <input type="checkbox" checked={selectedProfs.includes(prof.id)} onChange={(event) => {
+              const checked = event.target.checked;
+              setSelectedProfs((current) => checked ? [...current, prof.id] : current.filter((id) => id !== prof.id));
+              if (prof.user_id) {
+                setSelected((current) => checked ? (current.includes(prof.user_id!) ? current : [...current, prof.user_id!]) : current.filter((id) => id !== prof.user_id));
+              }
+            }} />
+            <span><strong>{prof.name}</strong><small>{prof.function}</small></span>
+          </label>)}</div>
+        </fieldset>
+      )}
+      </fieldset>
+      </div>
+      {saveError && <p role="alert" className="board-dialog-error">{saveError}</p>}
+      <div className="profile-dialog-actions">
+        <button type="submit" className="primary" disabled={saving || !membersQuery.data || !orderCode}>{saving ? "Salvando…" : editing ? "Salvar quadro e acessos" : "Criar quadro"}</button>
+        <button type="button" disabled={saving} onClick={closeForm}>Cancelar</button>
+      </div>
+    </form>
+    </FormDialog>}
+    {boards.isPending ? <Empty>Carregando quadros…</Empty> : boards.isError ? <Empty>Não foi possível carregar os quadros.</Empty> : (boards.data?.length ?? 0) === 0 ? <Empty>Nenhum quadro disponível.</Empty> : <div className="board-admin-list">{(boards.data ?? []).map((board) => {
+      const memberIdsSet = new Set(board.members.map((m) => m.id));
+      const extraProfs = (board.order_professionals ?? []).filter((p) => !p.user_id || !memberIdsSet.has(p.user_id));
+      const accessEntries = [
+        ...board.members.map((member) => {
+          const cannotRemoveSelf = currentUserRole === "manager" && member.id === currentUserId;
+          const label = member.professional_name ?? memberNameById.get(member.id) ?? member.username;
+          return {
+            key: `u-${member.id}`,
+            label,
+            canRemove: !cannotRemoveSelf,
+            ariaLabel: `Remover acesso de ${label} ao quadro ${board.name}`,
+            onRemove: () => removeMemberAccess(board, member),
+          };
+        }),
+        ...extraProfs.map((prof) => ({
+          key: `p-${prof.id}`,
+          label: prof.name,
+          canRemove: true,
+          ariaLabel: `Remover acesso de ${prof.name} ao quadro ${board.name}`,
+          onRemove: () => removeProfessionalAccess(board, prof),
+        })),
+      ];
+      const totalPeople = accessEntries.length;
+      const COLLAPSE_LIMIT = 8;
+      const isExpanded = Boolean(expandedBoards[board.id]);
+      const hasMore = accessEntries.length > COLLAPSE_LIMIT;
+      const visibleEntries = hasMore && !isExpanded ? accessEntries.slice(0, COLLAPSE_LIMIT) : accessEntries;
+      const descriptionText = (board.description || "Sem descrição.").replace(/^Plano dedicado à /i, "Quadro dedicado à ");
+      return <article className="board-admin-card" key={board.id}>
+      <div className="board-admin-card-main">
+        <span className="badge">{board.order_code ? board.order_code : board.id === 1 ? "Principal" : "Quadro"}</span>
+        <h3>{board.name}</h3>
+        <p>{descriptionText}</p>
+        <small>{totalPeople} pessoa(s) com acesso direto</small>
+        {totalPeople > 0 && (
+          <>
+            <div className="board-access-grid">
+              {visibleEntries.map((entry) => (
+                <span key={entry.key} className="board-access-chip">
+                  <span className="board-access-chip-name" title={entry.label}>{entry.label}</span>
+                  {entry.canRemove && (
+                    <button
+                      type="button"
+                      className="board-access-chip-remove"
+                      aria-label={entry.ariaLabel}
+                      title="Remover acesso a este quadro (mantém o profissional cadastrado)"
+                      onClick={entry.onRemove}
+                    >
+                      ×
+                    </button>
+                  )}
+                </span>
+              ))}
+            </div>
+            {hasMore && (
+              <button
+                type="button"
+                className="board-access-toggle"
+                aria-expanded={isExpanded}
+                onClick={() => setExpandedBoards((prev) => ({ ...prev, [board.id]: !prev[board.id] }))}
+              >
+                {isExpanded ? "Recolher lista" : `Ver lista completa (+${accessEntries.length - COLLAPSE_LIMIT})`}
+              </button>
+            )}
+          </>
+        )}
+      </div>
       <div className="actions">
-        <button disabled={!users.data || !professionals.data} onClick={() => startEdit(board)}>Gerenciar acessos</button>
+        <button disabled={!membersQuery.data} onClick={() => startEdit(board)}>Gerenciar acessos</button>
         {board.id !== 1 && <button className="danger" aria-label={`Excluir quadro ${board.name}`} onClick={() => removeBoard(board)}>Excluir quadro</button>}
       </div>
-    </article>)}</div>}
-    {(boards.data?.length ?? 0) === 0 && <Empty>Nenhum quadro disponível.</Empty>}
+    </article>;
+    })}</div>}
   </section>;
 }

@@ -3,7 +3,7 @@
 import os
 from sqlalchemy import select
 from .db import SessionLocal
-from .models import User, Role, Permission, Supplier, Rate, Task, Sprint, Board, BoardMember
+from .models import User, Role, Permission, Supplier, Rate, Task, Sprint, Board, BoardMember, CatalogOrder, ManagerOrderAccess
 from .security import hasher, PERMISSIONS
 from .services import set_supplier
 
@@ -20,7 +20,7 @@ def run():
         if db.scalar(select(User.id).limit(1)):
             print("Seed não aplicado: já existem usuários; nenhum dado foi alterado.")
             return
-        db.add_all([Role(id=role) for role in ["admin", "manager", "internal", "supplier"]])
+        db.add_all([Role(id=role) for role in ["admin", "manager", "supplier"]])
         db.add_all([Permission(id=permission) for permission in sorted(PERMISSIONS)])
         db.flush()
         accounts = [
@@ -35,7 +35,6 @@ def run():
                     "reopen_sprints",
                     "manage_suppliers",
                     "change_rates",
-                    "approve_hours",
                     "view_financial",
                     "export_financial",
                     "export_data",
@@ -45,11 +44,6 @@ def run():
                 "gestor_sem_aprovacao",
                 "manager",
                 ["create_tasks", "manage_sprints", "export_data"],
-            ),
-            (
-                "interno",
-                "internal",
-                ["create_tasks", "configure_cards", "manage_sprints", "export_data"],
             ),
             ("fornecedor", "supplier", []),
             ("fornecedor2", "supplier", []),
@@ -68,17 +62,24 @@ def run():
         board = db.get(Board, 1)
         if board is None:
             raise SystemExit("Aplique as migrações antes de carregar os dados fictícios.")
+        board.order_code = "OS 01"
         db.info["board_id"] = board.id
         if board.author_id is None:
             board.author_id = users["admin"].id
         for row in users.values():
             db.add(BoardMember(board_id=board.id, user_id=row.id, granted_by=users["admin"].id))
+        order = db.scalar(select(CatalogOrder).where(CatalogOrder.code == board.order_code))
+        if order:
+            for row in users.values():
+                if row.role == "manager":
+                    db.add(ManagerOrderAccess(user_id=row.id, order_id=order.id, granted_by=users["admin"].id))
         supplier = Supplier(
             name="Ana Exemplo",
             function="Desenvolvimento",
             user_id=users["fornecedor"].id,
+            order_codes=["OS 01"],
         )
-        second = Supplier(name="Bruno Exemplo", function="Design", user_id=users["fornecedor2"].id)
+        second = Supplier(name="Bruno Exemplo", function="Design", user_id=users["fornecedor2"].id, order_codes=["OS 01"])
         db.add_all([supplier, second])
         db.flush()
         db.add_all(

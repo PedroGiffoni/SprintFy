@@ -179,7 +179,7 @@ def test_professional_creates_own_subtask_and_logs_hours_independently(clients):
     assert child["parent_id"] == parent["id"]
     assert child["supplier_id"] == parent["supplier_id"]
 
-    for status in ("todo", "production"):
+    for status in ("backlog_sprint", "todo", "production"):
         response = move(clients, child, status, "supplier")
         assert response.status_code == 200, response.text
         child = response.json()
@@ -191,6 +191,7 @@ def test_professional_creates_own_subtask_and_logs_hours_independently(clients):
 
 def test_hours_transitions_and_snapshot(clients):
     task = create(clients)
+    task = move(clients, task, "backlog_sprint").json()
     task = move(clients, task, "todo").json()
     invalid = move(clients, task, "production", "supplier")
     assert invalid.status_code == 422
@@ -227,22 +228,13 @@ def test_hours_transitions_and_snapshot(clients):
     assert hours(clients, reopened, 600, 420).status_code == 200
 
 
-def test_backward_transition_requires_explicit_workflow_rule(clients):
+def test_backward_transition_is_allowed_by_default(clients):
     task = create(clients)
+    task = move(clients, task, "backlog_sprint").json()
     task = move(clients, task, "todo").json()
     task = hours(clients, task, 600, 0).json()
     task = move(clients, task, "production", "supplier").json()
 
-    denied = move(clients, task, "todo")
-    assert denied.status_code == 422
-    assert "retornos exigem uma transição configurada" in denied.text
-    assert get(clients, task)["status"] == "production"
-
-    configured = clients["admin"].post(
-        P + "/workflows/transitions",
-        json={"source": "production", "target": "todo", "roles": ["manager"]},
-    )
-    assert configured.status_code == 201, configured.text
     returned = move(clients, task, "todo").json()
     assert returned["status"] == "todo"
     history = clients["admin"].get(
@@ -575,7 +567,7 @@ def test_card_creation_uses_only_an_explicit_eligible_sprint_in_its_board(client
         result = client.post(P + "/tasks", json={**payload, "sprint_id": sprint_id})
         assert result.status_code == 201, result.text
         assert result.json()["sprint_id"] == sprint_id
-        assert result.json()["status"] == "todo"
+        assert result.json()["status"] == "backlog_sprint"
         report = admin.get(f"{P}/reports/agile/{sprint_id}")
         assert report.status_code == 200, report.text
         assert report.json()["summary"]["committed_cards"] == 1

@@ -11,22 +11,39 @@ from reportlab.graphics.charts.barcharts import VerticalBarChart
 
 LABELS = {
     "backlog": "Backlog",
+    "backlog_sprint": "Backlog Sprint",
     "todo": "A fazer",
-    "production": "Em produção",
+    "production": "Fazendo",
     "review": "Homologação",
     "done": "Concluído",
 }
 
 
+def priority_label(value):
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        return "Média"
+    if n <= 1:
+        return "Urgente"
+    if n == 2:
+        return "Importante"
+    if n == 3:
+        return "Média"
+    return "Baixa"
+
+
 def build_export(format, rows, summary, financial, filters):
     buffer = BytesIO()
-    columns = ["ID", "Título", "Status", "Previstas (min)", "Utilizadas (min)"] + (
+    columns = ["ID", "Título", "Produto", "Urgência", "Status", "Previstas (min)", "Utilizadas (min)"] + (
         ["Custo aprovado (centavos)"] if financial else []
     )
     values = [
         [
             row["id"],
             row["title"],
+            row.get("report_project") or "",
+            priority_label(row.get("priority", 3)),
             LABELS.get(row["status"], row["status"]),
             row["estimated_minutes"],
             row["used_minutes"],

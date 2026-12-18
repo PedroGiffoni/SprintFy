@@ -58,6 +58,7 @@ class Board(Base):
     name: Mapped[str] = mapped_column(String(120), unique=True)
     description: Mapped[str] = mapped_column(Text, default="", server_default="")
     active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1", index=True)
+    order_code: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
     author_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[str] = mapped_column(String, default=now)
 
@@ -75,7 +76,7 @@ class Session(Base):
     token_hash: Mapped[str] = mapped_column(String, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     csrf: Mapped[str] = mapped_column(String)
-    expires: Mapped[str] = mapped_column(String)
+    expires: Mapped[str] = mapped_column(String, index=True)
 
 
 class Supplier(Base):
@@ -85,6 +86,8 @@ class Supplier(Base):
     function: Mapped[str] = mapped_column(String(160))
     email: Mapped[str | None] = mapped_column(String(254), nullable=True)
     seniority: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    max_hours: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    order_codes: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), unique=True)
 
@@ -109,6 +112,7 @@ class Sprint(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     board_id: Mapped[int] = mapped_column(ForeignKey("boards.id"), index=True, default=1, server_default="1")
     name: Mapped[str] = mapped_column(String(160))
+    color: Mapped[str] = mapped_column(String(7), default="#005EB8", server_default="#005EB8")
     objective: Mapped[str] = mapped_column(Text)
     starts: Mapped[str] = mapped_column(String)
     ends: Mapped[str] = mapped_column(String)
@@ -124,6 +128,30 @@ class CatalogOrder(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     code: Mapped[str] = mapped_column(String(100), unique=True)
     name: Mapped[str] = mapped_column(String(160))
+
+
+class ManagerOrderAccess(Base):
+    __tablename__ = "manager_order_access"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("catalog_orders.id", ondelete="CASCADE"), primary_key=True, index=True)
+    granted_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[str] = mapped_column(String, default=now)
+
+
+class CatalogService(Base):
+    __tablename__ = "catalog_services"
+    __table_args__ = (Index("uq_catalog_services_name_lower", text("lower(name)"), unique=True),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    profile: Mapped[str] = mapped_column(String(160), default="")
+    category: Mapped[str] = mapped_column(String(160), default="")
+    complexity: Mapped[str] = mapped_column(String(80), default="")
+    scope: Mapped[str] = mapped_column(Text, default="")
+    deliverables: Mapped[str] = mapped_column(Text, default="")
+    evidence: Mapped[str] = mapped_column(Text, default="")
+    acceptance: Mapped[str] = mapped_column(Text, default="")
 
 
 class CatalogProject(Base):
@@ -170,6 +198,7 @@ class Task(Base):
     work_type: Mapped[str] = mapped_column(String(30), default="task", server_default="task")
     parent_id: Mapped[int | None] = mapped_column(ForeignKey("tasks.id"), nullable=True, index=True)
     labels: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
+    checklist: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
     status: Mapped[str] = mapped_column(String, default="backlog", index=True)
     resolution: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
     board_origin_status: Mapped[str | None] = mapped_column(String, nullable=True)
@@ -182,6 +211,7 @@ class Task(Base):
     )
     supplier_id: Mapped[int | None] = mapped_column(ForeignKey("suppliers.id"), index=True)
     sprint_id: Mapped[int | None] = mapped_column(ForeignKey("sprints.id"), index=True)
+    sprint_ids: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
     estimated_minutes: Mapped[int] = mapped_column(Integer, default=0)
     used_minutes: Mapped[int] = mapped_column(Integer, default=0)
     hours_version: Mapped[int] = mapped_column(Integer, default=0)
@@ -196,8 +226,8 @@ class Assignment(Base):
     __table_args__ = (UniqueConstraint("task_id", "active_key"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id"), index=True)
-    supplier_id: Mapped[int] = mapped_column(ForeignKey("suppliers.id"))
-    rate_id: Mapped[int] = mapped_column(ForeignKey("supplier_hourly_rates.id"))
+    supplier_id: Mapped[int] = mapped_column(ForeignKey("suppliers.id"), index=True)
+    rate_id: Mapped[int] = mapped_column(ForeignKey("supplier_hourly_rates.id"), index=True)
     rate_cents: Mapped[int] = mapped_column(Integer)
     active_key: Mapped[str | None] = mapped_column(String, default="active", nullable=True)
     created_at: Mapped[str] = mapped_column(String, default=now)
@@ -222,7 +252,7 @@ class SprintTask(Base):
     __table_args__ = (UniqueConstraint("task_id", "active_key"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id"), index=True)
-    sprint_id: Mapped[int] = mapped_column(ForeignKey("sprints.id"))
+    sprint_id: Mapped[int] = mapped_column(ForeignKey("sprints.id"), index=True)
     active_key: Mapped[str | None] = mapped_column(String, default="active", nullable=True)
     final_status: Mapped[str | None] = mapped_column(String, nullable=True)
     snapshot: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")
@@ -269,7 +299,7 @@ class Approval(Base):
     sprint_id: Mapped[int | None] = mapped_column(
         ForeignKey("sprints.id"), nullable=True, index=True
     )
-    assignment_id: Mapped[int] = mapped_column(ForeignKey("task_assignments.id"))
+    assignment_id: Mapped[int] = mapped_column(ForeignKey("task_assignments.id"), index=True)
     approved: Mapped[bool] = mapped_column(Boolean)
     used_minutes: Mapped[int] = mapped_column(Integer)
     author_id: Mapped[int] = mapped_column(ForeignKey("users.id"))

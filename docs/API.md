@@ -2,6 +2,8 @@
 
 Base `/api/v1`. Esquema OpenAPI em `/api/openapi.json` e interface `/api/docs` no backend ou pelo proxy frontend. Entradas desconhecidas são recusadas; identificadores/horas/centavos em JSON são inteiros estritos. Datas usam ISO 8601. Sessão em cookie HttpOnly e mutações com cabeçalho `X-CSRF-Token` retornado pelo login/me.
 
+Na criação de gestores, `POST /users` recebe `order_ids` com uma ou mais O.S. cadastradas, sem duplicatas. O campo não pode ser combinado com `board_id` nem usado em outros perfis. O caminho legado com `board_id` permanece compatível. `GET /users` retorna `order_ids`; na edição por `/users/{id}/manager-access`, uma lista vazia retira os acessos associados às O.S. selecionadas anteriormente, preservando participações manuais fora dessas O.S.
+
 | Método | Rota | Uso |
 | --- | --- | --- |
 | POST | /auth/login, /auth/logout | Entrada individual e revogação da sessão |
@@ -11,6 +13,7 @@ Base `/api/v1`. Esquema OpenAPI em `/api/openapi.json` e interface `/api/docs` n
 | GET/POST | /users | Administração de contas |
 | GET | /permissions | Catálogo de concessões |
 | PUT | /users/{id}/grants | Conceder/revogar acessos, administrador |
+| PUT | /users/{id}/manager-access | Administrador altera O.S. e concessões de um gestor em uma transação auditada: `{ "order_ids": [1, 2], "grants": ["create_tasks"] }`. Não permite `approve_hours` |
 | GET/POST | /user-groups | Consultar/criar grupos de usuários internos, exige `manage_users` e administrador |
 | PUT | /user-groups/{id} | Editar grupo ou desativá-lo; grupos inativos deixam de conceder compartilhamento |
 | PUT | /user-groups/{id}/members | Substituir membros; contas de fornecedor são recusadas |

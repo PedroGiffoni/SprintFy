@@ -13,14 +13,14 @@ from app.push_notifications import endpoint_hash
 from app.services import audit
 
 
-def test_task_audit_notifies_watchers_but_not_actor():
+def test_status_audit_notifies_admin_but_not_actor():
     engine = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)
     with Session(engine) as db:
         db.add_all([Role(id="admin"), Role(id="internal")])
         db.flush()
         actor = User(username="actor", password_hash="hash", role="admin", grants=[])
-        watcher = User(username="watcher", password_hash="hash", role="internal", grants=[])
+        watcher = User(username="watcher", password_hash="hash", role="admin", grants=[])
         db.add_all([actor, watcher])
         db.flush()
         task = Task(title="Atividade de teste", creator_id=actor.id)

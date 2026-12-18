@@ -29,6 +29,7 @@ export function HoursErrorDialog({
       aria-labelledby="hours-error-title"
       aria-describedby="hours-error-description"
       onCancel={(event) => {
+        if (event.target !== event.currentTarget) return;
         event.preventDefault();
         onDismiss();
       }}

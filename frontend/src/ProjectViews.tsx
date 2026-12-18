@@ -1,9 +1,11 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { sprintColorStyle } from "./sprintColor";
+import { formatDatePtBr } from "./taskQueries";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DragEvent } from "react";
 import { ArrowLeft, ArrowRight, CalendarRange, ChevronDown, Copy, Download, Eye, KeyRound, Pencil, Plus, Save, Trash2 } from "lucide-react";
-import { activityLabel, type Account, type Sprint, type Task } from "./types";
+import { activityLabel, approvals, normalizePriority, priorityMeta, type Account, type Sprint, type Task } from "./types";
 
-export type ViewLayout = "board" | "table" | "timeline" | "calendar";
+export type ViewLayout = "board" | "table" | "timeline" | "calendar" | "charts";
 export type SavedProjectView = {
   id: number;
   name: string;
@@ -46,11 +48,10 @@ export const boardQuickFilters: BoardQuickFilter[] = [
   { id: "overdue", label: "Atrasadas", query: "is:overdue" },
   { id: "no-supplier", label: "Sem profissional", query: "no:supplier" },
   { id: "no-sprint", label: "Sem sprint", query: "no:sprint" },
-  { id: "pending-approval", label: "Aprovação pendente", query: "approval:pending" },
 ];
 
 const filterKeys = new Set([
-  "status", "state", "supplier", "profissional", "fornecedor", "sprint", "priority", "label", "labels",
+  "status", "state", "supplier", "profissional", "fornecedor", "sprint", "priority", "product", "produto", "label", "labels",
   "approval", "title", "due", "date", "created", "has", "no", "is",
 ]);
 export function isQuickFilterQueryAllowed(query: string): boolean {
@@ -71,11 +72,17 @@ export function isQuickFilterQueryAllowed(query: string): boolean {
 export function QuickFilters({
   filters,
   active,
+  suppliers,
+  selectedSupplierId,
+  onSupplierChange,
   onChange,
   onFiltersChange,
 }: {
   filters: BoardQuickFilter[];
   active: string[];
+  suppliers?: { id: number; name: string }[];
+  selectedSupplierId?: string;
+  onSupplierChange?: (supplierId: string) => void;
   onChange: (next: string[]) => void;
   onFiltersChange: (next: BoardQuickFilter[]) => void;
 }) {
@@ -102,11 +109,33 @@ export function QuickFilters({
           {filter.label}
         </button>
       ))}
+      {suppliers && onSupplierChange && (
+        <select
+          className={"project-quick-filter-select" + (selectedSupplierId ? " active" : "")}
+          aria-label="Filtrar por profissional"
+          value={selectedSupplierId ?? ""}
+          onChange={(event) => onSupplierChange(event.target.value)}
+        >
+          <option value="">Profissional: Todos</option>
+          {suppliers.map((sup) => (
+            <option key={sup.id} value={String(sup.id)}>
+              {sup.name}
+            </option>
+          ))}
+        </select>
+      )}
       <button type="button" onClick={() => { setEditing((value) => !value); setEditingId(null); setLabel(""); setQuery(""); setError(""); }}>
         {editing ? "Fechar configuração" : "Configurar filtros"}
       </button>
-      {active.length > 0 && (
-        <button type="button" className="project-quick-filter-clear" onClick={() => onChange([])}>
+      {(active.length > 0 || Boolean(selectedSupplierId)) && (
+        <button
+          type="button"
+          className="project-quick-filter-clear"
+          onClick={() => {
+            onChange([]);
+            onSupplierChange?.("");
+          }}
+        >
           Limpar
         </button>
       )}
@@ -136,7 +165,7 @@ export function QuickFilters({
           }}>
             <label>Nome<input value={label} onChange={(event) => setLabel(event.target.value)} maxLength={40} /></label>
             <label>Consulta<input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={'Ex.: status:review no:sprint'} maxLength={300} /></label>
-            <small>As condições são combinadas (AND). Exemplos: <code>is:overdue</code>, <code>approval:pending</code>, <code>supplier:@me</code>.</small>
+            <small>As condições são combinadas (AND). Exemplos: <code>is:overdue</code>, <code>no:sprint</code>, <code>supplier:@me</code>.</small>
             {error && <p role="alert">{error}</p>}
             <button type="submit">{editingId ? "Salvar filtro" : "Adicionar filtro"}</button>
             {editingId && <button type="button" onClick={() => { setEditingId(null); setLabel(""); setQuery(""); setError(""); }}>Cancelar edição</button>}
@@ -206,25 +235,41 @@ export function filterBoardTasks(
             matched = any(task.status) || any(columnName.get(task.status)); break;
           case "supplier": case "profissional": case "fornecedor":
             matched = choices.some((choice) => choice === "@me" ? task.supplier_id === meSupplierId : norm(task.supplier_id) === choice || supplierName.get(String(task.supplier_id)) === choice); break;
-          case "sprint": matched = choices.some((choice) => choice === "@current" ? activeSprintIds.has(String(task.sprint_id)) : norm(task.sprint_id) === choice || sprintName.get(String(task.sprint_id)) === choice); break;
+          case "sprint": {
+            const taskSprintIds = task.sprint_ids?.length ? task.sprint_ids : task.sprint_id ? [task.sprint_id] : [];
+            matched = choices.some((choice) =>
+              choice === "@current"
+                ? taskSprintIds.some((id) => activeSprintIds.has(String(id)))
+                : taskSprintIds.some((id) => norm(id) === choice || sprintName.get(String(id)) === choice),
+            );
+            break;
+          }
           case "priority": matched = choices.some((choice) => {
+            const named: Record<string, number> = { urgente: 1, importante: 2, media: 3, "média": 3, baixa: 4 };
+            const lower = choice.trim().toLowerCase();
+            if (lower in named) return normalizePriority(task.priority) === named[lower];
             const range = choice.match(/^(\d*)\.\.(\d*)$/);
             if (range) return task.priority >= (range[1] ? Number(range[1]) : Number.NEGATIVE_INFINITY) && task.priority <= (range[2] ? Number(range[2]) : Number.POSITIVE_INFINITY);
             const comparison = choice.match(/^(>=|<=|>|<)(\d+)$/);
-            if (!comparison) return task.priority === Number(choice);
+            if (!comparison) return normalizePriority(task.priority) === normalizePriority(Number(choice));
             const [, operator, raw] = comparison; const value = Number(raw);
             return operator === ">" ? task.priority > value : operator === ">=" ? task.priority >= value : operator === "<" ? task.priority < value : task.priority <= value;
           }); break;
+          case "product": case "produto": matched = choices.some((choice) => (task.report_project ?? "").toLowerCase().includes(choice.toLowerCase())); break;
           case "label": case "labels": matched = (task.labels ?? []).some((label) => any(label.text)); break;
           case "approval": matched = any(task.approval); break;
           case "title": matched = norm(task.title).includes(norm(value)); break;
           case "due": case "date": matched = dateCompare(task.due, value); break;
           case "created": matched = dateCompare(task.created_at, value); break;
-          case "has":
-            matched = value === "supplier" ? task.supplier_id !== null : value === "sprint" ? task.sprint_id !== null : value === "label" ? !!task.labels?.length : value === "due" ? !!task.due : present(task.values?.[value]); break;
-          case "no":
-            matched = value === "supplier" ? task.supplier_id === null : value === "sprint" ? task.sprint_id === null : value === "label" ? !task.labels?.length : value === "due" ? !task.due : task.values?.[value] == null || task.values?.[value] === ""; break;
-          case "is": matched = value === "closed" ? task.status === "done" : value === "open" ? task.status !== "done" : value === "overdue" ? !!task.due && task.due < new Date().toISOString().slice(0, 10) && task.status !== "done" : false; break;
+          case "has": {
+            const hasSprint = (task.sprint_ids?.length ?? 0) > 0 || task.sprint_id !== null;
+            matched = value === "supplier" ? task.supplier_id !== null : value === "sprint" ? hasSprint : value === "label" ? !!task.labels?.length : value === "due" ? !!task.due : present(task.values?.[value]); break;
+          }
+          case "no": {
+            const hasSprint = (task.sprint_ids?.length ?? 0) > 0 || task.sprint_id !== null;
+            matched = value === "supplier" ? task.supplier_id === null : value === "sprint" ? !hasSprint : value === "label" ? !task.labels?.length : value === "due" ? !task.due : task.values?.[value] == null || task.values?.[value] === ""; break;
+          }
+          case "is": matched = value === "closed" ? task.status === "done" : value === "open" ? task.status !== "done" : value === "overdue" ? !!task.due && task.due < localDate(new Date()) && task.status !== "done" : false; break;
           default:
             matched = key.startsWith("field.")
               ? any(task.values?.[key.slice(6)])
@@ -237,17 +282,17 @@ export function filterBoardTasks(
 }
 
 export function ViewTools({
-  views, activeId, currentUserId, layout, query, advancedQuery, groupBy, sortBy, zoom, fields, visibleFields, sliceBy, sliceValue, sliceOptions, sumBy, descending, financial, shared, sharedRoles, sharedGroupIds, groups, canShare,
-  onSelect, onLayout, onQuery, onAdvancedQuery, onGroup, onSort, onZoom, onToggleField, onMoveField, onSliceBy, onSliceValue, onSum, onDirection, onRename, onMoveView, onShared, onSharedRoles, onSharedGroupIds,
+  views, activeId, currentUserId, layout, query, groupBy, sortBy, zoom, fields, visibleFields, sliceBy, sliceValue, sliceOptions, sumBy, descending, financial, shared, sharedRoles, canShare,
+  onSelect, onLayout, onQuery, onGroup, onSort, onZoom, onToggleField, onMoveField, onSliceBy, onSliceValue, onSum, onDirection, onRename, onMoveView, onShared, onSharedRoles,
   onSave, onDuplicate, onDelete,
 }: {
-  views: SavedProjectView[]; activeId: number | null; currentUserId: number; layout: ViewLayout; query: string; advancedQuery: string;
+  views: SavedProjectView[]; activeId: number | null; currentUserId: number; layout: ViewLayout; query: string; advancedQuery?: string;
   groupBy: string; sortBy: string; zoom: "month" | "quarter" | "year";
   sliceBy: string; sliceValue: string; sliceOptions: { value: string; label: string }[]; sumBy: string; descending: boolean; financial: boolean; shared: boolean; sharedRoles: string[]; sharedGroupIds: number[]; groups: { id: number; name: string }[]; canShare: boolean;
   fields: { key: string; label: string }[]; visibleFields: string[];
   onMoveField: (key: string, direction: number) => void;
   onSelect: (view: SavedProjectView | null) => void; onLayout: (value: ViewLayout) => void;
-  onQuery: (value: string) => void; onAdvancedQuery: (value: string) => void; onGroup: (value: string) => void; onSort: (value: string) => void;
+  onQuery: (value: string) => void; onAdvancedQuery?: (value: string) => void; onGroup: (value: string) => void; onSort: (value: string) => void;
   onZoom: (value: "month" | "quarter" | "year") => void; onToggleField: (value: string) => void;
   onSliceBy: (value: string) => void; onSliceValue: (value: string) => void; onSum: (value: string) => void; onDirection: () => void;
   onShared: (value: boolean) => void;
@@ -279,16 +324,12 @@ export function ViewTools({
         <div className="project-view-controls">
           <label>Visualização
             <select value={layout} onChange={(event) => onLayout(event.target.value as ViewLayout)}>
-              <option value="board">Quadro</option><option value="table">Tabela</option><option value="timeline">Linha do tempo</option><option value="calendar">Calendário</option>
+              <option value="board">Quadro</option><option value="table">Grade</option><option value="calendar">Calendário</option><option value="charts">Gráficos</option><option value="timeline">Linha do tempo</option>
             </select>
           </label>
           <label className="project-filter-search">Filtros
-            <input value={query} onChange={(event) => onQuery(event.target.value)} placeholder={'Ex.: status:"Em produção" supplier:3 no:due'} />
+            <input value={query} onChange={(event) => onQuery(event.target.value)} placeholder={'Ex.: status:"Fazendo" supplier:3 no:due'} />
           </label>
-          <label className="project-filter-search">Consulta avançada (servidor)
-            <input value={advancedQuery} onChange={(event) => onAdvancedQuery(event.target.value)} placeholder={'status = "review" OR (type = bug AND priority <= 5)'} />
-          </label>
-          <small className="project-query-help">Use AND/OR, parênteses, comparações, IN/NOT IN, IS EMPTY e ORDER BY. <code>statusCategory</code> aceita To Do, In Progress e Done; <code>resolutiondate</code> filtra e ordena pela última conclusão auditada, ficando vazio quando o card está reaberto. A busca respeita seu acesso e pode ser salva na visualização.</small>
           <label>Agrupar por
             <select value={groupBy} onChange={(event) => onGroup(event.target.value)}>
               <option value="">Sem agrupamento</option><option value="status">Status</option><option value="supplier">Profissional</option><option value="sprint">Sprint</option><option value="priority">Prioridade</option><option value="approval">Aprovação</option><option value="parent">Card pai</option><option value="work_type">Tipo</option><option value="report_os">O.S.</option><option value="report_project">Projeto</option>
@@ -302,7 +343,7 @@ export function ViewTools({
           <button className="project-sort-direction" onClick={onDirection} aria-label={descending ? "Ordenação decrescente" : "Ordenação crescente"}>{descending ? "↓ Decrescente" : "↑ Crescente"}</button>
           <label>Recortar por
             <select value={sliceBy} onChange={(event) => { onSliceBy(event.target.value); onSliceValue(""); }}>
-              <option value="">Sem recorte</option><option value="status">Status</option><option value="supplier">Profissional</option><option value="sprint">Sprint</option><option value="priority">Prioridade</option><option value="approval">Aprovação</option><option value="label">Etiqueta</option>
+              <option value="">Sem recorte</option><option value="status">Status</option><option value="supplier">Profissional</option><option value="sprint">Sprint</option><option value="priority">Urgência</option><option value="report_project">Produto</option><option value="approval">Aprovação</option><option value="label">Etiqueta</option>
             </select>
           </label>
           {sliceBy && <label>Valor do recorte
@@ -322,10 +363,10 @@ export function ViewTools({
             {visibleFields.includes(field.key) && <span><button type="button" aria-label={`Mover ${field.label} para antes`} disabled={visibleFields.indexOf(field.key) === 0} onClick={(event) => { event.preventDefault(); event.stopPropagation(); onMoveField(field.key, -1); }}><ArrowLeft size={12} /></button><button type="button" aria-label={`Mover ${field.label} para depois`} disabled={visibleFields.indexOf(field.key) === visibleFields.length - 1} onClick={(event) => { event.preventDefault(); event.stopPropagation(); onMoveField(field.key, 1); }}><ArrowRight size={12} /></button></span>}
           </label>)}</div>
         </details>
-        <p className="project-filter-help">Filtros rápidos: texto livre, status, supplier, sprint, priority, label, approval, due, created, has/no e field.ID. Use vírgulas para opções alternativas e “-” para excluir. A consulta avançada usa JQL reduzida no servidor e pode ser salva em uma visualização compartilhada. Ex.: <code>status:review,-label:urgente,due:2026-11-01..2026-12-31</code></p>
+        <p className="project-filter-help">Filtros rápidos: texto livre, status, supplier, sprint, priority, label, approval, due, created, has/no e field.ID. Use vírgulas para opções alternativas e “-” para excluir. Ex.: <code>status:review,-label:urgente,due:2026-11-01..2026-12-31</code></p>
         <div className="project-view-save">
           <label aria-label="Nome da visualização"><input value={newName} onChange={(event) => setNewName(event.target.value)} placeholder="Nome da nova visualização" /></label>
-          {canShare && <div className="share-view-option"><label><input type="checkbox" checked={shared} onChange={(event) => onShared(event.target.checked)} /> Compartilhar visualização</label>{shared && <div className="share-role-options" aria-label="Públicos com acesso"><span>Perfis internos:</span>{(["admin", "manager", "internal"] as const).map((role) => <label key={role}><input type="checkbox" checked={sharedRoles.includes(role)} onChange={(event) => onSharedRoles(event.target.checked ? [...sharedRoles, role] : sharedRoles.filter((item) => item !== role))} />{{admin:"Administradores",manager:"Gestores",internal:"Equipe interna"}[role]}</label>)}{groups.length > 0 && <><span>Grupos:</span>{groups.map((group) => <label key={group.id}><input type="checkbox" checked={sharedGroupIds.includes(group.id)} onChange={(event) => onSharedGroupIds(event.target.checked ? [...sharedGroupIds, group.id] : sharedGroupIds.filter((id) => id !== group.id))} />{group.name}</label>)}</>}</div>}</div>}
+          {canShare && <div className="share-view-option"><label><input type="checkbox" checked={shared} onChange={(event) => onShared(event.target.checked)} /> Compartilhar visualização</label>{shared && <div className="share-role-options" aria-label="Públicos com acesso"><span>Perfis:</span>{(["admin", "manager"] as const).map((role) => <label key={role}><input type="checkbox" checked={sharedRoles.includes(role)} onChange={(event) => onSharedRoles(event.target.checked ? [...sharedRoles, role] : sharedRoles.filter((item) => item !== role))} />{{admin:"Administradores",manager:"Gestores"}[role]}</label>)}</div>}</div>}
           <button onClick={() => { onSave(newName.trim() || undefined); setNewName(""); }}><Plus size={15} /> Salvar como nova</button>
           {activeId !== null && <>{activeOwned && <><button onClick={() => onSave()}><Save size={15} /> Salvar alterações</button><button onClick={onRename}><Pencil size={15} /> Renomear</button><button className="danger" onClick={onDelete}><Trash2 size={15} /> Excluir</button></>}<button onClick={onDuplicate}><Copy size={15} /> Duplicar</button></>}
         </div>
@@ -334,22 +375,26 @@ export function ViewTools({
   );
 }
 
-export function ProjectTable({ tasks, columns, suppliers, fields, visibleFields, groupBy, sumBy, open }: {
-  tasks: Task[]; columns: ProjectColumn[]; suppliers: { id: number; name: string }[];
+export function ProjectTable({ tasks, columns, suppliers, sprints = [], fields, visibleFields, groupBy, sumBy, open }: {
+  tasks: Task[]; columns: ProjectColumn[]; suppliers: { id: number; name: string }[]; sprints?: Sprint[];
   fields: { key: string; label: string }[]; visibleFields: string[]; groupBy: string; sumBy: string; open: (task: Task) => void;
 }) {
   const tasksById = new Map(tasks.map((task) => [task.id, task]));
+  const sprintNames = new Map(sprints.map((sprint) => [sprint.id, sprint.name]));
   const get = (task: Task, key: string): string => {
     if (key === "title") return `${activityLabel(task.activity_number)} · ${task.title}`;
     if (key === "report_os") return task.report_os || "Sem O.S.";
     if (key === "report_project") return task.report_project ? [task.report_os, task.report_project].filter(Boolean).join(" · ") : "Sem projeto";
     if (key === "status") return columns.find((column) => column.key === task.status)?.title ?? task.status_title ?? task.status;
     if (key === "supplier") return suppliers.find((row) => row.id === task.supplier_id)?.name ?? "Não atribuído";
-    if (key === "sprint") return task.sprint_id ? `Sprint ${task.sprint_id}` : "Sem sprint";
+    if (key === "sprint") {
+      const ids = task.sprint_ids?.length ? task.sprint_ids : task.sprint_id ? [task.sprint_id] : [];
+      return ids.length ? ids.map((id) => sprintNames.get(id) ?? `Sprint ${id}`).join(", ") : "Sem sprint";
+    }
     if (key === "labels") return task.labels?.map((label) => label.text).join(", ") || "—";
-    if (key === "due") return task.due ?? "Sem prazo";
-    if (key === "priority") return String(task.priority);
-    if (key === "approval") return task.approval;
+    if (key === "due") return formatDatePtBr(task.due) || "Sem prazo";
+    if (key === "priority") return priorityMeta(task.priority).label;
+    if (key === "approval") return approvals[task.approval] ?? task.approval;
     if (key === "parent") {
       if (!task.parent_id) return "Sem card pai";
       const parent = tasksById.get(task.parent_id);
@@ -360,9 +405,9 @@ export function ProjectTable({ tasks, columns, suppliers, fields, visibleFields,
     }
     if (key === "cost_cents") return task.cost_cents == null ? "—" : new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(task.cost_cents / 100);
     if (key === "description") return task.description || "—";
-    if (key === "created_at") return task.created_at?.slice(0, 10) ?? "—";
-    if (key === "estimated_minutes") return `${(task.estimated_minutes / 60).toFixed(1)} h`;
-    if (key === "used_minutes") return `${(task.used_minutes / 60).toFixed(1)} h`;
+    if (key === "created_at") return formatDatePtBr(task.created_at?.slice(0, 10)) || "—";
+    if (key === "estimated_minutes") return `${new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(task.estimated_minutes / 60)} h`;
+    if (key === "used_minutes") return `${new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(task.used_minutes / 60)} h`;
     return String(task.values?.[key] ?? "—");
   };
   const selectedFields = visibleFields.map((key) => fields.find((field) => field.key === key)).filter((field): field is { key: string; label: string } => !!field);
@@ -374,7 +419,7 @@ export function ProjectTable({ tasks, columns, suppliers, fields, visibleFields,
     else groups.set(value, [task]);
   }
   return <div className="project-table-wrap" role="region" aria-label="Tabela de atividades" tabIndex={0}><table className="project-table"><thead><tr>{selectedFields.map((field) => <th key={field.key}>{field.label}</th>)}</tr></thead>
-    {Array.from(groups.entries()).map(([group, rows]) => <tbody key={group}>{groupBy && <tr className="project-table-group"><th colSpan={selectedFields.length}>{group} <span>{sumBy === "estimated_minutes" ? `${(rows.reduce((sum, task) => sum + task.estimated_minutes, 0) / 60).toFixed(1)} h previstas` : sumBy === "used_minutes" ? `${(rows.reduce((sum, task) => sum + task.used_minutes, 0) / 60).toFixed(1)} h utilizadas` : sumBy === "cost_cents" ? new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(rows.reduce((sum, task) => sum + (task.cost_cents ?? 0), 0) / 100) : `${rows.length} cards`}</span></th></tr>}
+    {Array.from(groups.entries()).map(([group, rows]) => <tbody key={group}>{groupBy && <tr className="project-table-group"><th colSpan={selectedFields.length}>{group} <span>{sumBy === "estimated_minutes" ? `${new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(rows.reduce((sum, task) => sum + task.estimated_minutes, 0) / 60)} h previstas` : sumBy === "used_minutes" ? `${new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(rows.reduce((sum, task) => sum + task.used_minutes, 0) / 60)} h utilizadas` : sumBy === "cost_cents" ? new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(rows.reduce((sum, task) => sum + (task.cost_cents ?? 0), 0) / 100) : `${rows.length} cards`}</span></th></tr>}
       {rows.map((task) => <tr key={task.id}>{selectedFields.map((field) => <td key={field.key}>{field.key === "title" ? <button className="link" onClick={() => open(task)}>{get(task, field.key)}</button> : get(task, field.key)}</td>)}</tr>)}
     </tbody>)}</table>{tasks.length === 0 && <p className="empty">Nenhum card corresponde aos filtros.</p>}</div>;
 }
@@ -461,11 +506,24 @@ export function TimelineView({ tasks, columns, suppliers, sprints, zoom, account
       const shiftDate = (value: string, offset: number) => { const date = parseLocalDate(value); date.setDate(date.getDate() + offset); return localDate(date); };
       return <div className="timeline-row" key={task.id}>
         <div className="timeline-label"><button className="link" onClick={() => open(task)}>{activityLabel(task.activity_number)} · {task.title}</button><small>{suppliers.find((row) => row.id === task.supplier_id)?.name ?? "Não atribuído"} · {columns.find((column) => column.key === task.status)?.title ?? task.status_title ?? task.status}</small>
-          <div className="timeline-dates"><label>Início<input type="date" disabled={!canSchedule} value={task.planned_start ?? ""} onChange={(event) => saveSchedule(task, event.target.value, task.due ?? "")} /></label><label>Prazo<input type="date" disabled={!canSchedule} value={task.due ?? ""} onChange={(event) => saveSchedule(task, task.planned_start ?? "", event.target.value)} /></label></div>
+          <div className="timeline-dates">
+            <TimelineDateInput
+              label="Início"
+              disabled={!canSchedule || task.status === "done"}
+              value={task.planned_start ?? ""}
+              onCommit={(nextStart) => saveSchedule(task, nextStart, task.due ?? "")}
+            />
+            <TimelineDateInput
+              label="Prazo"
+              disabled={!canSchedule || task.status === "done"}
+              value={task.due ?? ""}
+              onCommit={(nextDue) => saveSchedule(task, task.planned_start ?? "", nextDue)}
+            />
+          </div>
         </div>
         <div className="timeline-track" aria-label={`Período planejado de ${task.title}`}>
-          {sprints.flatMap((sprint) => [[sprint.starts, `${sprint.name} · início`], [sprint.ends, `${sprint.name} · término`]] as [string, string][]).filter(([date]) => date >= startIso && date <= endIso).map(([date, label]) => <span key={`${task.id}-${label}`} className="timeline-marker" style={{ left: `${((parseLocalDate(date).getTime() - start.getTime()) / 86400000 / days) * 100}%` }} title={`${label}: ${date}`} />)}
-          <div data-timeline-bar-id={task.id} data-activity-number={task.activity_number} className={task.status === "done" ? "timeline-bar done" : "timeline-bar"} style={{ left: `${left + shifted}%`, width: `${width}%` }} title={`${planned} até ${due}`} onPointerDown={(event) => {
+          {sprints.flatMap((sprint) => [[sprint.starts, `${sprint.name} · início`], [sprint.ends, `${sprint.name} · término`]] as [string, string][]).filter(([date]) => date >= startIso && date <= endIso).map(([date, label]) => <span key={`${task.id}-${label}`} className="timeline-marker" style={{ left: `${((parseLocalDate(date).getTime() - start.getTime()) / 86400000 / days) * 100}%` }} title={`${label}: ${formatDatePtBr(date)}`} />)}
+          <div data-timeline-bar-id={task.id} data-activity-number={task.activity_number} className={task.status === "done" ? "timeline-bar done" : "timeline-bar"} style={{ left: `${left + shifted}%`, width: `${width}%` }} title={`${formatDatePtBr(planned)} até ${formatDatePtBr(due)}`} onPointerDown={(event) => {
             if (!canSchedule || task.status === "done") return;
             const track = event.currentTarget.parentElement;
             if (!track) return;
@@ -495,8 +553,9 @@ export function TimelineView({ tasks, columns, suppliers, sprints, zoom, account
   </div>;
 }
 
-export function CalendarView({ tasks, open, canSchedule = false, saveSchedule, onExportCalendar, calendarFeedActive, calendarFeedLoading = false, calendarFeedUrl, calendarFeedSecret, onCreateCalendarFeed, onRevokeCalendarFeed, onCopyCalendarFeedUrl, onCopyCalendarFeedSecret }: {
+export function CalendarView({ tasks, sprints = [], open, canSchedule = false, saveSchedule, onExportCalendar, calendarFeedActive, calendarFeedLoading = false, calendarFeedUrl, calendarFeedSecret, onCreateCalendarFeed, onRevokeCalendarFeed, onCopyCalendarFeedUrl, onCopyCalendarFeedSecret }: {
   tasks: Task[];
+  sprints?: Sprint[];
   open: (task: Task) => void;
   canSchedule?: boolean;
   saveSchedule?: (task: Task, plannedStart: string, due: string) => void;
@@ -528,6 +587,9 @@ export function CalendarView({ tasks, open, canSchedule = false, saveSchedule, o
     if (!task.due) continue;
     byDate.set(task.due.slice(0, 10), [...(byDate.get(task.due.slice(0, 10)) ?? []), task]);
   }
+  const sortedSprints = [...sprints]
+    .filter((sprint) => sprint.starts && sprint.ends)
+    .sort((a, b) => a.starts.localeCompare(b.starts) || a.id - b.id);
   const label = new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric" }).format(month);
   const dropTask = (event: DragEvent<HTMLDivElement>, date: string) => {
     event.preventDefault();
@@ -562,10 +624,41 @@ export function CalendarView({ tasks, open, canSchedule = false, saveSchedule, o
     <div className="calendar-content">
     <div className="calendar-grid">
       {["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"].map((day) => <strong key={day}>{day}</strong>)}
-      {days.map((day) => {
+      {days.map((day, dayIndex) => {
         const key = localDate(day);
+        const weekDay = dayIndex % 7;
+        const activeSprints = sortedSprints.filter((sprint) => sprint.starts <= key && key <= sprint.ends);
         return <div className={day.getMonth() === month.getMonth() ? "calendar-day" : "calendar-day outside"} key={key} data-date={key} aria-label={canSchedule ? `Soltar card no dia ${key}` : undefined} onDragOver={canSchedule ? (event) => { event.preventDefault(); event.dataTransfer.dropEffect = "move"; } : undefined} onDrop={canSchedule ? (event) => dropTask(event, key) : undefined}>
           <time dateTime={key}>{day.getDate()}</time>
+          {activeSprints.map((sprint) => {
+            const isStart = key === sprint.starts;
+            const isEnd = key === sprint.ends;
+            const isWeekStart = weekDay === 0;
+            const isWeekEnd = weekDay === 6;
+            const showStartLabel = isStart || (!isEnd && isWeekStart);
+            const showEndLabel = isEnd && !isStart;
+            const classes = [
+              "calendar-sprint-bar",
+              isStart ? "is-start" : isWeekStart ? "is-week-start" : "continues-left",
+              isEnd ? "is-end" : isWeekEnd ? "is-week-end" : "continues-right",
+            ].join(" ");
+            return (
+              <div
+                key={sprint.id}
+                className={classes}
+                style={sprintColorStyle(sprint.color)}
+                title={`${sprint.name} (${formatDatePtBr(sprint.starts)} a ${formatDatePtBr(sprint.ends)})`}
+              >
+                {showStartLabel ? (
+                  <span className="calendar-sprint-label start">{sprint.name}</span>
+                ) : showEndLabel ? (
+                  <span className="calendar-sprint-label end">{sprint.name}</span>
+                ) : (
+                  <span className="calendar-sprint-label" aria-hidden="true">&nbsp;</span>
+                )}
+              </div>
+            );
+          })}
           {(byDate.get(key) ?? []).map((task) => <button className="calendar-task" key={task.id} title={task.title} draggable={canSchedule && task.status !== "done"} onDragStart={(event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", String(task.id)); }} onClick={() => open(task)}>{activityLabel(task.activity_number)} · {task.title}</button>)}
         </div>;
       })}
@@ -579,4 +672,219 @@ export function CalendarView({ tasks, open, canSchedule = false, saveSchedule, o
     </div>
     {!tasks.some((task) => task.due?.slice(0, 7) === localDate(month).slice(0, 7)) && <p className="calendar-empty">Nenhum card com prazo neste mês.</p>}
   </section>;
+}
+
+
+export function PlanChartsView({
+  tasks,
+  columns,
+  suppliers,
+}: {
+  tasks: Task[];
+  columns: ProjectColumn[];
+  suppliers: { id: number; name: string }[];
+}) {
+  const today = localDate(new Date());
+  const categoryOf = (task: Task): "not_started" | "in_progress" | "overdue" | "done" => {
+    if (task.status === "done") return "done";
+    if (task.due && task.due < today) return "overdue";
+    const col = columns.find((column) => column.key === task.status);
+    if (col?.category === "in_progress" || task.status === "production" || task.status === "review") return "in_progress";
+    return "not_started";
+  };
+
+  const counts = { not_started: 0, in_progress: 0, overdue: 0, done: 0 };
+  for (const task of tasks) counts[categoryOf(task)] += 1;
+  const remaining = counts.not_started + counts.in_progress + counts.overdue;
+  const total = Math.max(tasks.length, 1);
+
+  const statusSegments = [
+    { key: "not_started", label: "Não iniciado", count: counts.not_started, color: "hsl(var(--muted-foreground) / 0.55)" },
+    { key: "in_progress", label: "Em andamento", count: counts.in_progress, color: "hsl(var(--primary))" },
+    { key: "overdue", label: "Atrasado", count: counts.overdue, color: "hsl(var(--error-text, 0 72% 51%))" },
+    { key: "done", label: "Concluída", count: counts.done, color: "hsl(var(--success, 142 71% 45%))" },
+  ];
+
+  const radius = 56;
+  const circumference = 2 * Math.PI * radius;
+  let offset = 0;
+
+  const priorities = [
+    { label: "Urgente", match: (p: number) => p <= 1 },
+    { label: "Importante", match: (p: number) => p === 2 },
+    { label: "Média", match: (p: number) => p === 3 },
+    { label: "Baixa", match: (p: number) => p >= 4 },
+  ].map((bucket) => {
+    const items = tasks.filter((task) => bucket.match(task.priority));
+    return {
+      label: bucket.label,
+      total: items.length,
+      done: items.filter((task) => categoryOf(task) === "done").length,
+      inProgress: items.filter((task) => categoryOf(task) === "in_progress").length,
+      overdue: items.filter((task) => categoryOf(task) === "overdue").length,
+      notStarted: items.filter((task) => categoryOf(task) === "not_started").length,
+    };
+  });
+  const maxPriority = Math.max(...priorities.map((item) => item.total), 1);
+
+  const buckets = columns.map((column) => {
+    const items = tasks.filter((task) => task.status === column.key);
+    return {
+      label: column.title,
+      total: items.length,
+      done: items.filter((task) => categoryOf(task) === "done").length,
+      inProgress: items.filter((task) => categoryOf(task) === "in_progress").length,
+      overdue: items.filter((task) => categoryOf(task) === "overdue").length,
+      notStarted: items.filter((task) => categoryOf(task) === "not_started").length,
+    };
+  });
+  const maxBucket = Math.max(...buckets.map((item) => item.total), 1);
+
+  const memberMap = new Map<string, Task[]>();
+  for (const task of tasks) {
+    const name = task.supplier_name ?? suppliers.find((s) => s.id === task.supplier_id)?.name ?? "Não atribuído";
+    const list = memberMap.get(name) ?? [];
+    list.push(task);
+    memberMap.set(name, list);
+  }
+  const members = Array.from(memberMap.entries())
+    .map(([name, items]) => ({
+      label: name,
+      total: items.length,
+      done: items.filter((task) => categoryOf(task) === "done").length,
+      inProgress: items.filter((task) => categoryOf(task) === "in_progress").length,
+      overdue: items.filter((task) => categoryOf(task) === "overdue").length,
+      notStarted: items.filter((task) => categoryOf(task) === "not_started").length,
+    }))
+    .sort((a, b) => b.total - a.total)
+    .slice(0, 8);
+  const maxMember = Math.max(...members.map((item) => item.total), 1);
+
+  const renderBars = (
+    rows: { label: string; total: number; done: number; inProgress: number; overdue: number; notStarted: number }[],
+    max: number,
+  ) => (
+    <div className="plan-chart-bars">
+      {rows.map((row) => (
+        <div className="plan-chart-bar-col" key={row.label} title={`${row.label}: ${row.total}`}>
+          <span className="plan-chart-bar-value">{row.total}</span>
+          <div className="plan-chart-bar-track">
+            <div className="plan-chart-bar-stack" style={{ height: `${Math.round((row.total / max) * 100)}%` }}>
+              {row.notStarted > 0 && <span style={{ flexGrow: row.notStarted, background: "#a5b4fc" }} />}
+              {row.overdue > 0 && <span style={{ flexGrow: row.overdue, background: "#ef4444" }} />}
+              {row.inProgress > 0 && <span style={{ flexGrow: row.inProgress, background: "#3b82f6" }} />}
+              {row.done > 0 && <span style={{ flexGrow: row.done, background: "#10b981" }} />}
+            </div>
+          </div>
+          <small>{row.label}</small>
+        </div>
+      ))}
+    </div>
+  );
+
+  return (
+    <section className="plan-charts-grid" aria-label="Gráficos do quadro">
+      <article className="panel plan-chart-card">
+        <h3>Status</h3>
+        <div className="plan-donut-wrap">
+          <svg viewBox="0 0 150 150" className="plan-donut-svg" aria-hidden="true">
+            <circle cx="75" cy="75" r={radius} fill="none" stroke="hsl(var(--border))" strokeWidth="18" />
+            {statusSegments.map((seg) => {
+              const len = (seg.count / total) * circumference;
+              const el = seg.count > 0 ? (
+                <circle
+                  key={seg.key}
+                  cx="75"
+                  cy="75"
+                  r={radius}
+                  fill="none"
+                  stroke={seg.color}
+                  strokeWidth="18"
+                  strokeDasharray={`${len} ${circumference}`}
+                  strokeDashoffset={-offset}
+                  transform="rotate(-90 75 75)"
+                />
+              ) : null;
+              offset += len;
+              return el;
+            })}
+          </svg>
+          <div className="plan-donut-center">
+            <strong>{remaining}</strong>
+            <span>Tarefas restantes</span>
+          </div>
+        </div>
+        <ul className="plan-chart-legend">
+          {statusSegments.map((seg) => (
+            <li key={seg.key}>
+              <i style={{ background: seg.color }} />
+              <span>{seg.label}</span>
+              <strong>{seg.count}</strong>
+            </li>
+          ))}
+        </ul>
+      </article>
+
+      <article className="panel plan-chart-card">
+        <h3>Prioridade</h3>
+        {renderBars(priorities, maxPriority)}
+      </article>
+
+      <article className="panel plan-chart-card">
+        <h3>Colunas</h3>
+        {renderBars(buckets, maxBucket)}
+      </article>
+
+      <article className="panel plan-chart-card plan-chart-card-wide">
+        <h3>Membros</h3>
+        {members.length ? renderBars(members, maxMember) : <p className="muted">Sem tarefas neste quadro.</p>}
+      </article>
+    </section>
+  );
+}
+
+function TimelineDateInput({
+  label,
+  disabled,
+  value,
+  onCommit,
+}: {
+  label: string;
+  disabled: boolean;
+  value: string;
+  onCommit: (next: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => {
+    setDraft(value);
+  }, [value]);
+  const commit = () => {
+    if (disabled) return;
+    const trimmed = draft.trim();
+    if (!trimmed) {
+      if (value) onCommit("");
+      return;
+    }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed) && Number(trimmed.slice(0, 4)) >= 1900 && trimmed !== value) {
+      onCommit(trimmed);
+    }
+  };
+  return (
+    <label>
+      {label}
+      <input
+        type="date"
+        disabled={disabled}
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            commit();
+          }
+        }}
+      />
+    </label>
+  );
 }

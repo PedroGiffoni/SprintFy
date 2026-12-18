@@ -1,0 +1,50 @@
+.professional-form-body {
+  padding: 22px 24px;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.card-editor.professional-form {
+  margin: 0;
+  gap: 24px;
+}
+
+.professional-form-fields {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+
+.professional-form-role-row,
+.professional-form-capacity-row {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  align-items: start;
+}
+
+.professional-form-role-row {
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+}
+
+.professional-form-capacity-row {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.professional-form-fields label,
+.professional-form-fields input,
+.professional-form-fields select {
+  min-width: 0;
+}
+
+@media (max-width: 600px) {
+  .professional-form-body {
+    padding: 20px 16px;
+  }
+
+  .professional-form-role-row,
+  .professional-form-capacity-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+}

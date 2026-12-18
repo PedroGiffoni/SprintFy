@@ -10,10 +10,10 @@ No aplicativo, o rodapé alinha as marcas Sebrae e Sprintfy lado a lado. A Sprin
 
 **Demandas · Scrum · Kanban · Profissionais · Horas · Análises**
 
-## 🌐 [ABRIR A DEMONSTRAÇÃO PÚBLICA → os-manager-phi.vercel.app](https://os-manager-phi.vercel.app)
+## 🌐 [ABRIR VERSÃO ATUAL (DeveloperV5) → sprintfy-dev.vercel.app](https://sprintfy-dev.vercel.app)
 
-[![Aplicação online](https://img.shields.io/badge/ABRIR_APLICAÇÃO-005EB8?style=for-the-badge&logo=vercel&logoColor=white)](https://os-manager-phi.vercel.app)
-[![Documentação da API](https://img.shields.io/badge/EXPLORAR_API-102A43?style=for-the-badge&logo=fastapi&logoColor=white)](https://os-manager-api.onrender.com/api/docs)
+[![Aplicação online (DeveloperV5)](https://img.shields.io/badge/ABRIR_APLICAÇÃO_DEV-005EB8?style=for-the-badge&logo=vercel&logoColor=white)](https://sprintfy-dev.vercel.app)
+[![Documentação da API (DeveloperV5)](https://img.shields.io/badge/EXPLORAR_API_DEV-102A43?style=for-the-badge&logo=fastapi&logoColor=white)](https://sprintfy-dev-api.onrender.com/api/docs)
 [![Guia local](https://img.shields.io/badge/EXECUTAR_LOCALMENTE-00856A?style=for-the-badge&logo=windowsterminal&logoColor=white)](#-comece-em-poucos-passos)
 
 <br>
@@ -37,13 +37,13 @@ No aplicativo, o rodapé alinha as marcas Sebrae e Sprintfy lado a lado. A Sprin
 ---
 
 > [!IMPORTANT]
-> **O ambiente publicado é uma demonstração para testes.** O backend usa PostgreSQL Free no Render, com expiração informada pelo provedor em **06/12/2026**. Utilize apenas dados fictícios e exporte o que precisar antes dessa data. A primeira resposta pode demorar quando o serviço estiver suspenso.
+> **O ambiente publicado é uma demonstração para testes.** Utilize apenas dados fictícios e mantenha cópias dos dados necessários. A disponibilidade e a retenção do banco dependem do plano contratado no provedor. A primeira resposta pode demorar quando o serviço estiver suspenso.
 >
-> A branch `main` é a referência do projeto. A Vercel publica o frontend a partir dela no endereço estável acima. O backend usa a mesma branch no Render, com deploy manual. [Verificar a disponibilidade da API](https://os-manager-phi.vercel.app/api/v1/health).
+> A branch `DeveloperV5` publica este ambiente de comparação em [sprintfy-dev.vercel.app](https://sprintfy-dev.vercel.app) com backend próprio no Render ([verificar saúde da API](https://sprintfy-dev.vercel.app/api/v1/health)), separado da versão estável da branch `main` ([os-manager-phi.vercel.app](https://os-manager-phi.vercel.app)).
 
 ## ✦ Uma visão compartilhada do trabalho
 
-Sprintfy reúne planejamento, execução e acompanhamento em uma aplicação web em português. A equipe organiza o backlog, personaliza cada card, planeja sprints e acompanha o Kanban. O profissional acessa suas atividades e informa horas; o gestor autorizado revisa os apontamentos e acompanha as entregas.
+Sprintfy reúne planejamento, execução e acompanhamento em uma aplicação web em português. A equipe organiza o backlog, personaliza cada card, planeja sprints e acompanha o Kanban. O profissional acessa suas atividades e informa horas; o gestor organiza os quadros e acompanha as entregas; o administrador do Sebrae aprova ou rejeita os apontamentos.
 
 Os relatórios conectam esse fluxo ao histórico: **quanto tempo um card passou em cada fase, quando foi movimentado, quantos ciclos teve e como a sprint evoluiu**. Informações financeiras seguem permissões específicas no servidor.
 
@@ -53,12 +53,12 @@ A experiência visual segue a referência Sebrae Ceará fornecida para o projeto
 
 | Planejar | Executar | Entender |
 | :--- | :--- | :--- |
-| **Quadros independentes** — admin cria quadros e libera acesso por pessoa | **Kanban configurável** — drag and drop, colunas adicionais, etiquetas e WIP indicativo | **Relatórios de cards** — lead time, tempo por etapa, ciclos e histórico |
+| **Quadros independentes** — admin cria quadros e libera acesso por pessoa | **Kanban configurável** — drag and drop, colunas adicionais, etiquetas e cabeçalhos padronizados | **Relatórios de cards** — lead time, tempo por etapa, ciclos e histórico |
 | **Backlog e hierarquia** — busca, prioridade, prazo, épicos, histórias, tarefas e subtarefas | **Cards individuais** — campos, opções, visibilidade e obrigatoriedade por etapa | **Relatórios de sprint e backlog** — evolução, previsões, pendências e idade |
 | **Sprints Scrum** — planejar, iniciar, encerrar e reabrir com autorização | **Horas e aprovação** — envio pelo profissional, rejeição, correção e decisão registrada | **Análises ágeis** — burndown, burnup, fluxo cumulativo, ciclo e control chart |
 | **Profissionais** — cadastro individual, tarifas versionadas e tarifa congelada por alocação | **Colaboração** — comentários, anexos, observadores, notificações e feed de atividade | **Filtros e dashboards** — consultas salvas, widgets e métricas operacionais |
 | **Permissões granulares** — papel, concessões e acesso por quadro | **Views** — quadro, tabela, linha do tempo e calendário; filtros persistidos | **Exportações** — Excel, PDF e HTML, seguindo filtros e permissões |
-| **Planejamento** — releases, componentes, dependências e capacidade de equipe | **Workflows e automações** — regras visuais, gatilhos, condições, ações e auditoria | **Histórico auditável** — autoria, instante e diferenças por alteração de negócio |
+| **Planejamento visual** — sprints, calendário, linha do tempo e dependências | **Automações** — regras visuais, gatilhos, condições, ações e histórico de execuções | **Histórico auditável** — autoria, instante e diferenças por alteração de negócio |
 
 No Kanban, cada coluna reserva uma linha para o título. Quando as colunas ultrapassam a largura da tela, use a barra **Navegar pelas colunas** acima do quadro para chegar às etapas à direita.
 
@@ -76,12 +76,26 @@ flowchart LR
 
 - **Quem cria o card** escolhe incluir horas previstas e se a resposta será obrigatória.
 - **O profissional responsável** informa as horas; horas utilizadas positivas são exigidas para revisão.
-- **O gestor com `approve_hours`** aprova ou rejeita a versão enviada. Somente gestor conclui, após aprovação.
+- **Somente o administrador** aprova ou rejeita a versão enviada. Administrador e gestor podem concluir o card após a aprovação das horas pelo administrador.
 - **O backend** valida escopo, transição, campos e versão antes de persistir qualquer alteração.
 
 ## 🗂️ Quadros separados por equipe
 
-A aplicação pode manter vários quadros independentes para, por exemplo, demandas internas e trabalho de profissionais. **Somente administradores** criam quadros e gerenciam quais contas têm acesso. O administrador vê todos os quadros; os demais usuários veem os quadros em que foram incluídos. Gestores e usuários internos não podem conceder acesso por conta própria.
+A aplicação pode manter vários quadros independentes para, por exemplo, demandas internas e trabalho de profissionais. **Administradores e gestores** criam quadros e gerenciam os acessos conforme seu escopo. O administrador vê todos os quadros; os demais usuários veem os quadros em que foram incluídos.
+
+No cadastro de **gestores**, o administrador pode marcar várias **O.S. para acesso**, com busca por código ou nome. A seleção libera os quadros ativos dessas O.S. e fica disponível em **Configurar acesso** para alterações posteriores. Novos quadros vinculados às O.S. selecionadas também incluem esses gestores. Criar outra O.S. não libera automaticamente seu quadro para todos os gestores. A aprovação e a rejeição de horas continuam exclusivas do administrador.
+
+No celular, **Meus quadros** usa cards com nome, O.S., privacidade, compartilhamento e ações de acordo com o perfil. A busca ocupa a largura disponível e os filtros se distribuem em duas colunas. No computador, a listagem permanece em tabela.
+
+Validação local desse ajuste: **20 testes do backend** (incluindo migração e carga de demonstração), **54 testes unitários do frontend**, **18 cenários no Chrome**, compilação e ESLint dos componentes alterados aprovados. Os cenários de navegador usam API simulada, larguras de 320 a 1280 px e toque emulado; não substituem uma conferência em iPhone físico. Uma execução adicional de `test_catalog.py` e `test_boards.py` encontrou oito falhas também reproduzidas no commit anterior `44cd9da`; essa parte antiga da suíte permanece pendente de atualização.
+
+Em **Quadros e acessos**, os botões **Criar quadro** e **Gerenciar acessos** abrem formulários flutuantes centralizados, no mesmo padrão dos demais cadastros. Eles mantêm os dados e seleções ao ocorrer um erro, mostram a mensagem na própria janela e permitem fechar por **Cancelar**, **X** ou **Esc**. Durante o salvamento, os controles ficam bloqueados para evitar envios duplicados.
+
+Os formulários de **Meus quadros** e **Quadros e acessos** exigem escolher a **O.S. vinculada**, usada automaticamente pelas tarefas. Quadros antigos sem esse vínculo podem ser corrigidos em **Gerenciar acessos**; o aviso na criação da tarefa oferece um atalho para essa configuração. Os cadastros de quadros e serviços compartilham largura e rolagem, com título, fechamento e ações sempre visíveis. Perfis e concessões aparecem em português. Os cards de quadros usam as cores semânticas nos dois temas, e o menu de Automações reconhece entradas diretas e endereços antigos com parâmetros. O controle de zoom decorativo do editor foi retirado.
+
+Validação desta revisão de interface: **54 testes unitários**, **14 cenários no Chrome**, compilação, TypeScript e ESLint aprovados. A conferência visual usou telas de 390 e 1280 px, temas claro e escuro e dados simulados. Também foram exercitados os dois caminhos de criação de quadro com O.S., a correção de um quadro antigo sem vínculo e a rolagem dos formulários até os campos finais.
+
+Na revisão anterior à publicação, passaram **51 casos distintos do backend**, incluindo migração, permissões, fotos, exclusão de cards, instalação em banco vazio e carga de demonstração executada duas vezes. As janelas de quadros também foram conferidas no Chrome em 390 e 1280 px, com dados simulados, salvamento, erro, teclado e controles visíveis durante a rolagem.
 
 Cada quadro isola tarefas, sprints, colunas, views, filtros, releases, componentes, capacidade, workflows, automações, dashboards e eventos de desenvolvimento. A seleção do quadro é enviada à API, que aplica o escopo no servidor em consultas, alterações e arquivos exportados. Ser membro de um quadro não amplia as permissões do papel: **profissionais continuam vendo apenas atividades atribuídas a eles**, sem tarifas, custos, relatórios ou auditoria interna.
 
@@ -108,9 +122,9 @@ O primeiro quadro preserva os dados anteriores à separação. A migração `004
 - Ao redimensionar a janela, o quadro ajusta as colunas ao espaço disponível e mantém títulos e controles legíveis. Quando a barra de navegação aparecer, use Tab para focá-la e as setas para rolar o quadro.
 - Fluxo nativo sequencial: Backlog → A fazer → Em produção → Homologação → Concluído. Pulos e retornos não autorizados são bloqueados no servidor.
 - Arrastar cards com prévia que acompanha o cursor; também é possível mover por menu/teclado. A ordem e a etapa são persistidas com controle de concorrência.
-- Admin e Gestor podem excluir quadros adicionais aos quais têm acesso e sprints planejadas sem vínculos. Somente Admin pode excluir atividades pelo Backlog ou pelo topo de um card. As exclusões preservam o histórico e os apontamentos.
-- Novas contas recebem as permissões padrão do perfil na criação. Gestores recebem os acessos de gestão, incluindo aprovação de horas, e administradores recebem acesso administrativo.
-- Ao criar uma conta de profissional pela administração, selecione o cadastro ativo e o quadro que a conta poderá acessar. Use **Vincular acesso** para completar contas criadas anteriormente.
+- Admin e Gestor podem excluir quadros adicionais aos quais têm acesso e sprints planejadas sem vínculos. Admin e Gestor podem excluir cards dos quadros a que têm acesso; Profissionais podem excluir apenas os atribuídos à própria conta, pela lixeira do card, pelo Backlog ou pelos detalhes. As exclusões preservam o histórico e os apontamentos.
+- Novas contas recebem as permissões padrão do perfil na criação. Gestores recebem os acessos de gestão, sem aprovação de horas, e administradores recebem acesso administrativo e decisão sobre horas.
+- Ao criar uma conta de profissional pela administração, selecione o cadastro ativo com O.S. vinculada. O acesso aos quadros dessas O.S. é automático, sem escolher um quadro no formulário. Use **Vincular acesso** para completar contas criadas anteriormente.
 - Ao criar contas de profissionais e gestores, use uma senha de pelo menos 8 caracteres com letras e números. Administradores e equipe interna também usam o mínimo de 8 caracteres.
 - Em **Perfil e contatos**, cada conta pode editar seu nome, foto e dados de acesso. Administradores podem restaurar o usuário e a senha iniciais de outras contas, encerrando as sessões em aberto. Para contas anteriores à migração, a restauração usa as credenciais vigentes no momento da migração. A foto do responsável aparece no rodapé do card do Kanban.
 - No menu **Gestão**, O.S., Catálogo de serviços, Projetos, Profissionais e Aprovações de horas aparecem somente para administradores. Relatórios segue as permissões do perfil.
@@ -124,19 +138,21 @@ O primeiro quadro preserva os dados anteriores à separação. A migração `004
 - Views pessoais por quadro: **Quadro, Tabela, Linha do tempo e Calendário**. É possível criar, renomear, ordenar e remover views próprias.
 - Filtros rápidos salvos e consulta avançada segura, com operadores lógicos, comparações, `IN`, valores vazios, ordenação e funções allowlistadas, incluindo `currentUser()`, `openSprints()`, `closedSprints()` e `linkedIssues()`.
 - Agrupamento, ordenação, recorte e totalização em views compatíveis; tabela de resultados permite escolher colunas. Filtros rápidos são uma sintaxe simples local, não a reprodução completa da linguagem JQL do Jira.
-- Limites WIP por coluna são alertas visuais baseados nos cards que passam pelos filtros. Não impedem a movimentação.
+- As colunas usam o mesmo alinhamento de título, contador, categoria e botões, inclusive nas colunas personalizadas como Bloqueio. O controle WIP foi retirado da interface; a contagem mostra apenas a quantidade de cards.
+- O filtro de profissionais do Kanban consulta os profissionais ativos vinculados ao quadro por conta membro ou O.S. Um quadro sem profissionais mantém apenas a opção Todos. Ao trocar de quadro, a seleção é reiniciada. A consulta não usa a lista global como alternativa e preserva as permissões de acesso e de dados financeiros. Os limites WIP antigos permanecem armazenados para compatibilidade, sem uso na interface.
+- A revisão do Kanban foi validada com 47 testes do frontend, 13 testes específicos do backend e 2 testes no Chrome, com troca de quadros e telas de 390 e 1280 px.
 
 ### Sprints e planejamento
 
 - CRUD de sprints com nome, objetivo, responsável e datas; inclusão de cards elegíveis e proteção contra participação simultânea em sprints ativas.
 - Encerrar congela os indicadores e devolve ao Backlog as tarefas não concluídas, sem apagar horas, anexos, campos ou histórico; reabertura formal exige permissão e motivo.
-- Releases/versões com datas e publicação; componentes; épicos e hierarquia; links entre cards e dependências.
-- Capacidade de equipe por período, com membros internos e profissionais, carga estimada em dias úteis, visualização diária e sugestão de redistribuição versionada. A previsão depende do histórico e não promete data de entrega.
+- Épicos e hierarquia; links entre cards e dependências.
+- As antigas abas de releases, componentes, capacidade e fluxos foram retiradas da página de configuração. Os dados e as APIs correspondentes permanecem preservados para compatibilidade.
 - Linha do tempo com início planejado, prazo e relações de dependência. Calendário tem exportação `.ics` e feed pessoal somente leitura com chave revogável.
 
-### Workflows e automações
+### Automações
 
-- Gestores com concessão específica configuram transições e condições por tipo de card, prioridade, profissional, etiqueta, hierarquia, aprovação e situação do prazo. Regras nativas de segurança e horas não podem ser desativadas.
+- A página **Automações** reúne o editor visual, as regras do quadro selecionado e o histórico de execuções. As regras nativas de segurança e horas continuam valendo nas transições dos cards.
 - Automações por eventos de criação/edição, mudança de etapa, responsável, profissional, prioridade ou prazo, comentário, anexo, relação, horas, aprovação, sprint e eventos de desenvolvimento; também podem rodar diariamente ou em dias selecionados da semana, em UTC.
 - Condições usam valores permitidos, atraso, janela de vencimento, release/componente, dependências e tipo de relação. Ações seguras incluem editar campos personalizados escalares, prioridade, etiqueta, comentário, prazo relativo à criação, responsável interno e observador.
 - Cada regra aceita até dez ações configuradas; execuções são idempotentes por regra/data e têm log consultável. Não há scripts arbitrários.
@@ -151,14 +167,16 @@ Os gráficos são carregados sob demanda ao abrir o painel ou os relatórios, ap
 - Análise de card: tempo acumulado e atual em cada etapa, datas de entrada/saída, ciclos de produção e reabertura, lead time, idade, mudanças, relações e dados permitidos do card.
 - Análise ágil por sprint: burndown de cards e esforço, burnup, fluxo cumulativo, tempo de ciclo, control chart com dispersão e percentis, velocidade em horas planejadas, progresso e snapshot de encerramento.
 - Relatórios de release e épico incluem cards, status, prazo, esforço, componentes e hierarquia; filtros aplicados restringem tanto a tabela quanto os indicadores.
-- Em **Relatórios**, exporte o **Relatório de Atividades** e o **Relatório Técnico Mensal** em HTML a partir dos cards concluídos com aprovação vigente no mês. Admin e Gestor podem exportar. Descrição, O.S., projeto, serviço do catálogo e profissional são obrigatórios no cadastro e na edição. O técnico pode incluir faturamento com autorização financeira.
+- Em **Relatórios**, exporte o **Relatório de Atividades** e o **Relatório Técnico Mensal** em HTML a partir dos cards concluídos com aprovação vigente no mês. Admin e Gestor podem exportar. A aprovação das horas dos cards permanece exclusiva do Admin. Descrição, O.S., projeto, serviço do catálogo e profissional são obrigatórios no cadastro e na edição. O técnico pode incluir faturamento com autorização financeira.
 - Exportação real em **XLSX, PDF e HTML** respeita filtros, quadro, escopo do usuário e permissões financeiras. Profissionais não têm menu, rota API ou exportação de relatórios.
 - Métricas descrevem contagens, tempos corridos e horas registradas. Percentis de ciclo não são metas/SLA; idade média considera cards abertos. Custos consolidados usam horas aprovadas e snapshot tarifário.
 
 ### Usuários, contatos e notificações
 
-- Papéis: administrador, gestor, usuário interno e profissional. Concessões explícitas controlam ações como gestão de usuários, quadros, profissionais, tarifas, sprints, workflows, automações, capacidade, aprovação, finanças e exportações.
-- Perfil próprio com edição de nome/contatos e fotografia, tema claro/escuro e preferências pessoais.
+- Papéis: administrador, gestor e profissional. O antigo perfil usuário interno foi convertido em gestor pela migração `0060`. Concessões explícitas controlam ações como gestão de usuários, quadros, profissionais, tarifas, sprints, workflows, automações, capacidade, aprovação, finanças e exportações.
+- O menu do perfil contém apenas **Editar perfil** e **Sair**. A edição reúne nome, contatos, fotografia e dados de acesso.
+- A alternância de tema claro/escuro fica no cabeçalho, ao lado das notificações, com preferência persistida no navegador.
+- **Administração e permissões** abre diretamente no cadastro e nos controles de acesso, sem seletor de quadro ou filtros gerais no topo. Gestores usam a seleção de várias **O.S. para acesso**, na criação e na edição. Profissionais herdam os quadros das O.S. do cadastro profissional. Grupos internos foram retirados da administração.
 - Observadores por card, notificações internas e assinaturas diárias/semanais de filtros. E-mail e Web Push são opcionais e exigem configuração; mensagens externas são genéricas.
 - Profissional consulta somente cards atribuídos a sua conta no quadro autorizado, informa/edita horas e acompanha a decisão de aprovação. Não acessa profissional/tarifa, custos, relatórios, dashboards de gestão ou auditoria interna.
 
@@ -240,8 +258,8 @@ Menu móvel com fechamento por Escape, foco contido e retorno ao controle de ori
 ### 1. Obtenha a versão desta atualização
 
 ```powershell
-git clone --branch main https://github.com/PedroGiffoni/Gestao_de_Demandas.git
-cd Gestao_de_Demandas
+git clone --branch DeveloperV5 https://github.com/PedroGiffoni/SprintFy.git
+cd SprintFy
 ```
 
 ### 2. Prepare o ambiente com dados fictícios
@@ -305,9 +323,8 @@ Em Linux/macOS, substitua os executáveis do virtualenv por `.venv/bin/python` e
 | Usuário | Experiência disponível |
 | :--- | :--- |
 | `admin` | Administração e todas as permissões |
-| `gestor` | Demandas, sprints, profissionais/tarifas, aprovação e acesso financeiro |
+| `gestor` | Demandas, sprints, profissionais/tarifas e acesso financeiro; sem aprovação de horas |
 | `gestor_sem_aprovacao` | Gestão operacional; sem aprovação de horas e sem finanças |
-| `interno` | Criação de tarefas, configuração de cards, sprints e exportações operacionais |
 | `fornecedor` | Ana Exemplo: tarefas próprias e horas; sem acesso a relatórios |
 | `fornecedor2` | Bruno Exemplo: mesmo isolamento, sem relatórios nem acesso às tarefas de Ana |
 
@@ -323,7 +340,7 @@ O seed exige `OS_MANAGER_ALLOW_DEMO_SEED=true` e recusa modificar um banco que j
 3. **Personalize.** Abra o construtor individual, adicione campos, configure opções, ordem e obrigatoriedade por etapa; salve a configuração.
 4. **Planeje a sprint.** Crie uma sprint, inclua o card e inicie. O vínculo leva a atividade a A fazer.
 5. **Execute como profissional.** Entre como `fornecedor`. Se a estimativa foi configurada como obrigatória, informe-a antes da produção. Informe o total utilizado antes de enviar à revisão.
-6. **Revise como gestor.** Rejeite com justificativa, veja a sinalização ao profissional e faça uma nova submissão. Aprove como gestor autorizado e conclua o card.
+6. **Revise como administrador.** Rejeite com justificativa, veja a sinalização ao profissional e faça uma nova submissão. Aprove como administrador; o administrador ou gestor pode então concluir o card.
 7. **Analise.** Em Relatórios, filtre a atividade, consulte fases/ciclos, abra o histórico e exporte Excel, PDF ou HTML. Custos dependem das permissões financeiras.
 8. **Feche o ciclo.** Encerre a sprint com outra tarefa pendente: ela volta ao backlog, preservando horas, configuração e histórico da sprint encerrada.
 
@@ -383,7 +400,7 @@ Gestao_de_Demandas/
 
 Sessões usam cookie **HttpOnly**, com `Secure` em HTTPS; mutações exigem proteção CSRF. Autorização e isolamento de profissionais são aplicados na API, inclusive nos detalhes por ID, anexos e exportações. Tarifas e custos não são enviados ao profissional. Configurações de card, transições, decisões de horas e mudanças relevantes têm trilha de auditoria.
 
-Papel e permissão são distintos: um gestor sem concessão explícita não aprova horas nem acessa finanças. Conflitos de versão exigem recarregar antes de tentar novamente. Consulte a [matriz de permissões](docs/PERMISSIONS.md) e as [decisões de negócio](docs/DECISIONS.md).
+Papel e permissão são distintos: somente administradores aprovam ou rejeitam horas, inclusive quando um gestor tem uma concessão antiga de aprovação. Finanças exigem perfil de gestão e as concessões correspondentes. Conflitos de versão exigem recarregar antes de tentar novamente. Consulte a [matriz de permissões](docs/PERMISSIONS.md) e as [decisões de negócio](docs/DECISIONS.md).
 
 ## ⚙️ Configuração e banco local
 
@@ -430,6 +447,119 @@ Acesse **[localhost:8080](http://localhost:8080)**. O volume `postgres-data` pre
 **Estado de validação:** arquivos e health checks fornecidos; Docker Compose local não foi homologado neste ambiente porque o daemon estava indisponível. O build Docker do backend foi executado no Render. Veja [limitações conhecidas](docs/KNOWN_LIMITATIONS.md).
 
 </details>
+
+## 🖼️ Fotos dos responsáveis e exclusão de cards
+
+As fotos dos responsáveis são consultadas pelo card e pelos quadros autorizados ao usuário, mesmo quando o navegador não envia o identificador do quadro na requisição da imagem. Trocar ou remover uma foto atualiza os dados das sessões online na consulta periódica. Imagens indisponíveis exibem a inicial do responsável; uma nova versão da foto volta a ser carregada.
+
+Cada card do Kanban tem uma **lixeira** para quem pode excluí-lo: **Admin e Gestor** nos quadros acessíveis, e **Profissional somente nos próprios cards atribuídos**. A mesma regra vale nos detalhes e no servidor. A exclusão pede confirmação, preserva histórico e apontamentos, respeita a versão do card e impede excluir pais com filhos ativos.
+
+Validação local de fotos e exclusão: **21 testes do backend**, **54 testes unitários do frontend**, **17 testes no Chrome** e compilação aprovados. Inclui foto atualizada entre duas sessões, imagem indisponível, cancelamento da exclusão e permissões por perfil. Os testes de navegador usam dados simulados; os testes de backend usam banco SQLite isolado.
+
+## 🔐 Três perfis e aprovação de horas pelo Sebrae
+
+| Perfil | Responsabilidade |
+| --- | --- |
+| **Administrador** | Representa o Sebrae, administra contas e configurações e é o único que pode aprovar ou rejeitar horas. |
+| **Gestor** | Organiza quadros, tarefas e sprints da equipe terceirizada. Não pode aprovar/rejeitar horas, mesmo com uma concessão antiga. |
+| **Profissional** | Registra horas nas próprias atividades e acessa os quadros das O.S. vinculadas ao seu cadastro. |
+
+Na criação e no vínculo de acesso profissional, escolha apenas o cadastro ativo que já tenha O.S. O sistema libera todos os quadros ativos correspondentes. Alterações das O.S. do profissional reconciliam os acessos. Grupos internos e suas opções de compartilhamento foram descontinuados; seus registros históricos permanecem no banco.
+
+**Migração necessária:** execute `alembic upgrade head` antes de iniciar esta versão. A migração `0061` registra as O.S. de gestores a partir dos vínculos existentes com quadros ativos e preserva esses acessos. A migração `0060` converte contas `internal` para `manager`, mantendo IDs, nomes de usuário, senhas e quadros. Remove aprovação de horas dos não administradores e adapta as configurações de perfis. Configurações de campos recebem uma nova versão, preservando os retratos anteriores. Não reescreve apontamentos, decisões anteriores nem autoria do histórico. O downgrade não restaura automaticamente permissões ou perfis antigos.
+
+Validação local desta mudança: **27 testes do backend**, **54 testes unitários do frontend** e **12 testes no Chrome** aprovados, incluindo criação/vínculo profissional sem quadro manual, decisões de horas por perfil, sincronização do Kanban e o card flutuante de sucesso. A migração também foi conferida em uma cópia SQLite isolada; isso não substitui E2E com PostgreSQL. A compilação mantém o aviso já existente de JavaScript acima de 500 kB.
+
+## 🔄 Tarefas vinculadas ao quadro e atualização entre pessoas
+
+- **O.S. automática e fixa:** a criação usa a O.S. vinculada ao quadro. Quadros sem vínculo pedem sua configuração antes de criar tarefas. O servidor também rejeita O.S. incompatível.
+- **Responsável do contexto:** as opções de atribuição exigem cadastro profissional ativo, conta ativa incluída no quadro e vínculo com a mesma O.S. Registros antigos mantêm o responsável atual; novas atribuições obedecem à regra.
+- **Etiquetas livres:** o editor oferece **Nova etiqueta**, com texto em branco e cor editável. Sprint e projeto continuam identificados automaticamente nos cards.
+- **Arraste controlado:** a rolagem horizontal automática começa perto da borda e avança com velocidade reduzida. O arraste fica restrito à área de rolagem do Kanban.
+- **Consulta a cada 30 segundos:** enquanto a página estiver visível, a aplicação consulta revisões dos quadros acessíveis e atualiza os dados sem recarregar a página inteira. Ao voltar para a página, consulta novamente. Formulários abertos e arrastes adiam a aplicação dos dados para preservar a interação.
+- **Avisos por perfil:** somente administradores e gestores recebem os avisos de mudança de status feita por outra pessoa. O aviso identifica a atividade, as etapas e o quadro. Profissionais recebem a atualização dos dados sem o aviso. O sino também recebe as notificações de status para os perfis autorizados.
+
+A sincronização usa consultas periódicas, sem WebSocket: não é instantânea e depende da conexão. Ao reabrir a página, avisos antigos não são reapresentados como novos. Nenhuma migração de banco é necessária. Consulte o [escopo e a validação](docs/BOARD-CONTEXT-SYNC.md).
+
+## 🧭 Navegação e automações simplificadas
+
+As confirmações **Operação realizada** aparecem em um card flutuante centralizado na tela, inclusive com a página rolada. O aviso fecha após **3 segundos**, ao clicar fora ou no X. Cada nova operação reinicia esse prazo. O card acompanha os temas claro/escuro e o tamanho da tela; mensagens de erro continuam disponíveis para leitura, sem fechamento automático.
+
+O cabeçalho oferece o botão de tema ao lado das notificações. No menu do perfil, ficam apenas **Editar perfil** e **Sair**. Em telas de 320 px, os espaçamentos e a marca se ajustam para manter os botões inteiros e com área de toque preservada.
+
+A página **Automações** mantém a seleção de quadro, a criação e edição de regras e o histórico de execuções. As abas **Releases**, **Componentes**, **Capacidade** e **Fluxos** e os filtros gerais de tarefas foram retirados dessa página. **Administração e permissões** também deixa de exibir os filtros gerais e o seletor de quadro no topo, preservando os campos de vínculo e permissão dos formulários.
+
+![Automações com seleção de quadro, regras e criação de automação](docs/media/automations-overview.png)
+
+<details>
+<summary><strong>Menu de perfil simplificado no celular</strong></summary>
+
+<br>
+
+<img src="docs/media/profile-menu-mobile.png" width="280" alt="Menu de perfil em tema escuro com Editar perfil e Sair; botão de tema ao lado das notificações no cabeçalho" />
+
+</details>
+
+Capturas reais da demonstração local, com dados fictícios. A conferência visual cobriu computador e celular, temas claro e escuro, menu do perfil, editor de perfil, editor de automações e administração. Validação desta alteração: **47 testes unitários**, **11 testes no Chrome**, compilação de produção e ESLint dos componentes alterados aprovados. Nenhuma migração ou alteração da API foi necessária; a compilação mantém o aviso já existente de arquivos JavaScript acima de 500 kB.
+
+## 🔤 Títulos e organização das páginas
+
+As páginas autenticadas compartilham o mesmo cabeçalho principal, seguindo a referência do Catálogo de serviços. O título aparece em azul, com a mesma fonte e peso, alinhado antes das descrições, ações e filtros. O tamanho é de **40 px no computador** e **30 px no celular**, com quebra de linha para nomes longos. O tema escuro usa a cor de título definida nos tokens do tema.
+
+O cabeçalho é definido em [`PageHeader.tsx`](frontend/src/PageHeader.tsx), com estilos em [`page-header.css`](frontend/src/page-header.css). No Kanban, o título usa o nome do quadro selecionado. Os títulos internos de seções e das janelas de formulário mantêm sua hierarquia própria.
+
+![Página de profissionais com título azul padronizado, descrição e ações abaixo](docs/media/page-headings-desktop.jpg)
+
+<details>
+<summary><strong>Ver o padrão no celular</strong></summary>
+
+<br>
+
+<img src="docs/media/page-headings-mobile.jpg" width="280" alt="Relatórios no celular com título principal azul antes dos controles de exportação e filtros" />
+
+</details>
+
+Capturas reais da demonstração local, com dados fictícios. Conferência em **15/12/2026** em 14 telas, no computador e em 390 px, verificando fonte, cor, título único, quebra de linha e posição dos controles.
+
+| Validação desta alteração | Resultado |
+| --- | --- |
+| Compilação de produção · `npm run build` | Aprovada |
+| Testes unitários · `npm test` | 47 aprovados |
+| Chrome · cadastros, Kanban e diálogos de sprint | 11 aprovados, incluindo temas claro e escuro |
+| ESLint do novo cabeçalho | Aprovado |
+
+A compilação continua sinalizando arquivos JavaScript acima de 500 kB. Esta alteração é visual e não modifica API, banco, permissões ou regras dos filtros.
+
+## 📝 Formulários de cadastro
+
+- **Quadros** — criação e compartilhamento/edição em janela centralizada, com nome e O.S. em linhas completas, descrição ampliada e seleção de pessoas organizada em grade. Erros de gravação aparecem na janela e preservam os dados.
+- **Profissionais** — nome e e-mail em linhas completas, cargo e senioridade juntos, capacidade/valor/status em outra linha. No celular os campos são empilhados. Tarifas, permissões e vínculos existentes são preservados.
+- **Catálogo de serviços** — administradores podem usar **Novo serviço** em janela centralizada. O cadastro permite nome, perfil, categoria, complexidade, escopo, entregáveis, evidência e critério de aceite. Apenas o nome é obrigatório. Os serviços personalizados são globais, ficam salvos no banco e entram na seleção dos cards; nomes duplicados são rejeitados.
+
+Os 70 serviços originais permanecem disponíveis, com busca, filtros e consulta de detalhes. A versão dinâmica usa os detalhes preservados em `backend/app/service_catalog_details.json`; o HTML original continua no repositório como referência. A migração Alembic `0059` cria a tabela dos serviços personalizados. Em bancos existentes, a inicialização do backend deve executar `alembic upgrade head` antes de atender esta versão.
+
+## 🎨 Cores das sprints
+
+Na configuração de sprints, o campo **Cor da sprint** permite escolher e editar a cor usada nas faixas do calendário do Kanban e nas tags dos cards. Os botões **Nova sprint** e **Editar sprint** abrem o formulário em uma janela modal centralizada, acima da página, com nome, cor e datas. A janela pode ser fechada por Cancelar, pelo X ou pela tecla Esc. Se houver falha ao salvar, os dados ficam preservados e o erro aparece dentro da janela. Ao salvar, os dados da sessão são recarregados e as cores são atualizadas. O texto usa preto ou branco conforme o contraste com o fundo.
+
+A migração Alembic `0058` adiciona a cor ao banco e define azul `#005EB8` para sprints existentes. Aplique `alembic upgrade head` no backend antes de executar esta versão contra um banco já criado. Outras sessões recebem a alteração ao recarregar os dados, sem sincronização em tempo real.
+
+Validação local desta funcionalidade com 36 testes do frontend e 3 testes específicos do backend aprovados, além da compilação e do ESLint. A janela de criação e edição também passou em 5 testes no Chrome, com dados simulados, cobrindo 390 e 1280 px, temas claro e escuro, teclado e recuperação de erro ao salvar. A execução adicional dos testes de fluxos e quadros apresentou 6 falhas que também foram reproduzidas no commit anterior, em uma cópia isolada.
+
+## 🛠️ Revisão de interface e dependências — 14/12/2026
+
+A atualização da `DeveloperV5` padroniza confirmações, protege o fechamento da criação de tarefas, corrige o cancelamento de edições do Kanban e melhora teclado, tema escuro e controles de toque. O planejamento carrega sob demanda e seus estilos foram separados para manutenção.
+
+| Verificação local | Resultado |
+| --- | --- |
+| Compilação de produção e ESLint | Aprovados |
+| Testes unitários | 27 aprovados |
+| Testes de confirmação no Chrome | 2 aprovados, em 390 e 1280 px |
+| Auditoria npm do frontend | Zero alertas conhecidos em 14/12/2026 |
+
+React Router DOM passou para 7.18.7, Zod para 4.6.7, resolvers para 7.0.16 e TypeScript ESLint para 8.75.0. O lockfile inclui as correções das dependências indiretas. A integração dos formulários diferencia entrada e saída da validação do Zod 4.
+
+A validação visual completa das telas autenticadas continua pendente. A compilação ainda informa um arquivo JavaScript acima de 500 kB. A auditoria npm não cobre o backend e os testes unitários apresentaram aviso de demora no encerramento dos servidores Vite. Veja o [relatório com escopo e limitações](docs/REVISAO-IMPECCABLE.md).
 
 ## ✅ Qualidade verificada nesta versão de trabalho
 

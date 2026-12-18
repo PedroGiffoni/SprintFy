@@ -21,7 +21,7 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://os-manager-api.onrender.com/api/:path*"
+      "destination": "https://sprintfy-dev-api.onrender.com/api/:path*"
     },
     {
       "source": "/((?!api(?:/|$)).*)",
