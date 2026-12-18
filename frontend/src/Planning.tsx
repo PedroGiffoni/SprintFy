@@ -1,3 +1,4 @@
+import { confirmAction } from "./confirmAction";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Plus, X, Zap } from "lucide-react";
@@ -161,7 +162,13 @@ export function Planning({ canAutomation, run }: { canAutomation: boolean; run: 
           users={workflowAssignees.data ?? []}
           editingId={editingAutomationId}
           onSave={saveAutomation}
-          onCancel={() => { setAutomationBuilderOpen(false); setEditingAutomationId(null); }}
+          onCancel={async () => {
+            if (rule.name.trim() || automationActions.length > 0 || actionDraftDirty) {
+              if (!await confirmAction("Descartar alterações não salvas desta automação?")) return;
+            }
+            setAutomationBuilderOpen(false);
+            setEditingAutomationId(null);
+          }}
         />
       : <>
         <section className="panel automation-rules-overview">
@@ -175,12 +182,12 @@ export function Planning({ canAutomation, run }: { canAutomation: boolean; run: 
                 : <div className="planning-list">{automations.data.map((row) => <article className="planning-item panel automation-rule-row" key={row.id}>
                   <div className="automation-rule-status" aria-label={row.enabled ? "Automação ativa" : "Automação desativada"}><span className={row.enabled ? "active" : ""} /></div>
                   <div className="automation-rule-description"><strong>{row.name}</strong><p>{triggerOptionsLabel(row.trigger, row.schedule_frequency, row.schedule_time)} · {(row.actions?.length ? row.actions : [{ action: row.action as WorkflowAction["action"], config: row.config }]).map((action) => automationActionSummary(action, workflowAssignees.data ?? [])).join(" → ")}</p><small>{row.enabled ? "Ativa" : "Desativada"} · {Object.keys(row.conditions ?? {}).length} filtro(s)</small></div>
-                  <div className="actions"><button type="button" onClick={() => editAutomation(row)}>Editar</button><button type="button" onClick={() => run(() => api(`/automations/${row.id}`, "PUT", { ...row, enabled: !row.enabled }))}>{row.enabled ? "Desativar" : "Ativar"}</button><button type="button" className="danger" onClick={() => run(() => api(`/automations/${row.id}`, "DELETE"))}><X size={15} /> Remover</button></div>
+                  <div className="actions"><button type="button" onClick={() => editAutomation(row)}>Editar</button><button type="button" onClick={() => run(() => api(`/automations/${row.id}`, "PUT", { ...row, enabled: !row.enabled }))}>{row.enabled ? "Desativar" : "Ativar"}</button><button type="button" className="danger" onClick={async () => { if (await confirmAction(`Excluir a regra de automação “${row.name}”?`)) await run(() => api(`/automations/${row.id}`, "DELETE")); }}><X size={15} /> Remover</button></div>
                 </article>)}</div>}
         </section>
         <section className="panel automation-run-log">
           <div className="section-heading"><div><h2>Histórico de execuções</h2><p>Registro recente das ações automáticas. Conteúdo de campos e comentários é omitido.</p></div></div>
-          {automationRuns.isPending ? <Empty>Carregando execuções…</Empty> : automationRuns.isError ? <Empty>{automationRuns.error.message}</Empty> : !automationRuns.data.length ? <Empty>Nenhuma execução registrada ainda.</Empty> : <div className="planning-list">{automationRuns.data.map((entry) => <article className="planning-item" key={entry.id}><div><strong>{entry.rule_name} · {entry.task_key}</strong><p>{entry.task_title}</p><small>{new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(new Date(entry.created_at))} · {entry.actor_name} · gatilho: {entry.trigger}</small><small>{entry.changed_fields.length ? `Campos alterados: ${entry.changed_fields.join(", ")}` : "Sem alteração de campo"}{entry.comments_added ? ` · ${entry.comments_added} comentário(s)` : ""}{entry.watchers_added ? ` · ${entry.watchers_added} observador(es)` : ""}{entry.skipped_actions ? ` · ${entry.skipped_actions} ação(ões) ignorada(s)` : ""}</small></div></article>)}</div>}
+          {automationRuns.isPending ? <Empty>Carregando execuções…</Empty> : automationRuns.isError ? <Empty>{automationRuns.error.message}</Empty> : !automationRuns.data.length ? <Empty>Nenhuma execução registrada ainda.</Empty> : <div className="planning-list">{automationRuns.data.map((entry) => <article className="planning-item" key={entry.id}><div><strong>{entry.rule_name} · {entry.task_key}</strong><p>{entry.task_title}</p><small>{new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(new Date(entry.created_at))} · {entry.actor_name} · gatilho: {automationTriggerNames[entry.trigger] ?? entry.trigger}</small><small>{entry.changed_fields.length ? `Campos alterados: ${entry.changed_fields.join(", ")}` : "Sem alteração de campo"}{entry.comments_added ? ` · ${entry.comments_added} comentário(s)` : ""}{entry.watchers_added ? ` · ${entry.watchers_added} observador(es)` : ""}{entry.skipped_actions ? ` · ${entry.skipped_actions} ação(ões) ignorada(s)` : ""}</small></div></article>)}</div>}
           <div className="actions"><button disabled={automationRunOffset === 0} onClick={() => setAutomationRunOffset((value) => Math.max(0, value - 25))}>Mais recentes</button><button disabled={!automationRuns.data || automationRuns.data.length < 25} onClick={() => setAutomationRunOffset((value) => value + 25)}>Anteriores</button></div>
         </section>
       </>)}

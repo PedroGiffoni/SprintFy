@@ -425,8 +425,10 @@ function CardAnalysis({
     <dialog
       ref={dialog}
       className="analysis-detail"
+      aria-modal="true"
       aria-labelledby="analysis-card-title"
       onCancel={(event) => {
+        if (event.target !== event.currentTarget) return;
         event.preventDefault();
         close();
       }}
@@ -589,7 +591,7 @@ function CardAnalysis({
           ) : (
             <p>Sem ciclo em Fazendo comprovado.</p>
           )}
-          <h3>Horas prazo e retrabalho</h3>
+          <h3>Horas, prazo e retrabalho</h3>
           <dl className="totals">
             <div>
               <dt>Horas previstas</dt>
@@ -1131,7 +1133,7 @@ export function OperationalReports({
                       <ul>
                         {data.summary.backlog.by_priority.map((group) => (
                           <li key={group.value}>
-                            Prioridade {group.value}: {group.count} card(s)
+                            {priorityMeta(group.value).label}: {group.count} card(s)
                           </li>
                         ))}
                       </ul>

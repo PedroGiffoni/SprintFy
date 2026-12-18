@@ -383,11 +383,11 @@ function SortableField({
     </article>
   );
 }
-export function FieldBuilder({ task, run }: { task: Task; run: Run }) {
+export function FieldBuilder({ task, boardId, onDirtyChange, run }: { task: Task; boardId?: number; onDirtyChange?: (dirty: boolean) => void; run: Run }) {
   const [fields, setFields] = useState<Field[]>(task.fields);
   const [dirty, setDirty] = useState(false);
   const [preview, setPreview] = useState(false);
-  const columnsQuery = useQuery(boardColumnsQueryOptions());
+  const columnsQuery = useQuery(boardColumnsQueryOptions(boardId));
   const schemaQuery = useQuery({
     queryKey: ["card-schema", task.id, task.version],
     queryFn: () => api<{ fields: Field[] }>(`/tasks/${task.id}/schema`),
@@ -395,6 +395,9 @@ export function FieldBuilder({ task, run }: { task: Task; run: Run }) {
   useEffect(() => {
     setDirty(false);
   }, [task.id, task.version]);
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [onDirtyChange, dirty]);
   useEffect(() => {
     if (schemaQuery.data && !dirty) {
       setFields(schemaQuery.data.fields);
@@ -558,7 +561,8 @@ export function FieldBuilder({ task, run }: { task: Task; run: Run }) {
             })
           }
           onDragEnd={({ active, over }) => {
-            if (over && active.id !== over.id)
+            if (over && active.id !== over.id) {
+              setDirty(true);
               setFields(
                 arrayMove(
                   fields,
@@ -566,6 +570,7 @@ export function FieldBuilder({ task, run }: { task: Task; run: Run }) {
                   fields.findIndex((field) => field.id === over.id),
                 ),
               );
+            }
           }}
         >
           <SortableContext
@@ -586,8 +591,29 @@ export function FieldBuilder({ task, run }: { task: Task; run: Run }) {
                   </Label>
                   <small>
                     {field.type === "native"
-                      ? "Nativo · " + field.native_key
-                      : field.type}{" "}
+                      ? `Nativo · ${
+                          (
+                            {
+                              id: "Código",
+                              title: "Título",
+                              status: "Status",
+                              supplier_id: "Profissional",
+                              sprint_id: "Sprint",
+                              estimated_minutes: "Horas previstas",
+                              used_minutes: "Horas utilizadas",
+                              approval: "Homologação",
+                            } as Record<string, string>
+                          )[field.native_key ?? ""] ?? field.native_key
+                        }`
+                      : ({
+                          short_text: "Texto curto",
+                          long_text: "Texto longo",
+                          select: "Seleção",
+                          number: "Número",
+                          date: "Data",
+                          checkbox: "Caixa de seleção",
+                          attachment: "Anexo",
+                        }[field.type] ?? field.type)}{" "}
                     · {field.id}
                   </small>
                   {field.type === "select" && (

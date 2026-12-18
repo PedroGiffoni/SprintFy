@@ -1156,7 +1156,7 @@ export function JiraAttachmentsSection({
                               await api(`/tasks/${taskId}/attachments/${file.id}`, "DELETE");
                               await attachments.refetch();
                             };
-                            if (run) await run(exec);
+                            if (run) await run(exec, { rethrow: true });
                             else await exec();
                           } catch (err) {
                             setLocalError((err as Error).message || "Não foi possível excluir o anexo.");
@@ -1276,7 +1276,7 @@ export function JiraActivityFeed({
         await api(`/tasks/${taskId}/comments`, "POST", { body });
         await commentsQuery.refetch();
       };
-      if (run) await run(exec);
+      if (run) await run(exec, { rethrow: true });
       else await exec();
       updateDraft("");
     } catch (err) {
@@ -1341,6 +1341,10 @@ export function JiraActivityFeed({
         <div className="jira-chat-thread">
           {taskId !== null && commentsQuery.isPending ? (
             <p className="muted">Carregando mensagens…</p>
+          ) : taskId !== null && commentsQuery.isError ? (
+            <p role="alert" className="jira-inline-error">
+              {(commentsQuery.error as Error)?.message || "Não foi possível carregar as mensagens."}
+            </p>
           ) : messages.length > 0 ? (
             <>
               {messages.length > CHAT_COLLAPSE_THRESHOLD && (

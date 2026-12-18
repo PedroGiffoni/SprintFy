@@ -257,6 +257,8 @@ export function AppShell({
   const drawer = useRef<HTMLDialogElement>(null);
   const profileDialog = useRef<HTMLDialogElement>(null);
   const profileMenu = useRef<HTMLDivElement>(null);
+  const noticesRef = useRef<HTMLElement>(null);
+  const noticesTrigger = useRef<HTMLButtonElement>(null);
   const photoInput = useRef<HTMLInputElement>(null);
   const location = useLocation();
   useEffect(() => {
@@ -296,14 +298,42 @@ export function AppShell({
     return () => { active = false; };
   }, [account.id]);
   useEffect(() => {
-    if (location.pathname === "/planejamento" || location.pathname === "/administracao") setConfigurationOpen(true);
+    if (location.pathname === "/planejamento" || location.pathname === "/administracao" || location.pathname === "/quadros") setConfigurationOpen(true);
   }, [location.pathname]);
   useEffect(() => {
     const element = profileDialog.current;
-    if (!element) return;
-    if (profileOpen && !element.open) element.showModal();
-    if (!profileOpen && element.open) element.close();
+    if (!element || !profileOpen) return;
+    const previous = document.activeElement;
+    const prevOverflow = document.body.style.overflow;
+    if (!element.open) element.showModal();
+    document.body.style.overflow = "hidden";
+    return () => {
+      if (element.open) element.close();
+      document.body.style.overflow = prevOverflow;
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+    };
   }, [profileOpen]);
+  useEffect(() => {
+    if (!noticesOpen) return;
+    const closeOutside = (event: PointerEvent) => {
+      if (
+        event.target instanceof Node &&
+        !noticesRef.current?.contains(event.target) &&
+        !noticesTrigger.current?.contains(event.target)
+      ) {
+        setNoticesOpen(false);
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setNoticesOpen(false);
+    };
+    document.addEventListener("pointerdown", closeOutside);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOutside);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [noticesOpen]);
   useEffect(() => {
     if (!profileMenuOpen) return;
     const closeOutside = (event: PointerEvent) => {
@@ -319,10 +349,14 @@ export function AppShell({
       document.removeEventListener("keydown", closeOnEscape);
     };
   }, [profileMenuOpen]);
-  const loadNotices = async () => {
-    const rows = await api<Notice[]>("/notifications?limit=30");
-    setNotices(rows);
-    setNoticesOpen((open) => !open);
+  const loadNotices = () => {
+    setNoticesOpen((open) => {
+      const next = !open;
+      if (next) {
+        void api<Notice[]>("/notifications?limit=30").then(setNotices).catch(() => {});
+      }
+      return next;
+    });
   };
   const saveNotificationPreferences = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -537,7 +571,7 @@ export function AppShell({
           <button className="header-icon" aria-label={dark ? "Ativar modo claro" : "Ativar modo escuro"} title={dark ? "Ativar modo claro" : "Ativar modo escuro"} onClick={toggleTheme}>
             {dark ? <Sun size={20} aria-hidden="true" /> : <Moon size={20} aria-hidden="true" />}
           </button>
-          <button className="header-icon notification-trigger" aria-label={`Notificações, ${notices.filter((notice) => !notice.read).length} não lidas`} aria-expanded={noticesOpen} onClick={() => void loadNotices().catch(() => {})}>
+          <button ref={noticesTrigger} className="header-icon notification-trigger" aria-label={`Notificações, ${notices.filter((notice) => !notice.read).length} não lidas`} aria-expanded={noticesOpen} onClick={loadNotices}>
             <Bell size={20} aria-hidden="true" />
             {notices.some((notice) => !notice.read) && <span className="notification-count">{notices.filter((notice) => !notice.read).length}</span>}
           </button>
@@ -562,7 +596,7 @@ export function AppShell({
           </div>
         </div>
       </header>
-      {noticesOpen && <section className="notification-popover" aria-label="Notificações">
+      {noticesOpen && <section ref={noticesRef} className="notification-popover" aria-label="Notificações">
         <div className="section-title"><strong>Notificações</strong><button onClick={() => setNoticesOpen(false)}>Fechar</button></div>
         {notices.length === 0 ? <p className="muted">Você ainda não tem notificações.</p> : notices.map((notice) => <article className={notice.read ? "notice read" : "notice"} key={notice.id}>
           <div><strong>{activityLabel(notice.activity_number)} · {notice.task_title}</strong><p>{notice.actor} {actionLabels[notice.action] ?? "registrou uma atualização"}{notice.action === "filter_match" && notice.source_label ? ` “${notice.source_label}”` : ""}.</p><small>{new Date(notice.created_at).toLocaleString("pt-BR")}</small></div>
@@ -588,13 +622,59 @@ export function AppShell({
       <dialog
         ref={profileDialog}
         className="profile-dialog"
+        aria-modal="true"
+        aria-busy={profileBusy}
         aria-labelledby="profile-dialog-title"
-        onCancel={(event) => { if (event.target !== event.currentTarget) return; event.preventDefault(); setProfileOpen(false); }}
+        onCancel={async (event) => {
+          if (event.target !== event.currentTarget) return;
+          event.preventDefault();
+          if (profileBusy) return;
+          const dirty =
+            profileDraft.display_name !== (profile?.display_name ?? "") ||
+            profileDraft.contact_email !== (profile?.contact_email ?? "") ||
+            profileDraft.contact_phone !== (profile?.contact_phone ?? "");
+          if (dirty && !await confirmAction("Descartar alterações no perfil?")) return;
+          setProfileOpen(false);
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== "Tab") return;
+          const controls = Array.from(
+            event.currentTarget.querySelectorAll<HTMLElement>(
+              'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href], summary, [tabindex]:not([tabindex="-1"])',
+            ),
+          ).filter((el) => el.getClientRects().length > 0);
+          const first = controls[0];
+          const last = controls[controls.length - 1];
+          if (!first || !last) return;
+          if (event.shiftKey && document.activeElement === first) {
+            event.preventDefault();
+            last.focus();
+          } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault();
+            first.focus();
+          }
+        }}
       >
         <form onSubmit={(event) => void saveProfile(event)}>
           <header className="profile-dialog-heading">
             <div><span className="eyebrow">MINHA CONTA</span><h2 id="profile-dialog-title">Editar perfil</h2></div>
-            <button type="button" className="header-icon" aria-label="Fechar perfil" onClick={() => setProfileOpen(false)}><X size={20} aria-hidden="true" /></button>
+            <button
+              type="button"
+              className="header-icon"
+              aria-label="Fechar perfil"
+              disabled={profileBusy}
+              onClick={async () => {
+                if (profileBusy) return;
+                const dirty =
+                  profileDraft.display_name !== (profile?.display_name ?? "") ||
+                  profileDraft.contact_email !== (profile?.contact_email ?? "") ||
+                  profileDraft.contact_phone !== (profile?.contact_phone ?? "");
+                if (dirty && !await confirmAction("Descartar alterações no perfil?")) return;
+                setProfileOpen(false);
+              }}
+            >
+              <X size={20} aria-hidden="true" />
+            </button>
           </header>
           <section className="profile-photo-editor" aria-label="Foto de perfil">
             {profile?.photo_url ? <img className="profile-photo-preview" src={profile.photo_url} alt="Foto de perfil atual" /> : <span className="profile-photo-preview profile-photo-placeholder">{((profile?.display_name || profile?.username || account.username).trim()[0] || "?").toUpperCase()}</span>}
@@ -611,7 +691,24 @@ export function AppShell({
           </div>
           {profileError && <p className="rejection" role="alert">{profileError}</p>}
           {profileSaved && <p className="success-message" role="status">Perfil atualizado.</p>}
-          <footer className="profile-dialog-actions"><button type="button" className="quiet-button" onClick={() => setProfileOpen(false)}>Fechar</button><button type="submit" className="primary" disabled={profileBusy}>{profileBusy ? "Salvando…" : "Salvar perfil"}</button></footer>
+          <footer className="profile-dialog-actions">
+            <button
+              type="button"
+              className="quiet-button"
+              disabled={profileBusy}
+              onClick={async () => {
+                const dirty =
+                  profileDraft.display_name !== (profile?.display_name ?? "") ||
+                  profileDraft.contact_email !== (profile?.contact_email ?? "") ||
+                  profileDraft.contact_phone !== (profile?.contact_phone ?? "");
+                if (dirty && !await confirmAction("Descartar alterações no perfil?")) return;
+                setProfileOpen(false);
+              }}
+            >
+              Fechar
+            </button>
+            <button type="submit" className="primary" disabled={profileBusy}>{profileBusy ? "Salvando…" : "Salvar perfil"}</button>
+          </footer>
         </form>
         {profileOpen && <details className="profile-access card-disclosure">
           <summary>Alterar usuário ou senha</summary>
@@ -664,6 +761,7 @@ export function AppShell({
         className="mobile-navigation"
         aria-label="Menu principal"
         onCancel={(event) => {
+          if (event.target !== event.currentTarget) return;
           event.preventDefault();
           setMenuOpen(false);
         }}
@@ -690,7 +788,7 @@ export function AppShell({
         {children}
         <footer className="institutional-footer">
           <p style={{ margin: 0 }}>
-            Unidade de Intelligência Estratégica e Orçamentária - UIEO
+            Unidade de Inteligência Estratégica e Orçamentária - UIEO
             <br />
             Núcleo de Inteligência Digital
           </p>

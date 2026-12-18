@@ -4,8 +4,9 @@ import { FormDialog } from "./FormDialog";
 import { ManagerOrderPicker } from "./ManagerOrderPicker";
 import { ROLE_LABELS as roleLabels, permissionLabel } from "./accessLabels";
 import { confirmAction } from "./confirmAction";
-import { Link } from "react-router-dom";
 import { X } from "lucide-react";
+import { Link } from "react-router-dom";
+import { formatDatePtBr } from "./taskQueries";
 import { formatTimestamp } from "./types";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -123,6 +124,7 @@ export function Sprints({
           aria-labelledby={titleId}
           aria-describedby={descriptionId}
           onCancel={(event) => {
+            if (event.target !== event.currentTarget) return;
             event.preventDefault();
             closeForm();
           }}
@@ -130,9 +132,9 @@ export function Sprints({
             if (event.key !== "Tab") return;
             const controls = Array.from(
               event.currentTarget.querySelectorAll<HTMLElement>(
-                "button:not(:disabled), input:not(:disabled)",
+                'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])',
               ),
-            );
+            ).filter((el) => el.getClientRects().length > 0);
             const first = controls[0];
             const last = controls[controls.length - 1];
             if (event.shiftKey && document.activeElement === first) {
@@ -235,7 +237,7 @@ export function Sprints({
               {row.name}
             </h3>
             <small>
-              {row.starts} → {row.ends}
+              {formatDatePtBr(row.starts)} → {formatDatePtBr(row.ends)}
             </small>
           </div>
           <div className="actions">
@@ -541,7 +543,17 @@ export function Administration({ run, adminId }: { run: Run; adminId?: number; a
   const [accessError, setAccessError] = useState("");
   const [accessSaving, setAccessSaving] = useState(false);
   useEffect(() => {
-    if (accessUser && !accessDialog.current?.open) accessDialog.current?.showModal();
+    const element = accessDialog.current;
+    if (!element || !accessUser) return;
+    const previous = document.activeElement;
+    const prevOverflow = document.body.style.overflow;
+    if (!element.open) element.showModal();
+    document.body.style.overflow = "hidden";
+    return () => {
+      if (element.open) element.close();
+      document.body.style.overflow = prevOverflow;
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+    };
   }, [accessUser]);
   const linkedProfessional = (userId: number) => professionals.data?.find((person) => person.user_id === userId);
   const usesAlphanumericPassword = role === "supplier" || role === "manager";
@@ -652,8 +664,8 @@ export function Administration({ run, adminId }: { run: Run; adminId?: number; a
           </button>
         )}
       </form>
-      {accessUser && <dialog ref={accessDialog} className="profile-dialog access-dialog" aria-labelledby="professional-access-title"
-        onCancel={(event) => { event.preventDefault(); if (!accessSaving) setAccessUser(null); }}>
+      {accessUser && <dialog ref={accessDialog} className="profile-dialog access-dialog" aria-modal="true" aria-busy={accessSaving} aria-labelledby="professional-access-title"
+        onCancel={(event) => { if (event.target !== event.currentTarget) return; event.preventDefault(); if (!accessSaving) setAccessUser(null); }}>
         <form key={accessUser.id} onSubmit={(event) => {
           event.preventDefault();
           const values = new FormData(event.currentTarget);
@@ -697,6 +709,12 @@ export function Administration({ run, adminId }: { run: Run; adminId?: number; a
             </tr>
           </thead>
           <tbody>
+            {users.isPending && (
+              <tr><td colSpan={4}><small className="muted" role="status">Carregando contas…</small></td></tr>
+            )}
+            {users.isError && (
+              <tr><td colSpan={4}><p className="rejection" role="alert">Não foi possível carregar as contas.</p></td></tr>
+            )}
             {users.data?.map((user) => (
               <tr key={user.id}>
                 <td>
@@ -822,24 +840,36 @@ export function Professionals({ run }: { run: Run }) {
   const availableAccounts = (users.data ?? []).filter((user) =>
     user.active && user.role === "supplier" && !catalogue.data?.some((person) => person.user_id === user.id)
   );
+  const [profSaving, setProfSaving] = useState(false);
+  const [profError, setProfError] = useState("");
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (profSaving) return;
     const form = new FormData(event.currentTarget);
     const parsedMaxHours = maxHoursValue.trim() ? Number(maxHoursValue) : null;
-    void run(async () => {
-      await api(current ? `/professionals/${current.id}` : "/professionals", current ? "PUT" : "POST", {
-        name: form.get("name"),
-        email: form.get("email"),
-        function: roleValue.trim(),
-        seniority: seniorityValue.trim(),
-        max_hours: parsedMaxHours && Number.isInteger(parsedMaxHours) ? parsedMaxHours : null,
-        order_codes: selectedOrders,
-        rate_cents: decimalToUnits(rateValue, 100),
-        active: form.get("active") === "true",
-        user_id: current?.user_id ?? (form.get("user_id") ? Number(form.get("user_id")) : null),
-      });
-      setEditing(null);
-    });
+    setProfSaving(true);
+    setProfError("");
+    void run(
+      async () => {
+        await api(current ? `/professionals/${current.id}` : "/professionals", current ? "PUT" : "POST", {
+          name: form.get("name"),
+          email: form.get("email"),
+          function: roleValue.trim(),
+          seniority: seniorityValue.trim(),
+          max_hours: parsedMaxHours && Number.isInteger(parsedMaxHours) ? parsedMaxHours : null,
+          order_codes: selectedOrders,
+          rate_cents: decimalToUnits(rateValue, 100),
+          active: form.get("active") === "true",
+          user_id: current?.user_id ?? (form.get("user_id") ? Number(form.get("user_id")) : null),
+        });
+        setEditing(null);
+      },
+      { rethrow: true },
+    )
+      .catch((error) => {
+        setProfError(error instanceof Error ? error.message : "Não foi possível salvar o profissional.");
+      })
+      .finally(() => setProfSaving(false));
   };
 
   return <section className="panel">
@@ -847,36 +877,18 @@ export function Professionals({ run }: { run: Run }) {
       <div>
         <p className="muted">Cadastre cargo, senioridade, máximo de horas, valor-hora e as O.S. em que cada profissional atua.</p>
       </div>
-      <button className="primary" onClick={() => startEditing("new")}>Novo profissional</button>
+      <button className="primary" onClick={() => { setProfError(""); startEditing("new"); }}>Novo profissional</button>
     </div>
     {editing && (
-      <div
-        className="planner-modal-backdrop"
-        onClick={(event) => {
-          if (event.target === event.currentTarget) setEditing(null);
-        }}
+      <FormDialog
+        title={current ? `Editar profissional · ${current.name}` : "Cadastrar profissional"}
+        description="Informe os dados contratuais, valor-hora e O.S. atendidas pelo profissional."
+        busy={profSaving}
+        wide
+        onDismiss={() => { setProfError(""); setEditing(null); }}
       >
-        <section
-          className="planner-modal"
-          style={{ width: "min(780px, 100%)" }}
-          role="dialog"
-          aria-modal="true"
-          aria-label={current ? "Editar profissional" : "Cadastrar profissional"}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") setEditing(null);
-          }}
-        >
-          <div className="planner-modal-topbar">
-            <div className="planner-modal-topbar-left">
-              <span className="eyebrow">PROFISSIONAIS</span>
-              <strong>{current ? `Editar profissional · ${current.name}` : "Cadastrar profissional"}</strong>
-            </div>
-            <button type="button" aria-label="Fechar" onClick={() => setEditing(null)}>
-              <X size={18} aria-hidden="true" /> Fechar
-            </button>
-          </div>
-          <div className="professional-form-body">
-            <form key={current?.id ?? "new"} className="card-editor professional-form" onSubmit={submit}>
+        <form key={current?.id ?? "new"} className="card-editor professional-form" onSubmit={submit} aria-busy={profSaving}>
+          <div className="form-dialog-fields-scroll">
               <div className="professional-form-fields">
                 <Label title="Nome"><input name="name" defaultValue={current?.name} maxLength={160} required autoFocus /></Label>
                 <Label title="E-mail"><input name="email" type="email" defaultValue={current?.email ?? ""} maxLength={254} required /></Label>
@@ -968,14 +980,14 @@ export function Professionals({ run }: { run: Run }) {
                   })}
                 </div>
               </div>
-              <div className="actions" style={{ justifyContent: "flex-end", marginTop: "8px" }}>
-                <button type="button" onClick={() => setEditing(null)}>Cancelar</button>
-                <button className="primary">Salvar profissional</button>
-              </div>
-            </form>
           </div>
-        </section>
-      </div>
+          {profError && <p className="rejection" role="alert">{profError}</p>}
+          <div className="profile-dialog-actions">
+            <button type="button" disabled={profSaving} onClick={() => { setProfError(""); setEditing(null); }}>Cancelar</button>
+            <button className="primary" disabled={profSaving}>{profSaving ? "Salvando…" : "Salvar profissional"}</button>
+          </div>
+        </form>
+      </FormDialog>
     )}
     {catalogue.isPending ? <Empty>Carregando profissionais…</Empty> : catalogue.isError ? <Empty>{catalogue.error.message}</Empty> :
       catalogue.data.length === 0 ? <Empty>Nenhum profissional cadastrado.</Empty> :
@@ -1200,7 +1212,7 @@ export function BoardAdministration({
       </div>
     </form>
     </FormDialog>}
-    {boards.isPending ? <Empty>Carregando quadros…</Empty> : boards.isError ? <Empty>Não foi possível carregar os quadros.</Empty> : <div className="board-admin-list">{(boards.data ?? []).map((board) => {
+    {boards.isPending ? <Empty>Carregando quadros…</Empty> : boards.isError ? <Empty>Não foi possível carregar os quadros.</Empty> : (boards.data?.length ?? 0) === 0 ? <Empty>Nenhum quadro disponível.</Empty> : <div className="board-admin-list">{(boards.data ?? []).map((board) => {
       const memberIdsSet = new Set(board.members.map((m) => m.id));
       const extraProfs = (board.order_professionals ?? []).filter((p) => !p.user_id || !memberIdsSet.has(p.user_id));
       const accessEntries = [
@@ -1274,6 +1286,5 @@ export function BoardAdministration({
       </div>
     </article>;
     })}</div>}
-    {(boards.data?.length ?? 0) === 0 && <Empty>Nenhum quadro disponível.</Empty>}
   </section>;
 }

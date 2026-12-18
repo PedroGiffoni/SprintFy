@@ -31,3 +31,45 @@
   color: inherit;
 }
 .operation-success::backdrop { background: transparent; pointer-events: none; }
+
+.operation-error-toast {
+  position: fixed;
+  z-index: var(--z-toast, 500);
+  inset: 16px 16px auto auto;
+  margin: 0;
+  width: min(460px, calc(100vw - 32px));
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid hsl(var(--error-text, 0 72% 45%) / 0.45);
+  border-left: 4px solid hsl(var(--error-text, 0 72% 45%));
+  border-radius: 10px;
+  background: hsl(var(--card));
+  color: hsl(var(--error-text, 0 72% 45%));
+  box-shadow: var(--shadow-lg);
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.operation-error-toast::backdrop {
+  background: transparent;
+  pointer-events: none;
+}
+
+.operation-error-toast button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: hsl(var(--foreground));
+  flex-shrink: 0;
+  cursor: pointer;
+}

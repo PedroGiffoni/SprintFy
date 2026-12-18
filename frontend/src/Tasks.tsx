@@ -29,7 +29,7 @@ import {
   useDismissiblePopover,
 } from "./taskQueries";
 import { activityLabel, hourInput } from "./types";
-import { AlertCircle, AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, BarChart3, BellRing, CalendarDays, Check, CheckCircle2, CheckSquare, Circle, Columns3, Eye, EyeOff, GitBranchPlus, GripVertical, Link2, ListChecks, MoreHorizontal, Paperclip, Pencil, Plus, Share2, Table2, Trash2, UserPlus, UserRound, X } from "lucide-react";
+import { AlertCircle, AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, BarChart3, BellRing, CalendarDays, Check, CheckCircle2, CheckSquare, Circle, Columns3, Eye, EyeOff, GitBranchPlus, GripVertical, Link2, ListChecks, MoreHorizontal, Paperclip, Pencil, Plus, Save, Share2, Table2, Trash2, UserPlus, UserRound, X } from "lucide-react";
 import { useMemo, useState, useEffect, useId, useRef } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
@@ -136,6 +136,7 @@ export function TaskList({
       <ModalDialog
         open={creating}
         ariaLabel="Nova atividade"
+        focusKey={creating ? "create-task" : undefined}
         className="planner-modal jira-modal"
         onRequestClose={() => void requestCloseCreate()}
       >
@@ -536,15 +537,17 @@ function CreateTaskForm({
       submitLabel={createdTask ? "Reenviar itens pendentes" : undefined}
       submit={async (values) => {
         setFormError("");
+        let savedParent = createdTask;
         try {
           await run(
             async () => {
-              let parent = createdTask;
+              let parent = savedParent;
               if (!parent) {
                 parent = await api<Task>("/tasks", "POST", {
                   ...values,
                   ...(initialStatus ? { status: initialStatus } : {}),
                 });
+                savedParent = parent;
                 setCreatedTask(parent);
               } else {
                 const { estimate_policy: _ignored, ...rest } = values as Record<string, unknown>;
@@ -553,6 +556,7 @@ function CreateTaskForm({
                   ...rest,
                   version: parent.version,
                 });
+                savedParent = parent;
                 setCreatedTask(parent);
               }
 
@@ -607,8 +611,8 @@ function CreateTaskForm({
           await queryClient.invalidateQueries({ queryKey: ["tasks"] });
           const msg = (err as Error).message || "Não foi possível salvar a atividade.";
           setFormError(
-            createdTask
-              ? `Card pai (${activityLabel(createdTask.activity_number)}) já foi salvo, mas um item falhou: ${msg}`
+            savedParent
+              ? `Card pai (${activityLabel(savedParent.activity_number)}) já foi salvo, mas um item falhou: ${msg}`
               : msg,
           );
         }
@@ -752,13 +756,34 @@ function TaskFormFields({
     setLabels(task?.labels ?? []);
     setChecklist(task?.checklist ?? []);
     setSelectedSprintIds(task ? taskSprintIds(task) : []);
-    if (task) reset(buildDefaults());
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [task?.id, task?.version]);
+    if (task) {
+      reset({
+        title: task.title,
+        description: task.description ?? "",
+        orderId: String(lockedOrderId),
+        projectId: String(existingProject?.id ?? ""),
+        report_service: task.report_service ?? "",
+        supplier_id: task.supplier_id?.toString() ?? (selfAssigned ? String(suppliers[0]?.id ?? "") : ""),
+        assignee_user_id: task.assignee_user_id?.toString() ?? "",
+        sprint_id: task.sprint_id ? String(task.sprint_id) : "",
+        due: task.due ?? "",
+        planned_start: task.planned_start ?? "",
+        priority: normalizePriority(task.priority),
+        work_type: task.work_type ?? "task",
+        parent_id: task.parent_id?.toString() ?? "",
+      });
+    }
+  }, [task, lockedOrderId, existingProject?.id, selfAssigned, suppliers, reset]);
+
+  const hasLocalFormExtras =
+    JSON.stringify(labels) !== JSON.stringify(task?.labels ?? []) ||
+    JSON.stringify(checklist) !== JSON.stringify(task?.checklist ?? []) ||
+    JSON.stringify(selectedSprintIds) !== JSON.stringify(task ? taskSprintIds(task) : []) ||
+    (!task && estimatePolicy !== "absent");
 
   useEffect(() => {
-    onDirtyChange?.(isDirty);
-  }, [onDirtyChange, isDirty]);
+    onDirtyChange?.(isDirty || hasLocalFormExtras);
+  }, [onDirtyChange, isDirty, hasLocalFormExtras]);
 
   const orderId = watch("orderId");
   const selectedProjectId = watch("projectId");
@@ -841,7 +866,7 @@ function TaskFormFields({
                 aria-pressed={active}
                 onClick={() => toggleSprintId(sprint.id)}
                 style={sprintColorStyle(sprint.color)}
-                title={`${sprint.name} (${sprint.starts} a ${sprint.ends})`}
+                title={`${sprint.name} (${formatDatePtBr(sprint.starts)} a ${formatDatePtBr(sprint.ends)})`}
               >
                 {active && <Check size={14} aria-hidden="true" />} {sprint.name}
               </button>
@@ -1435,7 +1460,7 @@ function AssigneeQuickMenu({
             autoFocus
             onChange={(event) => setSearch(event.target.value)}
           />
-          <div className="assignee-menu-list">
+          <div className="assignee-menu-list" role="menu" aria-label="Lista de profissionais">
             <button
               type="button"
               role="menuitem"
@@ -2002,7 +2027,7 @@ export function Board({
     if (filteredTasks.length > 5000) throw new Error("Exporte até 5.000 cards por vez; refine os filtros do calendário.");
     await downloadPost("/calendar.ics", { task_ids: filteredTasks.map((task) => task.id) });
   });
-  const sliceOptions = sliceBy === "status" ? columns.map((column) => ({ value: column.key, label: column.title })) : sliceBy === "supplier" ? boardSuppliers.map((supplier) => ({ value: String(supplier.id), label: supplier.name })) : sliceBy === "sprint" ? Array.from(new Set(allTasks.flatMap((task) => taskSprintIds(task)))).map((id) => ({ value: String(id), label: sprints.find((s) => s.id === id)?.name ?? `Sprint ${id}` })) : sliceBy === "priority" ? PRIORITIES.map((item) => ({ value: String(item.value), label: item.label })) : sliceBy === "approval" ? Array.from(new Set(allTasks.map((task) => task.approval))).map((approval) => ({ value: approval, label: approval })) : sliceBy === "label" ? Array.from(new Set(allTasks.flatMap((task) => task.labels?.map((label) => label.text) ?? []))).map((label) => ({ value: label, label })) : sliceBy === "report_project" ? Array.from(new Set(allTasks.map((task) => task.report_project).filter((value): value is string => Boolean(value)))).map((value) => ({ value, label: value })) : [];
+  const sliceOptions = sliceBy === "status" ? columns.map((column) => ({ value: column.key, label: column.title })) : sliceBy === "supplier" ? boardSuppliers.map((supplier) => ({ value: String(supplier.id), label: supplier.name })) : sliceBy === "sprint" ? Array.from(new Set(allTasks.flatMap((task) => taskSprintIds(task)))).map((id) => ({ value: String(id), label: sprints.find((s) => s.id === id)?.name ?? `Sprint ${id}` })) : sliceBy === "priority" ? PRIORITIES.map((item) => ({ value: String(item.value), label: item.label })) : sliceBy === "approval" ? Array.from(new Set(allTasks.map((task) => task.approval))).map((approval) => ({ value: approval, label: approvals[approval] ?? approval })) : sliceBy === "label" ? Array.from(new Set(allTasks.flatMap((task) => task.labels?.map((label) => label.text) ?? []))).map((label) => ({ value: label, label })) : sliceBy === "report_project" ? Array.from(new Set(allTasks.map((task) => task.report_project).filter((value): value is string => Boolean(value)))).map((value) => ({ value, label: value })) : [];
   const customFieldMap = new Map<string, { key: string; label: string }>();
   for (const task of allTasks) for (const field of task.fields) customFieldMap.set(field.id, { key: field.id, label: field.label });
   const availableFields: { key: string; label: string }[] = [
@@ -2072,14 +2097,27 @@ export function Board({
             ["calendar", "Calendário", CalendarDays],
             ["charts", "Gráficos", BarChart3],
           ] as const
-        ).map(([key, label, Icon]) => (
+        ).map(([key, label, Icon], index, items) => (
           <button
             key={key}
             type="button"
             role="tab"
+            tabIndex={layout === key ? 0 : -1}
             aria-selected={layout === key}
             className={"plan-view-pill" + (layout === key ? " active" : "")}
             onClick={() => setLayout(key)}
+            onKeyDown={(event) => {
+              let nextIndex = -1;
+              if (event.key === "ArrowRight") nextIndex = (index + 1) % items.length;
+              else if (event.key === "ArrowLeft") nextIndex = (index - 1 + items.length) % items.length;
+              else if (event.key === "Home") nextIndex = 0;
+              else if (event.key === "End") nextIndex = items.length - 1;
+              if (nextIndex < 0) return;
+              event.preventDefault();
+              setLayout(items[nextIndex][0]);
+              const buttons = event.currentTarget.parentElement?.querySelectorAll<HTMLElement>('[role="tab"]');
+              buttons?.[nextIndex]?.focus();
+            }}
           >
             <Icon size={15} aria-hidden="true" /> {label}
           </button>
@@ -2209,7 +2247,7 @@ export function Board({
                   setCreating(true);
                 }}
                 count={columnTasks.length}
-                summary={sumBy === "estimated_minutes" ? `${(columnTasks.reduce((sum, task) => sum + task.estimated_minutes, 0) / 60).toFixed(1)} h previstas` : sumBy === "used_minutes" ? `${(columnTasks.reduce((sum, task) => sum + task.used_minutes, 0) / 60).toFixed(1)} h utilizadas` : sumBy === "cost_cents" && account.role !== "supplier" && account.permissions.includes("view_financial") ? new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(columnTasks.reduce((sum, task) => sum + (task.cost_cents ?? 0), 0) / 100) : sumBy === "count" ? `${columnTasks.length} cards` : ""}
+                summary={sumBy === "estimated_minutes" ? `${new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(columnTasks.reduce((sum, task) => sum + task.estimated_minutes, 0) / 60)} h previstas` : sumBy === "used_minutes" ? `${new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(columnTasks.reduce((sum, task) => sum + task.used_minutes, 0) / 60)} h utilizadas` : sumBy === "cost_cents" && account.role !== "supplier" && account.permissions.includes("view_financial") ? new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(columnTasks.reduce((sum, task) => sum + (task.cost_cents ?? 0), 0) / 100) : sumBy === "count" ? `${columnTasks.length} cards` : ""}
               >
                 {
                   <SortableContext
@@ -2341,7 +2379,7 @@ export function Board({
                               )
                             }
                             style={sprintColorStyle(sprint.color)}
-                            title={`${sprint.name} (${sprint.starts} a ${sprint.ends})`}
+                            title={`${sprint.name} (${formatDatePtBr(sprint.starts)} a ${formatDatePtBr(sprint.ends)})`}
                           >
                             {active && <Check size={14} aria-hidden="true" />} {sprint.name}
                           </button>
@@ -2477,11 +2515,25 @@ export function TaskDetail({
   const [statusModalSprintIds, setStatusModalSprintIds] = useState<number[]>([]);
   const [reopenPromptStatus, setReopenPromptStatus] = useState<string | null>(null);
   const [rejectPromptOpen, setRejectPromptOpen] = useState(false);
+  const [unsavedCloseOpen, setUnsavedCloseOpen] = useState(false);
+  const [savingAll, setSavingAll] = useState(false);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState("");
   const [editingDesc, setEditingDesc] = useState(false);
   const [descDraft, setDescDraft] = useState("");
+  const [supplierDraft, setSupplierDraft] = useState<number | null>(null);
+  const [priorityDraft, setPriorityDraft] = useState<number>(3);
+  const [sprintIdsDraft, setSprintIdsDraft] = useState<number[]>([]);
+  const [projectIdDraft, setProjectIdDraft] = useState<number | null>(null);
+  const [serviceDraft, setServiceDraft] = useState("");
+  const [plannedStartDraft, setPlannedStartDraft] = useState("");
+  const [dueDraft, setDueDraft] = useState("");
+  const [labelsDraft, setLabelsDraft] = useState<TaskLabel[]>([]);
+  const [checklistDraft, setChecklistDraft] = useState<ChecklistItem[]>([]);
   const [newLabelText, setNewLabelText] = useState("");
+  const [chatDraft, setChatDraft] = useState("");
+  const [hoursDirty, setHoursDirty] = useState(false);
+  const [fieldBuilderDirty, setFieldBuilderDirty] = useState(false);
   const [showChecklist, setShowChecklist] = useState(false);
   const [showAttachments, setShowAttachments] = useState(false);
   const [showPlanning, setShowPlanning] = useState(false);
@@ -2496,10 +2548,13 @@ export function TaskDetail({
   useEffect(() => {
     setActionError("");
     setEditingTitle(false);
-    setTitleDraft("");
     setEditingDesc(false);
     setEditingFields(false);
     setNewLabelText("");
+    setChatDraft("");
+    setHoursDirty(false);
+    setFieldBuilderDirty(false);
+    setUnsavedCloseOpen(false);
     setPendingCompletion(false);
     setPendingStatusMove(null);
     setReopenPromptStatus(null);
@@ -2511,8 +2566,29 @@ export function TaskDetail({
     setMoreMenuOpen(false);
   }, [identity]);
 
+  useEffect(() => {
+    const source = detail.data;
+    if (!source) return;
+    setTitleDraft(source.title);
+    setDescDraft(source.description ?? "");
+    setSupplierDraft(source.supplier_id ?? null);
+    setPriorityDraft(normalizePriority(source.priority));
+    setSprintIdsDraft(taskSprintIds(source));
+    setProjectIdDraft(source.project_id ?? null);
+    setServiceDraft(source.report_service ?? "");
+    setPlannedStartDraft(source.planned_start ?? "");
+    setDueDraft(source.due ?? "");
+    setLabelsDraft(source.labels ?? []);
+    setChecklistDraft(source.checklist ?? []);
+    setNewLabelText("");
+  }, [detail.data]);
+
   const anyDialogOverlayOpen =
-    pendingCompletion || Boolean(pendingStatusMove) || Boolean(reopenPromptStatus) || rejectPromptOpen;
+    pendingCompletion ||
+    unsavedCloseOpen ||
+    Boolean(pendingStatusMove) ||
+    Boolean(reopenPromptStatus) ||
+    rejectPromptOpen;
 
   useEffect(() => {
     const taskData = detail.data;
@@ -2532,13 +2608,50 @@ export function TaskDetail({
     return () => window.removeEventListener("keydown", onShiftC);
   }, [detail.data, account.permissions, editingTitle, editingDesc, editingFields, anyDialogOverlayOpen]);
 
-  const hasUnsavedChanges = editingTitle || editingDesc || editingFields;
-  const requestCloseDetail = async () => {
-    if (hasUnsavedChanges && !await confirmAction("Descartar alterações não salvas desta atividade?")) return;
+  const loadedTask = detail.data;
+  const loadedSprintIds = loadedTask ? taskSprintIds(loadedTask) : [];
+  const titleChanged = Boolean(loadedTask) && titleDraft.trim() !== loadedTask!.title;
+  const descChanged = Boolean(loadedTask) && descDraft.trim() !== (loadedTask!.description ?? "").trim();
+  const supplierChanged = Boolean(loadedTask) && supplierDraft !== (loadedTask!.supplier_id ?? null);
+  const priorityChanged = Boolean(loadedTask) && priorityDraft !== normalizePriority(loadedTask!.priority);
+  const sprintsChanged = Boolean(loadedTask) && JSON.stringify(sprintIdsDraft) !== JSON.stringify(loadedSprintIds);
+  const projectChanged = Boolean(loadedTask) && projectIdDraft !== (loadedTask!.project_id ?? null);
+  const serviceChanged = Boolean(loadedTask) && serviceDraft !== (loadedTask!.report_service ?? "");
+  const plannedStartChanged = Boolean(loadedTask) && plannedStartDraft !== (loadedTask!.planned_start ?? "");
+  const dueChanged = Boolean(loadedTask) && dueDraft !== (loadedTask!.due ?? "");
+  const scheduleChanged = plannedStartChanged || dueChanged;
+  const labelsChanged = Boolean(loadedTask) && JSON.stringify(labelsDraft) !== JSON.stringify(loadedTask!.labels ?? []);
+  const checklistChanged = Boolean(loadedTask) && JSON.stringify(checklistDraft) !== JSON.stringify(loadedTask!.checklist ?? []);
+
+  const hasCardFieldChanges =
+    titleChanged ||
+    descChanged ||
+    supplierChanged ||
+    priorityChanged ||
+    sprintsChanged ||
+    projectChanged ||
+    serviceChanged ||
+    scheduleChanged ||
+    labelsChanged ||
+    checklistChanged;
+
+  const hasUnsavedChanges =
+    hasCardFieldChanges ||
+    editingFields ||
+    Boolean(newLabelText.trim()) ||
+    Boolean(chatDraft.trim()) ||
+    hoursDirty ||
+    fieldBuilderDirty;
+
+  const requestCloseDetail = () => {
+    if (hasUnsavedChanges) {
+      setUnsavedCloseOpen(true);
+      return;
+    }
     close();
   };
 
-  if (!detail.data)
+  if (!loadedTask)
     return (
       <ModalDialog open={true} ariaLabel="Carregando atividade" focusKey={identity} onRequestClose={close}>
         <div className="jira-modal-topbar">
@@ -2552,14 +2665,14 @@ export function TaskDetail({
         </div>
       </ModalDialog>
     );
-  const task = detail.data;
-  const runDetailAction = async (action: () => Promise<unknown>) => {
+  const task = loadedTask;
+  const runDetailAction: Run = async (action, options) => {
     setActionError("");
     try {
       await run(action, { rethrow: true });
     } catch (error) {
       setActionError((error as Error).message || "Não foi possível concluir a operação.");
-      throw error;
+      if (options?.rethrow) throw error;
     }
   };
   const canConfigure =
@@ -2579,20 +2692,22 @@ export function TaskDetail({
     .sort((a, b) => a.view_order - b.view_order);
   const currentSprintIds = taskSprintIds(task);
   const sprintById = new Map(allSprints.map((s) => [s.id, s]));
-  const availableToAdd = allSprints.filter((s) => !currentSprintIds.includes(s.id));
+  const availableToAdd = allSprints.filter((s) => !sprintIdsDraft.includes(s.id));
   const canEditSprints = task.status !== "done";
   const requiresAtLeastOne = columnRequiresSprint(task.status);
-  const saveSprints = (nextIds: number[]) =>
-    void runDetailAction(async () => {
-      await api(`/tasks/${identity}/sprints`, "PUT", { version: task.version, sprint_ids: nextIds });
-      await detail.refetch();
-    }).catch(() => {});
   const assignableSuppliers = (assignableQuery.data?.length ? assignableQuery.data : suppliers)
     .filter((s) => s.active || s.id === task.supplier_id);
-  const assignedSupplier = suppliers.find((s) => s.id === task.supplier_id)
-    ?? assignableSuppliers.find((s) => s.id === task.supplier_id);
-  const assignedName = task.supplier_name ?? assignedSupplier?.name ?? "Não atribuído";
-  const assignedPhoto = task.responsible_photo_url ?? assignedSupplier?.photo_url ?? null;
+  const displayedSupplierId = supplierDraft ?? task.supplier_id;
+  const assignedSupplier = suppliers.find((s) => s.id === displayedSupplierId)
+    ?? assignableSuppliers.find((s) => s.id === displayedSupplierId);
+  const assignedName =
+    (displayedSupplierId === task.supplier_id ? task.supplier_name : undefined) ??
+    assignedSupplier?.name ??
+    "Não atribuído";
+  const assignedPhoto =
+    (displayedSupplierId === task.supplier_id ? task.responsible_photo_url : undefined) ??
+    assignedSupplier?.photo_url ??
+    null;
   const ownSupplierId =
     suppliers.find((s) => s.user_id === account.id)?.id ??
     assignableSuppliers.find((s) => s.user_id === account.id)?.id;
@@ -2601,8 +2716,10 @@ export function TaskDetail({
   const canEditStartDate =
     task.status !== "done" &&
     (canEditTask || (account.role === "supplier" && ownSupplierId != null && task.supplier_id === ownSupplierId));
+  const canSaveAnyField = task.status !== "done" && (canEditTask || canEditStartDate || canEditSprints);
   const todayIso = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo" }).format(new Date());
-  const isOverdue = Boolean(task.due && task.due < todayIso && task.status !== "done");
+  const effectiveDue = dueDraft || (!dueChanged ? task.due ?? "" : "");
+  const isOverdue = Boolean(effectiveDue && effectiveDue < todayIso && task.status !== "done");
   const workTypeLabels: Record<string, string> = {
     epic: "Épico",
     story: "História",
@@ -2610,13 +2727,13 @@ export function TaskDetail({
     bug: "Bug",
     subtask: "Subtarefa",
   };
-  const visibleLabels = task.labels?.filter(
+  const visibleLabels = labelsDraft.filter(
     (label) =>
       !isDuplicateSprintLabel(
         label.text,
-        currentSprintIds.map((id) => sprintById.get(id)?.name ?? ""),
+        sprintIdsDraft.map((id) => sprintById.get(id)?.name ?? ""),
       ),
-  ) ?? [];
+  );
   const catalogOrders = workCatalog.data?.orders ?? [];
   const catalogProjects = workCatalog.data?.projects ?? [];
   const catalogServices = workCatalog.data?.services ?? [];
@@ -2624,74 +2741,149 @@ export function TaskDetail({
   const orderProjects = taskOrder
     ? catalogProjects.filter((project) => project.order_id === taskOrder.id)
     : [];
-  const buildTaskPutPayload = (overrides: Record<string, unknown>) => ({
-    version: task.version,
-    title: task.title,
-    description: task.description ?? "",
-    report_os: task.report_os ?? "",
-    report_project: task.report_project ?? "",
-    project_id: task.project_id ?? null,
-    report_service: task.report_service ?? "",
-    supplier_id: task.supplier_id,
-    assignee_user_id: task.assignee_user_id ?? null,
-    due: task.due ?? null,
-    planned_start: task.planned_start ?? null,
-    priority: normalizePriority(task.priority),
-    work_type: task.work_type ?? "task",
-    parent_id: task.parent_id ?? null,
-    labels: task.labels ?? [],
+  const buildTaskPutPayload = (base: Task, overrides: Record<string, unknown>) => ({
+    version: base.version,
+    title: base.title,
+    description: base.description ?? "",
+    report_os: base.report_os ?? "",
+    report_project: base.report_project ?? "",
+    project_id: base.project_id ?? null,
+    report_service: base.report_service ?? "",
+    supplier_id: base.supplier_id,
+    assignee_user_id: base.assignee_user_id ?? null,
+    due: base.due ?? null,
+    planned_start: base.planned_start ?? null,
+    priority: normalizePriority(base.priority),
+    work_type: base.work_type ?? "task",
+    parent_id: base.parent_id ?? null,
+    labels: base.labels ?? [],
     ...overrides,
   });
-  const saveTaskFieldPatch = (overrides: Record<string, unknown>, onSuccess?: () => void) => {
-    if (!task.report_os || !task.report_project || !task.report_service || !task.supplier_id) {
+
+  const saveAllPendingChanges = async (): Promise<boolean> => {
+    if (!hasCardFieldChanges || savingAll) return true;
+    setActionError("");
+    if (titleChanged && !titleDraft.trim()) {
+      setActionError("Informe o título da atividade antes de salvar.");
+      return false;
+    }
+    if (descChanged && !descDraft.trim()) {
+      setActionError("Informe uma descrição antes de salvar.");
+      return false;
+    }
+    if (plannedStartDraft && dueDraft && plannedStartDraft > dueDraft) {
+      setActionError("A data de início não pode ser posterior ao prazo.");
+      return false;
+    }
+    if (sprintsChanged && requiresAtLeastOne && sprintIdsDraft.length === 0) {
+      setActionError("Esta coluna exige ao menos uma sprint vinculada.");
+      return false;
+    }
+    const putPayloadNeeded =
+      canEditTask &&
+      (titleChanged || descChanged || projectChanged || serviceChanged || labelsChanged);
+    const chosenProject = orderProjects.find((p) => p.id === projectIdDraft);
+    const resolvedProjectName = chosenProject?.name ?? task.report_project ?? "";
+    const resolvedServiceName = serviceDraft || task.report_service || "";
+    const resolvedSupplierId = supplierDraft ?? task.supplier_id;
+    if (
+      putPayloadNeeded &&
+      (!task.report_os || !resolvedProjectName || !resolvedServiceName || !resolvedSupplierId)
+    ) {
       setEditingFields(true);
       setActionError("Preencha O.S., projeto, serviço e responsável nos campos estruturais antes de salvar.");
-      return;
+      return false;
     }
-    void runDetailAction(async () => {
-      await api(`/tasks/${identity}`, "PUT", buildTaskPutPayload(overrides));
-      onSuccess?.();
-      await detail.refetch();
-    }).catch(() => {});
+
+    setSavingAll(true);
+    try {
+      await runDetailAction(
+        async () => {
+          let latestTask = task;
+          if (supplierChanged && canChangeResponsible) {
+            latestTask = await api<Task>(`/tasks/${identity}/supplier`, "PUT", {
+              version: latestTask.version,
+              supplier_id: supplierDraft,
+            });
+          }
+          if (putPayloadNeeded) {
+            latestTask = await api<Task>(
+              `/tasks/${identity}`,
+              "PUT",
+              buildTaskPutPayload(latestTask, {
+                version: latestTask.version,
+                title: titleDraft.trim() || latestTask.title,
+                description: descDraft.trim() || latestTask.description,
+                project_id: projectIdDraft,
+                report_project: resolvedProjectName,
+                report_service: resolvedServiceName,
+                labels: labelsDraft,
+                priority: priorityDraft,
+                planned_start: plannedStartDraft || null,
+                due: dueDraft || null,
+                supplier_id: supplierDraft ?? latestTask.supplier_id,
+              }),
+            );
+          } else {
+            if (scheduleChanged) {
+              latestTask = await api<Task>(`/tasks/${identity}/schedule`, "PUT", {
+                version: latestTask.version,
+                planned_start: plannedStartDraft || null,
+                due: canEditTask ? (dueDraft || null) : (latestTask.due ?? null),
+              });
+            }
+            if (priorityChanged && canEditTask) {
+              latestTask = await api<Task>(`/tasks/${identity}/move`, "POST", {
+                version: latestTask.version,
+                status: latestTask.status,
+                priority: priorityDraft,
+              });
+            }
+          }
+          if (sprintsChanged && canEditSprints) {
+            latestTask = await api<Task>(`/tasks/${identity}/sprints`, "PUT", {
+              version: latestTask.version,
+              sprint_ids: sprintIdsDraft,
+            });
+          }
+          if (checklistChanged && task.status !== "done") {
+            await api<Task>(`/tasks/${identity}/checklist`, "PUT", {
+              version: latestTask.version,
+              checklist: checklistDraft,
+            });
+          }
+          setEditingTitle(false);
+          setEditingDesc(false);
+          await detail.refetch();
+        },
+        { rethrow: true },
+      );
+      return true;
+    } catch {
+      return false;
+    } finally {
+      setSavingAll(false);
+    }
   };
-  const saveInlineTitle = () => {
+
+  const applyInlineTitle = () => {
     const trimmed = titleDraft.trim();
     if (!trimmed) {
       setActionError("Informe o título da atividade.");
       return;
     }
-    if (trimmed === task.title) {
-      setEditingTitle(false);
-      return;
-    }
-    saveTaskFieldPatch({ title: trimmed }, () => setEditingTitle(false));
+    setTitleDraft(trimmed);
+    setEditingTitle(false);
   };
-  const saveScheduleFields = (nextStart: string | null, nextDue: string | null) =>
-    void runDetailAction(async () => {
-      await api(`/tasks/${identity}/schedule`, "PUT", {
-        version: task.version,
-        planned_start: nextStart,
-        due: nextDue,
-      });
-      await detail.refetch();
-    }).catch(() => {});
 
-  const saveInlineDescription = () => {
+  const applyInlineDescription = () => {
     const trimmed = descDraft.trim();
     if (!trimmed) {
-      setActionError("Informe uma descrição antes de salvar.");
+      setActionError("Informe uma descrição antes de aplicar.");
       return;
     }
-    if (!task.report_os || !task.report_project || !task.report_service || !task.supplier_id) {
-      setEditingFields(true);
-      setActionError("Preencha os campos estruturais antes de salvar a descrição.");
-      return;
-    }
-    void runDetailAction(async () => {
-      await api(`/tasks/${identity}`, "PUT", buildTaskPutPayload({ description: trimmed }));
-      setEditingDesc(false);
-      await detail.refetch();
-    }).catch(() => {});
+    setDescDraft(trimmed);
+    setEditingDesc(false);
   };
 
   return (
@@ -2700,7 +2892,7 @@ export function TaskDetail({
       className="planner-modal jira-modal"
       focusKey={identity}
       ariaLabel={"Atividade " + task.title}
-      onRequestClose={() => void requestCloseDetail()}
+      onRequestClose={requestCloseDetail}
     >
       <div className="jira-modal-topbar">
         <div className="jira-breadcrumb">
@@ -2727,6 +2919,19 @@ export function TaskDetail({
           </div>
         </div>
         <div className="jira-topbar-actions">
+          {canSaveAnyField && (
+            <>
+              {hasCardFieldChanges && <span className="jira-unsaved-badge">Alterações não salvas</span>}
+              <button
+                type="button"
+                className="jira-save-topbar-btn primary"
+                disabled={!hasCardFieldChanges || savingAll}
+                onClick={() => void saveAllPendingChanges()}
+              >
+                <Save size={15} aria-hidden="true" /> {savingAll ? "Salvando…" : "Salvar"}
+              </button>
+            </>
+          )}
           <button
             type="button"
             className="jira-icon-btn"
@@ -2738,7 +2943,7 @@ export function TaskDetail({
               void runDetailAction(async () => {
                 await api(`/tasks/${identity}/watch`, watchState.data?.watching ? "DELETE" : "PUT");
                 await watchState.refetch();
-              }).catch(() => {})
+              })
             }
           >
             {watchState.data?.watching ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
@@ -2781,7 +2986,7 @@ export function TaskDetail({
                       void runDetailAction(async () => {
                         await deleteTask(task);
                         close();
-                      }).catch(() => {});
+                      });
                     }}
                   >
                     <Trash2 size={14} aria-hidden="true" /> Excluir atividade
@@ -2790,7 +2995,7 @@ export function TaskDetail({
               </div>
             )}
           </div>
-          <button type="button" className="jira-icon-btn" onClick={() => void requestCloseDetail()} aria-label="Fechar atividade">
+          <button type="button" className="jira-icon-btn" onClick={requestCloseDetail} aria-label="Fechar atividade">
             <X size={18} aria-hidden="true" /> Fechar
           </button>
         </div>
@@ -2798,7 +3003,13 @@ export function TaskDetail({
 
       {tab === "schema" ? (
         <div className="jira-schema-wrap">
-          <FieldBuilder key={task.version} task={task} run={run} />
+          <FieldBuilder
+            key={task.version}
+            task={task}
+            boardId={account.active_board_id}
+            onDirtyChange={setFieldBuilderDirty}
+            run={runDetailAction}
+          />
         </div>
       ) : (
         <div className="jira-modal-grid">
@@ -2816,17 +3027,27 @@ export function TaskDetail({
                   onKeyDown={(event) => {
                     if (event.key === "Enter") {
                       event.preventDefault();
-                      saveInlineTitle();
+                      applyInlineTitle();
                     } else if (event.key === "Escape") {
+                      event.preventDefault();
                       event.stopPropagation();
+                      setTitleDraft(task.title);
                       setEditingTitle(false);
                     }
                   }}
                 />
                 <div className="actions" style={{ justifyContent: "flex-end", marginTop: "8px" }}>
-                  <button type="button" onClick={() => setEditingTitle(false)}>Cancelar</button>
-                  <button type="button" className="primary" disabled={!titleDraft.trim()} onClick={saveInlineTitle}>
-                    Salvar título
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTitleDraft(task.title);
+                      setEditingTitle(false);
+                    }}
+                  >
+                    Cancelar
+                  </button>
+                  <button type="button" className="primary" disabled={!titleDraft.trim()} onClick={applyInlineTitle}>
+                    Aplicar
                   </button>
                 </div>
               </div>
@@ -2837,12 +3058,9 @@ export function TaskDetail({
                     type="button"
                     className="jira-title-heading-btn"
                     title="Clique para editar o título"
-                    onClick={() => {
-                      setTitleDraft(task.title);
-                      setEditingTitle(true);
-                    }}
+                    onClick={() => setEditingTitle(true)}
                   >
-                    <span>{task.title}</span>
+                    <span>{titleDraft || task.title}</span>
                     <Pencil size={15} aria-hidden="true" />
                   </button>
                 ) : (
@@ -2858,12 +3076,9 @@ export function TaskDetail({
                   <button
                     type="button"
                     className="jira-icon-btn"
-                    onClick={() => {
-                      setDescDraft(task.description ?? "");
-                      setEditingDesc(true);
-                    }}
+                    onClick={() => setEditingDesc(true)}
                   >
-                    <Pencil size={13} aria-hidden="true" /> {task.description ? "Editar" : "Adicionar descrição"}
+                    <Pencil size={13} aria-hidden="true" /> {descDraft ? "Editar" : "Adicionar descrição"}
                   </button>
                 )}
               </div>
@@ -2871,7 +3086,7 @@ export function TaskDetail({
                 <JiraRichTextarea
                   value={descDraft}
                   onChange={setDescDraft}
-                  rows={5}
+                  rows={4}
                   maxLength={10000}
                   ariaLabel="Descrição"
                   autoFocus
@@ -2881,21 +3096,29 @@ export function TaskDetail({
                   }}
                   footer={
                     <>
-                      <button type="button" onClick={() => setEditingDesc(false)}>Cancelar</button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDescDraft(task.description ?? "");
+                          setEditingDesc(false);
+                        }}
+                      >
+                        Cancelar
+                      </button>
                       <button
                         type="button"
                         className="primary"
                         disabled={!descDraft.trim()}
-                        onClick={saveInlineDescription}
+                        onClick={applyInlineDescription}
                       >
-                        Salvar
+                        Aplicar
                       </button>
                     </>
                   }
                 />
               ) : (
                 <div className="jira-desc-display">
-                  <JiraRichContent text={task.description} placeholder="Adicionar uma descrição…" />
+                  <JiraRichContent text={descDraft} placeholder="Adicionar uma descrição…" />
                 </div>
               )}
             </div>
@@ -2926,7 +3149,7 @@ export function TaskDetail({
               <button
                 type="button"
                 className="jira-quick-pill"
-                onClick={() => setShowChecklist((prev) => !prev || (task.checklist?.length ?? 0) > 0)}
+                onClick={() => setShowChecklist((prev) => !prev || checklistDraft.length > 0)}
               >
                 <CheckSquare size={13} aria-hidden="true" /> Lista de verificação
               </button>
@@ -2944,25 +3167,17 @@ export function TaskDetail({
             <JiraAttachmentsSection
               taskId={task.id}
               readOnly={task.status === "done"}
-              run={run}
+              run={runDetailAction}
               fileInputRef={fileInputRef}
               forceOpen={showAttachments}
               onPickerCancel={() => setShowAttachments(false)}
             />
 
-            {(showChecklist || (task.checklist?.length ?? 0) > 0) && (
+            {(showChecklist || checklistDraft.length > 0) && (
               <ChecklistEditor
-                items={task.checklist ?? []}
+                items={checklistDraft}
                 disabled={task.status === "done"}
-                onChange={(nextChecklist) =>
-                  void runDetailAction(async () => {
-                    await api(`/tasks/${identity}/checklist`, "PUT", {
-                      version: task.version,
-                      checklist: nextChecklist,
-                    });
-                    await detail.refetch();
-                  }).catch(() => {})
-                }
+                onChange={setChecklistDraft}
               />
             )}
 
@@ -2973,7 +3188,7 @@ export function TaskDetail({
               suppliers={assignableSuppliers}
               selfAssigned={account.role === "supplier"}
               readOnly={task.status === "done" || (account.role !== "supplier" && !canEditTask)}
-              run={run}
+              run={runDetailAction}
               onOpenTask={onOpenTask}
               composerOpen={subtaskComposerOpen}
               onComposerOpenChange={setSubtaskComposerOpen}
@@ -2981,7 +3196,7 @@ export function TaskDetail({
 
             {account.role === "supplier" && (
               <section className="jira-section-card">
-                <HoursForm key={task.id} task={task} run={run} />
+                <HoursForm key={task.id} task={task} onDirtyChange={setHoursDirty} run={runDetailAction} />
               </section>
             )}
 
@@ -3004,7 +3219,7 @@ export function TaskDetail({
                           approved: true,
                           reason: "",
                         }),
-                      ).catch(() => {})
+                      )
                     }
                   >
                     Aprovar horas
@@ -3025,7 +3240,7 @@ export function TaskDetail({
                 key={"values" + task.version}
                 task={task}
                 account={account}
-                run={run}
+                run={runDetailAction}
               />
             )}
 
@@ -3034,7 +3249,7 @@ export function TaskDetail({
                 (task.release_ids?.length ?? 0) > 0 ||
                 (task.component_ids?.length ?? 0) > 0 ||
                 (task.links?.length ?? 0) > 0) && (
-              <CardPlanning task={task} run={run} defaultOpen={showPlanning} />
+              <CardPlanning task={task} run={runDetailAction} defaultOpen={showPlanning} />
             )}
 
             <details className="card-disclosure">
@@ -3054,11 +3269,14 @@ export function TaskDetail({
                   suppliers={suppliers}
                   task={task}
                   submit={(values) =>
-                    runDetailAction(async () => {
-                      await api("/tasks/" + identity, "PUT", values);
-                      setEditingFields(false);
-                      await detail.refetch();
-                    })
+                    runDetailAction(
+                      async () => {
+                        await api("/tasks/" + identity, "PUT", values);
+                        setEditingFields(false);
+                        await detail.refetch();
+                      },
+                      { rethrow: true },
+                    )
                   }
                 />
               </section>
@@ -3069,7 +3287,9 @@ export function TaskDetail({
               canViewHistory={account.role !== "supplier"}
               readOnly={task.status === "done"}
               shortcutEnabled={!editingTitle && !editingDesc && !editingFields && !anyDialogOverlayOpen}
-              run={run}
+              run={runDetailAction}
+              draftValue={chatDraft}
+              onDraftChange={setChatDraft}
               mentionPeople={assignableSuppliers.map((s) => ({ id: s.id, name: s.name, photo_url: s.photo_url }))}
               currentUser={{
                 name: account.display_name || account.username,
@@ -3091,6 +3311,10 @@ export function TaskDetail({
                 onChange={(e) => {
                   const status = e.target.value;
                   if (status === task.status) return;
+                  if (hasCardFieldChanges) {
+                    setActionError("Salve ou descarte as alterações antes de mover a etapa do card.");
+                    return;
+                  }
                   if (status === "done" && account.role !== "supplier") {
                     setResolutionDraft(task.resolution ?? "Done");
                     setPendingCompletion(true);
@@ -3113,7 +3337,7 @@ export function TaskDetail({
                       priority: task.priority,
                       reason: "",
                     }),
-                  ).catch(() => {});
+                  );
                 }}
               >
                 {boardColumns.map((col) => (
@@ -3146,7 +3370,7 @@ export function TaskDetail({
                 <div className="jira-info-row-val">
                   {assignedPhoto ? (
                     <img className="jira-comment-avatar sm" src={assignedPhoto} alt="" />
-                  ) : task.supplier_id ? (
+                  ) : displayedSupplierId ? (
                     <span className="jira-comment-avatar sm" style={{ background: avatarColorFor(assignedName) }}>
                       {initialsFor(assignedName)}
                     </span>
@@ -3156,17 +3380,10 @@ export function TaskDetail({
                   {canChangeResponsible ? (
                     <select
                       aria-label="Profissional responsável"
-                      value={task.supplier_id ?? ""}
-                      onChange={(event) => {
-                        const nextId = event.target.value ? Number(event.target.value) : null;
-                        void runDetailAction(async () => {
-                          await api(`/tasks/${identity}/supplier`, "PUT", {
-                            version: task.version,
-                            supplier_id: nextId,
-                          });
-                          await detail.refetch();
-                        }).catch(() => {});
-                      }}
+                      value={supplierDraft ?? ""}
+                      onChange={(event) =>
+                        setSupplierDraft(event.target.value ? Number(event.target.value) : null)
+                      }
                     >
                       <option value="">Não atribuído</option>
                       {assignableSuppliers.map((sup) => (
@@ -3183,18 +3400,9 @@ export function TaskDetail({
                 <span className="jira-info-row-label">Prioridade</span>
                 <div className="jira-info-row-val">
                   <PriorityQuickMenu
-                    priority={task.priority}
+                    priority={priorityDraft}
                     disabled={!canEditTask}
-                    onSelect={(priority) =>
-                      void runDetailAction(async () => {
-                        await api(`/tasks/${identity}/move`, "POST", {
-                          version: task.version,
-                          status: task.status,
-                          priority,
-                        });
-                        await detail.refetch();
-                      }).catch(() => {})
-                    }
+                    onSelect={setPriorityDraft}
                   />
                 </div>
               </div>
@@ -3202,12 +3410,14 @@ export function TaskDetail({
               <div className="jira-info-row">
                 <span className="jira-info-row-label">Sprints</span>
                 <div className="jira-info-row-val">
-                  {currentSprintIds.length === 0 && <span className="muted">Sem sprint vinculada</span>}
-                  {currentSprintIds.map((sid) => {
+                  {sprintIdsDraft.length === 0 && <span className="muted">Sem sprint vinculada</span>}
+                  {sprintIdsDraft.map((sid) => {
                     const sprint = sprintById.get(sid);
                     const label = sprint ? sprint.name : `Sprint #${sid}`;
-                    const title = sprint ? `${sprint.name} (${sprint.starts} a ${sprint.ends})` : label;
-                    const allowRemove = canEditSprints && (!requiresAtLeastOne || currentSprintIds.length > 1);
+                    const title = sprint
+                      ? `${sprint.name} (${formatDatePtBr(sprint.starts)} a ${formatDatePtBr(sprint.ends)})`
+                      : label;
+                    const allowRemove = canEditSprints && (!requiresAtLeastOne || sprintIdsDraft.length > 1);
                     return (
                       <span key={sid} className="planner-sprint-chip" style={sprintColorStyle(sprint?.color)} title={title}>
                         <span>{label}</span>
@@ -3217,7 +3427,9 @@ export function TaskDetail({
                             className="planner-sprint-chip-remove"
                             aria-label={`Remover ${label}`}
                             title={`Remover ${label}`}
-                            onClick={() => saveSprints(currentSprintIds.filter((id) => id !== sid))}
+                            onClick={() =>
+                              setSprintIdsDraft((prev) => prev.filter((id) => id !== sid))
+                            }
                           >
                             <X size={13} aria-hidden="true" />
                           </button>
@@ -3233,13 +3445,13 @@ export function TaskDetail({
                       onChange={(event) => {
                         const nextId = Number(event.target.value);
                         if (!nextId) return;
-                        saveSprints([...currentSprintIds, nextId]);
+                        setSprintIdsDraft((prev) => (prev.includes(nextId) ? prev : [...prev, nextId]));
                       }}
                     >
                       <option value="">+ Incluir sprint</option>
                       {availableToAdd.map((sprint) => (
                         <option key={sprint.id} value={sprint.id}>
-                          {sprint.name} ({sprint.starts} → {sprint.ends})
+                          {sprint.name} ({formatDatePtBr(sprint.starts)} → {formatDatePtBr(sprint.ends)})
                         </option>
                       ))}
                     </select>
@@ -3258,14 +3470,12 @@ export function TaskDetail({
                   {canEditTask && orderProjects.length > 0 ? (
                     <select
                       aria-label="Projeto da atividade"
-                      value={task.project_id ?? ""}
-                      onChange={(event) => {
-                        const chosen = orderProjects.find((p) => String(p.id) === event.target.value);
-                        if (!chosen) return;
-                        saveTaskFieldPatch({ project_id: chosen.id, report_project: chosen.name });
-                      }}
+                      value={projectIdDraft ?? ""}
+                      onChange={(event) =>
+                        setProjectIdDraft(event.target.value ? Number(event.target.value) : null)
+                      }
                     >
-                      {!task.project_id && <option value="">Selecione um projeto</option>}
+                      {!projectIdDraft && <option value="">Selecione um projeto</option>}
                       {orderProjects.map((project) => (
                         <option key={project.id} value={project.id}>{project.name}</option>
                       ))}
@@ -3282,16 +3492,12 @@ export function TaskDetail({
                   {canEditTask && catalogServices.length > 0 ? (
                     <select
                       aria-label="Serviço do catálogo"
-                      value={task.report_service ?? ""}
-                      onChange={(event) => {
-                        const nextService = event.target.value;
-                        if (!nextService || nextService === task.report_service) return;
-                        saveTaskFieldPatch({ report_service: nextService });
-                      }}
+                      value={serviceDraft}
+                      onChange={(event) => setServiceDraft(event.target.value)}
                     >
-                      {!task.report_service && <option value="">Selecione um serviço</option>}
-                      {task.report_service && !catalogServices.includes(task.report_service) && (
-                        <option value={task.report_service}>{task.report_service} (legado)</option>
+                      {!serviceDraft && <option value="">Selecione um serviço</option>}
+                      {serviceDraft && !catalogServices.includes(serviceDraft) && (
+                        <option value={serviceDraft}>{serviceDraft} (legado)</option>
                       )}
                       {catalogServices.map((service) => (
                         <option key={service} value={service}>{service}</option>
@@ -3310,8 +3516,8 @@ export function TaskDetail({
                     <input
                       type="date"
                       aria-label="Data de início da atividade"
-                      value={task.planned_start ?? ""}
-                      onChange={(event) => saveScheduleFields(event.target.value || null, task.due ?? null)}
+                      value={plannedStartDraft}
+                      onChange={(event) => setPlannedStartDraft(event.target.value)}
                     />
                   ) : (
                     <span>{formatDatePtBr(task.planned_start) || "Não informada"}</span>
@@ -3326,8 +3532,8 @@ export function TaskDetail({
                     <input
                       type="date"
                       aria-label="Prazo da atividade"
-                      value={task.due ?? ""}
-                      onChange={(event) => saveScheduleFields(task.planned_start ?? null, event.target.value || null)}
+                      value={dueDraft}
+                      onChange={(event) => setDueDraft(event.target.value)}
                     />
                   ) : (
                     <span>{formatDatePtBr(task.due) || "Sem prazo"}</span>
@@ -3344,7 +3550,27 @@ export function TaskDetail({
                 <div className="jira-info-row">
                   <span className="jira-info-row-label">Etiquetas</span>
                   <div className="jira-info-row-val" style={{ flexDirection: "column", alignItems: "flex-start" }}>
-                    {visibleLabels.length > 0 && <TaskLabels labels={visibleLabels} />}
+                    {visibleLabels.length > 0 && (
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                        {visibleLabels.map((label) => (
+                          <span key={label.text} className="planner-sprint-chip" style={sprintColorStyle(label.color)}>
+                            <span>{label.text}</span>
+                            {canEditTask && (
+                              <button
+                                type="button"
+                                className="planner-sprint-chip-remove"
+                                aria-label={`Remover etiqueta ${label.text}`}
+                                onClick={() =>
+                                  setLabelsDraft((prev) => prev.filter((item) => item.text !== label.text))
+                                }
+                              >
+                                <X size={13} aria-hidden="true" />
+                              </button>
+                            )}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                     {canEditTask && (
                       <div style={{ display: "flex", gap: "6px", width: "100%" }}>
                         <input
@@ -3359,12 +3585,12 @@ export function TaskDetail({
                             event.preventDefault();
                             const text = newLabelText.trim();
                             if (!text) return;
-                            if ((task.labels ?? []).some((label) => label.text.toLocaleLowerCase("pt-BR") === text.toLocaleLowerCase("pt-BR"))) {
+                            if (labelsDraft.some((label) => label.text.toLocaleLowerCase("pt-BR") === text.toLocaleLowerCase("pt-BR"))) {
                               setActionError("Esta etiqueta já está vinculada ao card.");
                               return;
                             }
-                            const nextLabels = [...(task.labels ?? []), { text, color: "#0f766e" }];
-                            saveTaskFieldPatch({ labels: nextLabels }, () => setNewLabelText(""));
+                            setLabelsDraft((prev) => [...prev, { text, color: "#0f766e" }]);
+                            setNewLabelText("");
                           }}
                         />
                         {newLabelText.trim() && (
@@ -3374,12 +3600,12 @@ export function TaskDetail({
                             onClick={() => {
                               const text = newLabelText.trim();
                               if (!text) return;
-                              if ((task.labels ?? []).some((label) => label.text.toLocaleLowerCase("pt-BR") === text.toLocaleLowerCase("pt-BR"))) {
+                              if (labelsDraft.some((label) => label.text.toLocaleLowerCase("pt-BR") === text.toLocaleLowerCase("pt-BR"))) {
                                 setActionError("Esta etiqueta já está vinculada ao card.");
                                 return;
                               }
-                              const nextLabels = [...(task.labels ?? []), { text, color: "#0f766e" }];
-                              saveTaskFieldPatch({ labels: nextLabels }, () => setNewLabelText(""));
+                              setLabelsDraft((prev) => [...prev, { text, color: "#0f766e" }]);
+                              setNewLabelText("");
                             }}
                           >
                             + Incluir
@@ -3444,6 +3670,55 @@ export function TaskDetail({
           </aside>
         </div>
       )}
+
+      <ModalDialog
+        open={unsavedCloseOpen}
+        ariaLabelledBy="unsaved-close-title"
+        className="resolution-dialog panel"
+        focusKey={unsavedCloseOpen ? "unsaved-close" : undefined}
+        busy={savingAll}
+        onRequestClose={() => setUnsavedCloseOpen(false)}
+      >
+        <span className="eyebrow">ALTERAÇÕES PENDENTES</span>
+        <h2 id="unsaved-close-title">Alterações não salvas</h2>
+        <p>
+          Você modificou informações deste card sem salvar. Deseja salvar antes de fechar?
+        </p>
+        <div className="actions">
+          <button
+            type="button"
+            data-modal-initial-focus
+            disabled={savingAll}
+            onClick={() => setUnsavedCloseOpen(false)}
+          >
+            Continuar editando
+          </button>
+          <button
+            type="button"
+            disabled={savingAll}
+            onClick={() => {
+              setUnsavedCloseOpen(false);
+              close();
+            }}
+          >
+            Descartar e fechar
+          </button>
+          {hasCardFieldChanges && task.status !== "done" && (
+            <button
+              type="button"
+              className="primary"
+              disabled={savingAll}
+              onClick={async () => {
+                const ok = await saveAllPendingChanges();
+                setUnsavedCloseOpen(false);
+                if (ok) close();
+              }}
+            >
+              {savingAll ? "Salvando…" : "Salvar e fechar"}
+            </button>
+          )}
+        </div>
+      </ModalDialog>
 
       <ModalDialog
         open={pendingCompletion}
@@ -3700,7 +3975,22 @@ function CardPlanning({ task, run, defaultOpen = false }: { task: Task; run: Run
       <details className="card-disclosure planning-links" open={defaultOpen || undefined}>
         <summary>Dependências</summary>
         <div className="card-disclosure-content">
-          {(task.links ?? []).map((link) => <div key={link.id}>{activityLabel(link.activity_number)} · {link.direction === "outgoing" ? link.type : link.type === "blocks" ? "bloqueia este card" : link.type}<button type="button" className="link" disabled={task.status === "done"} onClick={() => run(() => api(`/tasks/${task.id}/links/${link.id}`, "DELETE"))}>Remover</button></div>)}
+          {(task.links ?? []).map((link) => {
+            const relationText =
+              link.direction === "outgoing"
+                ? ({ blocks: "bloqueia este card (destino)", relates: "relacionado a", duplicates: "duplica" }[link.type] ?? link.type)
+                : ({ blocks: "bloqueia este card", relates: "relacionado a", duplicates: "duplicado por" }[link.type] ?? link.type);
+            const outgoingLabel =
+              link.direction === "outgoing"
+                ? ({ blocks: "este card bloqueia", relates: "relacionado a", duplicates: "duplica" }[link.type] ?? link.type)
+                : relationText;
+            return (
+              <div key={link.id}>
+                {activityLabel(link.activity_number)} · {outgoingLabel}
+                <button type="button" className="link" disabled={task.status === "done"} onClick={() => run(() => api(`/tasks/${task.id}/links/${link.id}`, "DELETE"))}>Remover</button>
+              </div>
+            );
+          })}
           <div className="card-form-grid">
             <Label title="Card relacionado">
               <select
@@ -3743,7 +4033,7 @@ function CardPlanning({ task, run, defaultOpen = false }: { task: Task; run: Run
     </div>
   </details>;
 }
-function HoursForm({ task, run }: { task: Task; run: Run }) {
+function HoursForm({ task, onDirtyChange, run }: { task: Task; onDirtyChange?: (dirty: boolean) => void; run: Run }) {
   const history = useInfiniteQuery({
     queryKey: ["task-hours-history", task.id, task.hours_version],
     initialPageParam: 0,
@@ -3762,6 +4052,10 @@ function HoursForm({ task, run }: { task: Task; run: Run }) {
     if (!editing) setUsed(hourInput(task.used_minutes));
     if (!editing) setComment(task.worklog_comment ?? "");
   }, [task.used_minutes, task.worklog_comment, editing]);
+  useEffect(() => {
+    const dirty = editing && (used !== hourInput(task.used_minutes) || comment !== (task.worklog_comment ?? ""));
+    onDirtyChange?.(dirty);
+  }, [editing, used, comment, task.used_minutes, task.worklog_comment, onDirtyChange]);
   return (
     <form
       className="inline-form"
@@ -3842,7 +4136,7 @@ function HoursForm({ task, run }: { task: Task; run: Run }) {
             {history.data.pages.flatMap((page) => page.items).map((entry) => (
               <li key={entry.version}>
                 <div><strong>Versão {entry.version}</strong><span>{entry.author} · {new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(new Date(entry.created_at))}</span></div>
-                <p>{entry.used_minutes / 60} h utilizadas · {entry.estimated_minutes / 60} h previstas</p>
+                <p>{hourInput(entry.used_minutes)} h utilizadas · {hourInput(entry.estimated_minutes)} h previstas</p>
                 {entry.comment ? <blockquote>{entry.comment}</blockquote> : <p className="muted">Sem comentário</p>}
               </li>
             ))}

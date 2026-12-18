@@ -1,9 +1,10 @@
-﻿import { useState } from "react";
+﻿import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { CircleCheck, ClipboardList, Clock3, TriangleAlert } from "lucide-react";
 import { Empty, Label, type Run } from "./App";
 import { api, download } from "./api";
 import { sprintListQuery } from "./sprintQueries";
+import { formatDatePtBr } from "./taskQueries";
 import { ReportFilters, type ReportCondition } from "./ReportFilters";
 import { activityLabel, money, stages } from "./types";
 import {
@@ -331,17 +332,17 @@ export function Reports({
             {onPeriodChange && (
               <>
                 <Label title="Período inicial">
-                  <input
-                    type="date"
+                  <PeriodDateInput
+                    ariaLabel="Período inicial"
                     value={starts}
-                    onChange={(event) => onPeriodChange(event.target.value, ends)}
+                    onCommit={(nextStarts) => onPeriodChange(nextStarts, ends)}
                   />
                 </Label>
                 <Label title="Período final">
-                  <input
-                    type="date"
+                  <PeriodDateInput
+                    ariaLabel="Período final"
                     value={ends}
-                    onChange={(event) => onPeriodChange(starts, event.target.value)}
+                    onCommit={(nextEnds) => onPeriodChange(starts, nextEnds)}
                   />
                 </Label>
               </>
@@ -432,6 +433,46 @@ const AGILE_STATUS_COLORS: Record<string, string> = {
 };
 const AGILE_FALLBACK_COLORS = ["#1e40af", "#16a34a", "#d97706", "#7c3aed", "#0284c7", "#dc2626", "#475569"];
 
+function PeriodDateInput({
+  ariaLabel,
+  value,
+  onCommit,
+}: {
+  ariaLabel: string;
+  value: string;
+  onCommit: (next: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => {
+    setDraft(value);
+  }, [value]);
+  const commit = () => {
+    const trimmed = draft.trim();
+    if (!trimmed) {
+      if (value) onCommit("");
+      return;
+    }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed) && Number(trimmed.slice(0, 4)) >= 1900 && trimmed !== value) {
+      onCommit(trimmed);
+    }
+  };
+  return (
+    <input
+      type="date"
+      aria-label={ariaLabel}
+      value={draft}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          commit();
+        }
+      }}
+    />
+  );
+}
+
 function AgileReports({
   activeBoardId,
   orderId,
@@ -474,10 +515,10 @@ function AgileReports({
   });
   return <section className="panel agile-reports">
     <div className="section-title"><div><span className="eyebrow">ANÁLISES ÁGEIS</span><h2>Relatórios da sprint</h2><p className="muted">Cards e horas referentes à O.S. e ao período filtrados no topo.</p></div>
-      <Label title="Sprint analisada"><select value={selected} onChange={(event) => setSelection(event.target.value)}><option value="all">Todas as sprints</option>{available.map((row) => <option key={row.id} value={row.id}>{row.name} ({row.starts} → {row.ends})</option>)}</select></Label>
+      <Label title="Sprint analisada"><select value={selected} onChange={(event) => setSelection(event.target.value)}><option value="all">Todas as sprints</option>{available.map((row) => <option key={row.id} value={row.id}>{row.name} ({formatDatePtBr(row.starts)} → {formatDatePtBr(row.ends)})</option>)}</select></Label>
     </div>
     {sprints.isPending ? <Empty>Carregando sprints…</Empty> : sprints.isError ? <p role="alert" className="rejection">{sprints.error.message}</p> : !selected ? <Empty>Cadastre uma sprint para gerar os relatórios.</Empty> : report.isPending ? <Empty>Carregando análise…</Empty> : report.isError ? <p role="alert" className="rejection">{report.error.message}</p> : report.data && <>
-      <p className="muted">{report.data.sprint.name}{report.data.sprint.starts ? ` (${report.data.sprint.starts} — ${report.data.sprint.ends})` : ""} · Dados filtrados pela O.S. e período selecionados.</p>
+      <p className="muted">{report.data.sprint.name}{report.data.sprint.starts ? ` (${formatDatePtBr(report.data.sprint.starts)} — ${formatDatePtBr(report.data.sprint.ends)})` : ""} · Dados filtrados pela O.S. e período selecionados.</p>
       <div className="agile-summary-grid"><article><small>Cards comprometidos</small><strong>{report.data.summary.committed_cards}</strong></article><article><small>Cards concluídos</small><strong>{report.data.summary.completed_cards}</strong></article><article><small>Conclusão</small><strong>{report.data.summary.completion_percent}%</strong></article><article><small>Horas utilizadas</small><strong>{report.data.summary.used_hours ?? 0}h</strong></article></div>
       {((report.data.by_status?.length ?? 0) > 0 || (report.data.by_supplier?.length ?? 0) > 0 || (report.data.by_sprint?.length ?? 0) > 0) && (
         <div className="agile-visual-grid">

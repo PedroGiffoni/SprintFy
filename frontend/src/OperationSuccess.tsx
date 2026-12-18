@@ -33,3 +33,24 @@ export function OperationSuccess({ onDismiss }: { onDismiss: () => void }) {
     document.body,
   );
 }
+
+export function OperationError({ message, onDismiss }: { message: string; onDismiss: () => void }) {
+  const card = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = card.current;
+    if (!element) return;
+    element.showPopover?.();
+    return () => {
+      if (element.hidePopover && element.matches(":popover-open")) element.hidePopover();
+    };
+  }, []);
+  return createPortal(
+    <div ref={card} popover="manual" className="operation-error-toast" role="alert" aria-live="assertive" aria-atomic="true">
+      <span>{message}</span>
+      <button type="button" aria-label="Fechar aviso" onClick={onDismiss}>
+        <X size={18} aria-hidden="true" />
+      </button>
+    </div>,
+    document.body,
+  );
+}

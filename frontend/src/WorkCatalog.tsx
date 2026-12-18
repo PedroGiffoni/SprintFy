@@ -1,9 +1,9 @@
 import { confirmAction } from "./confirmAction";
 import { useState, type FormEvent } from "react";
-import { X } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 import { Label } from "./App";
+import { FormDialog } from "./FormDialog";
 
 export type WorkOrder = { id: number; code: string; name: string };
 export type WorkProject = { id: number; name: string; order_id: number };
@@ -21,6 +21,7 @@ export function WorkCatalog({ kind, canManage }: { kind: "orders" | "projects"; 
   const queryClient = useQueryClient();
   const catalog = useWorkCatalog();
   const [editing, setEditing] = useState<WorkOrder | WorkProject | "new" | null>(null);
+  const [formDirty, setFormDirty] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const isOrder = kind === "orders";
@@ -45,6 +46,7 @@ export function WorkCatalog({ kind, canManage }: { kind: "orders" | "projects"; 
         await queryClient.invalidateQueries({ queryKey: ["boards"] });
         await queryClient.invalidateQueries({ queryKey: ["professionals"] });
       }
+      setFormDirty(false);
       setEditing(null);
     } catch (failure) {
       setError((failure as Error).message);
@@ -63,10 +65,21 @@ export function WorkCatalog({ kind, canManage }: { kind: "orders" | "projects"; 
     void mutate(currentId, currentId === undefined ? "POST" : "PUT", data);
   };
 
+  const closeEditor = async () => {
+    if (busy) return;
+    if (formDirty) {
+      const ok = await confirmAction("As alterações feitas no formulário ainda não foram salvas. Descartar?");
+      if (!ok) return;
+    }
+    setFormDirty(false);
+    setEditing(null);
+    setError("");
+  };
+
   return (
     <section className="panel">
       <div className="page-intro">
-        {canManage && <button className="primary" type="button" disabled={busy || catalog.isPending || catalog.isError || (!isOrder && orders.length === 0)} onClick={() => { setError(""); setEditing("new"); }}>
+        {canManage && <button className="primary" type="button" disabled={busy || catalog.isPending || catalog.isError || (!isOrder && orders.length === 0)} onClick={() => { setError(""); setFormDirty(false); setEditing("new"); }}>
           {isOrder ? "Nova O.S." : "Novo projeto"}
         </button>}
       </div>
@@ -74,88 +87,49 @@ export function WorkCatalog({ kind, canManage }: { kind: "orders" | "projects"; 
       {catalog.isError && <p role="alert">{catalog.error.message}</p>}
       {error && !editing && <p className="rejection" role="alert">{error}</p>}
       {canManage && editing && (
-        <div
-          className="planner-modal-backdrop"
-          onClick={(event) => {
-            if (event.target === event.currentTarget && !busy) {
-              setEditing(null);
-              setError("");
-            }
-          }}
+        <FormDialog
+          title={current ? (isOrder ? "Editar O.S." : "Editar projeto") : isOrder ? "Cadastrar O.S." : "Cadastrar projeto"}
+          description={isOrder ? "Informe o código e o nome da Ordem de Serviço." : "Selecione a O.S. vinculada e o nome do projeto."}
+          onDismiss={() => void closeEditor()}
+          busy={busy}
         >
-          <section
-            className="planner-modal"
-            style={{ width: "min(580px, 100%)" }}
-            role="dialog"
-            aria-modal="true"
-            aria-label={current ? (isOrder ? "Editar O.S." : "Editar projeto") : isOrder ? "Cadastrar O.S." : "Cadastrar projeto"}
-            onKeyDown={(event) => {
-              if (event.key === "Escape" && !busy) {
-                setEditing(null);
-                setError("");
-              }
-            }}
-          >
-            <div className="planner-modal-topbar">
-              <div className="planner-modal-topbar-left">
-                <span className="eyebrow">{isOrder ? "ORDENS DE SERVIÇO" : "PROJETOS"}</span>
-                <strong>{current ? (isOrder ? "Editar O.S." : "Editar projeto") : isOrder ? "Cadastrar O.S." : "Cadastrar projeto"}</strong>
-              </div>
+          <form key={currentId ?? "new"} className="card-editor" onChange={() => setFormDirty(true)} onSubmit={save}>
+            <div className="form-grid" style={{ gridTemplateColumns: "1fr" }}>
+              {isOrder ? (
+                <Label title="Código">
+                  <input name="code" defaultValue={current && "code" in current ? current.code : ""} required maxLength={80} autoFocus />
+                </Label>
+              ) : (
+                <Label title="O.S.">
+                  <select name="order_id" defaultValue={current && "order_id" in current ? current.order_id : ""} required autoFocus>
+                    <option value="">Selecione uma O.S.</option>
+                    {orders.map((order) => (
+                      <option key={order.id} value={order.id}>
+                        {orderName(order.id)}
+                      </option>
+                    ))}
+                  </select>
+                </Label>
+              )}
+              <Label title="Nome">
+                <input name="name" defaultValue={current?.name ?? ""} required maxLength={isOrder ? 160 : 200} />
+              </Label>
+            </div>
+            {error && <p className="form-dialog-error" role="alert">{error}</p>}
+            <div className="profile-dialog-actions">
+              <button className="primary" disabled={busy}>
+                {busy ? "Salvando…" : "Salvar"}
+              </button>
               <button
                 type="button"
-                aria-label="Fechar"
                 disabled={busy}
-                onClick={() => {
-                  setEditing(null);
-                  setError("");
-                }}
+                onClick={() => void closeEditor()}
               >
-                <X size={18} aria-hidden="true" /> Fechar
+                Cancelar
               </button>
             </div>
-            <div style={{ padding: "22px 24px", overflowY: "auto" }}>
-              {error && <p className="rejection" role="alert" style={{ marginBottom: "12px" }}>{error}</p>}
-              <form key={currentId ?? "new"} className="card-editor" onSubmit={save}>
-                <div className="form-grid" style={{ gridTemplateColumns: "1fr" }}>
-                  {isOrder ? (
-                    <Label title="Código">
-                      <input name="code" defaultValue={current && "code" in current ? current.code : ""} required maxLength={80} autoFocus />
-                    </Label>
-                  ) : (
-                    <Label title="O.S.">
-                      <select name="order_id" defaultValue={current && "order_id" in current ? current.order_id : ""} required autoFocus>
-                        <option value="">Selecione uma O.S.</option>
-                        {orders.map((order) => (
-                          <option key={order.id} value={order.id}>
-                            {orderName(order.id)}
-                          </option>
-                        ))}
-                      </select>
-                    </Label>
-                  )}
-                  <Label title="Nome">
-                    <input name="name" defaultValue={current?.name ?? ""} required maxLength={isOrder ? 160 : 200} />
-                  </Label>
-                </div>
-                <div className="actions" style={{ justifyContent: "flex-end", marginTop: "8px" }}>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => {
-                      setEditing(null);
-                      setError("");
-                    }}
-                  >
-                    Cancelar
-                  </button>
-                  <button className="primary" disabled={busy}>
-                    {busy ? "Salvando…" : "Salvar"}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </section>
-        </div>
+          </form>
+        </FormDialog>
       )}
       {catalog.data && (rows.length === 0 ? <p>Nenhum cadastro disponível.{!isOrder && orders.length === 0 && " Cadastre uma O.S. primeiro."}</p>
         : <div className="table-wrap"><table>
@@ -164,7 +138,7 @@ export function WorkCatalog({ kind, canManage }: { kind: "orders" | "projects"; 
             <tbody>{rows.map((row) => <tr key={row.id}>
               <td>{row.name}</td><td>{"code" in row ? row.code : orderName(row.order_id)}</td>
               {canManage && <td><div className="actions">
-                <button type="button" disabled={busy} aria-label={`Editar ${row.name}`} onClick={() => { setError(""); setEditing(row); }}>Editar</button>
+                <button type="button" disabled={busy} aria-label={`Editar ${row.name}`} onClick={() => { setError(""); setFormDirty(false); setEditing(row); }}>Editar</button>
                 <button type="button" className="danger" disabled={busy} aria-label={`Excluir ${row.name}`} onClick={async () => {
                   if (await confirmAction(`Excluir “${row.name}” do catálogo?`)) void mutate(row.id, "DELETE");
                 }}>Excluir</button>

@@ -145,7 +145,7 @@ export function AutomationFlowBuilder({ rule, setRule, actions, setActions, enab
     </header>
 
     <div className="automation-studio-workspace">
-      <main className="automation-flow-canvas" aria-label="Fluxo da automação">
+      <section className="automation-flow-canvas" aria-label="Fluxo da automação">
         <div className="automation-flow-column">
           <button type="button" className="automation-flow-node trigger" onClick={() => setPane("trigger")}>
             <span className="automation-node-icon"><Zap size={18} /></span><span><small>QUANDO</small><strong>{triggerOptions.find(([key]) => key === rule.trigger)?.[1] ?? "Escolher gatilho"}</strong>{rule.trigger === "scheduled_daily" && <em>{rule.schedule_frequency === "weekly" ? "Semanal" : "Diariamente"} · {rule.schedule_time} UTC</em>}</span><Settings2 size={16} className="automation-node-edit" />
@@ -165,7 +165,7 @@ export function AutomationFlowBuilder({ rule, setRule, actions, setActions, enab
           <button type="button" className="automation-add-step" onClick={openNewAction} disabled={actions.length >= 10}><Plus size={17} /> Adicionar ação</button>
           <p className="automation-flow-hint"><CircleHelp size={14} /> As etapas são executadas de cima para baixo. Cada regra aceita até 10 ações.</p>
         </div>
-      </main>
+      </section>
 
       {pane && <aside className="automation-config-panel" aria-label="Configurar etapa">
         <header><div><small>{pane === "trigger" ? "ETAPA 1" : pane === "conditions" ? "FILTROS DO FLUXO" : pane === "action" ? "ETAPA DE AÇÃO" : "CONFIGURAÇÕES"}</small><h3>{pane === "trigger" ? "Adicionar gatilho" : pane === "conditions" ? "Adicionar condições" : pane === "action" ? (editingAction === null ? "Adicionar ação" : "Editar ação") : "Detalhes do fluxo"}</h3></div><button type="button" className="header-icon" onClick={() => setPane(null)} aria-label="Fechar painel"><X size={18} /></button></header>

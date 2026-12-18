@@ -1,5 +1,5 @@
 import { Check, GitBranchPlus, Pencil, Plus, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 import { Label, type Run } from "./App";
@@ -151,6 +151,12 @@ export function JiraSubtasksSection({
   const [saving, setSaving] = useState(false);
   const [updatingChildId, setUpdatingChildId] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
+  const appliedDefaultsRef = useRef({
+    project: false,
+    service: false,
+    supplier: false,
+    sprints: false,
+  });
 
   useEffect(() => {
     setEditingPendingId(null);
@@ -165,20 +171,47 @@ export function JiraSubtasksSection({
     setService(resolvedDefaultService);
     setSupplierId(resolvedDefaultSupplier ? String(resolvedDefaultSupplier) : "");
     setSprintIds(resolvedDefaultSprintsKey ? resolvedDefaultSprintsKey.split(",").map(Number) : []);
+    appliedDefaultsRef.current = {
+      project: Boolean(resolvedDefaultProjectId),
+      service: Boolean(resolvedDefaultService),
+      supplier: Boolean(resolvedDefaultSupplier),
+      sprints: Boolean(resolvedDefaultSprintsKey),
+    };
   }, [parentTask?.id, isEpicParent]);
 
   useEffect(() => {
-    if (!composerOpen || editingPendingId) return;
-    setChildType(isEpicParent ? "task" : "subtask");
-    if (!projectId && resolvedDefaultProjectId) setProjectId(String(resolvedDefaultProjectId));
-    if (!service && resolvedDefaultService) setService(resolvedDefaultService);
-    if (!supplierId && resolvedDefaultSupplier) setSupplierId(String(resolvedDefaultSupplier));
-    if (!sprintIds.length && resolvedDefaultSprintsKey) {
-      setSprintIds(resolvedDefaultSprintsKey.split(",").map(Number));
+    if (!composerOpen) {
+      appliedDefaultsRef.current = {
+        project: false,
+        service: false,
+        supplier: false,
+        sprints: false,
+      };
+      return;
     }
-    // Executa apenas ao abrir o formulário ou ao carregar catálogo assíncrono
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [composerOpen, resolvedDefaultProjectId, resolvedDefaultService, resolvedDefaultSupplier, resolvedDefaultSprintsKey]);
+    if (editingPendingId) return;
+    setChildType(isEpicParent ? "task" : "subtask");
+    if (!appliedDefaultsRef.current.project) {
+      if (!projectId && resolvedDefaultProjectId) setProjectId(String(resolvedDefaultProjectId));
+      if (projectId || resolvedDefaultProjectId) appliedDefaultsRef.current.project = true;
+    }
+    if (!appliedDefaultsRef.current.service) {
+      if (!service && resolvedDefaultService) setService(resolvedDefaultService);
+      if (service || resolvedDefaultService) appliedDefaultsRef.current.service = true;
+    }
+    if (!appliedDefaultsRef.current.supplier) {
+      if (!supplierId && resolvedDefaultSupplier) setSupplierId(String(resolvedDefaultSupplier));
+      if (supplierId || resolvedDefaultSupplier) appliedDefaultsRef.current.supplier = true;
+    }
+    if (!appliedDefaultsRef.current.sprints) {
+      if (!sprintIds.length && resolvedDefaultSprintsKey) {
+        setSprintIds(resolvedDefaultSprintsKey.split(",").map(Number));
+      }
+      if (sprintIds.length > 0 || resolvedDefaultSprintsKey) {
+        appliedDefaultsRef.current.sprints = true;
+      }
+    }
+  }, [composerOpen, editingPendingId, isEpicParent, projectId, resolvedDefaultProjectId, resolvedDefaultService, resolvedDefaultSupplier, resolvedDefaultSprintsKey, service, sprintIds.length, supplierId]);
 
   if (effectiveParentType === "subtask") {
     return null;
@@ -320,7 +353,7 @@ export function JiraSubtasksSection({
 
     setSaving(true);
     try {
-      if (run) await run(exec);
+      if (run) await run(exec, { rethrow: true });
       else await exec();
     } catch (err) {
       setErrorMsg((err as Error).message || "Não foi possível criar a subtarefa.");
@@ -349,7 +382,7 @@ export function JiraSubtasksSection({
         await queryClient.invalidateQueries({ queryKey: ["tasks"] });
         await tasksQuery.refetch();
       };
-      if (run) await run(exec);
+      if (run) await run(exec, { rethrow: true });
       else await exec();
     } catch (err) {
       setErrorMsg((err as Error).message || "Não foi possível mover a subtarefa.");

@@ -325,7 +325,7 @@ small {
 .notification-email-toggle { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .notification-email-toggle input { accent-color: hsl(var(--primary)); }
 .notification-email-preferences button { justify-self: start; }
-.notification-email-preferences .success-message { color: #15803d; font-weight: 700; }
+.notification-email-preferences .success-message { color: hsl(var(--success, 142 71% 32%)); font-weight: 700; }
 .notification-push-preferences { display: grid; gap: 10px; margin-top: 16px; padding-top: 16px; border-top: 1px solid hsl(var(--border)); }
 .notification-push-preferences button { justify-self: start; }
 .notice { display: flex; justify-content: space-between; align-items: start; gap: 12px; padding: 12px 0; border-top: 1px solid hsl(var(--border)); }
@@ -421,7 +421,7 @@ small {
   .sprint-dialog .profile-dialog-actions { display: grid; grid-template-columns: 1fr 1fr; }
   .sprint-dialog .profile-dialog-actions button { min-height: 44px; }
 }
-.profile-dialog .success-message { margin: 0; color: #15803d; font-weight: 700; }
+.profile-dialog .success-message { margin: 0; color: hsl(var(--success, 142 71% 32%)); font-weight: 700; }
 .quiet-button { background: transparent; color: hsl(var(--foreground)); border: 1px solid hsl(var(--border)); }
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .header-account-trigger:focus-visible { outline-color: hsl(var(--primary-foreground)); }
@@ -1281,7 +1281,7 @@ table caption {
 .calendar-task[draggable="true"] { cursor: grab; }
 .calendar-task[draggable="true"]:active { cursor: grabbing; }
 .calendar-day:has(.calendar-task[draggable="true"]):hover { background:hsl(var(--accent)/.45); }
-@media (max-width: 980px) { .calendar-content { grid-template-columns:minmax(720px,1fr); } .calendar-unplanned { grid-row:1; } }
+@media (max-width: 980px) { .calendar-content { grid-template-columns:minmax(0,1fr); overflow-x:auto; } .calendar-unplanned { grid-row:1; } }
 .calendar-empty { margin:12px 0 0; color:hsl(var(--muted-foreground)); }
 .planning-page { display:grid; gap:14px; }
 .planning-layout { display:grid; gap:14px; }
@@ -1313,7 +1313,7 @@ table caption {
 .dashboard-widgets { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:12px; margin-top:14px; }
 .dashboard-toolbar { display:flex; align-items:end; gap:12px; flex-wrap:wrap; margin-bottom:14px; }
 .dashboard-toolbar > label { min-width:min(280px,100%); }
-.dashboard-create { display:flex; align-items:end; gap:12px; flex-wrap:wrap; padding:14px; margin:0 0 14px; border:1px solid var(--border,#d6d9e0); border-radius:12px; background:var(--surface-muted,#f7f8fb); }
+.dashboard-create { display:flex; align-items:end; gap:12px; flex-wrap:wrap; padding:14px; margin:0 0 14px; border:1px solid hsl(var(--border)); border-radius:12px; background:hsl(var(--muted) / 0.35); }
 .dashboard-create > label { min-width:min(280px,100%); }
 .dashboard-gadget { min-width:0; padding:13px; border:1px solid hsl(var(--border)); border-radius:10px; background:hsl(var(--card)); }
 .dashboard-gadget > header { display:flex; justify-content:space-between; gap:12px; align-items:start; margin-bottom:8px; }
@@ -1414,6 +1414,7 @@ table caption {
 .automation-action-node-wrap { position:relative; width:100%; }
 .automation-node-order { position:absolute; top:8px; right:8px; display:flex; gap:2px; opacity:0; transition:opacity .15s ease; }
 .automation-action-node-wrap:hover .automation-node-order,.automation-action-node-wrap:focus-within .automation-node-order { opacity:1; }
+@media (pointer: coarse) { .automation-node-order { opacity:1; } }
 .automation-node-order button { width:27px; height:27px; display:grid; place-items:center; padding:0; border:1px solid hsl(var(--border)); border-radius:6px; background:hsl(var(--card)); color:hsl(var(--muted-foreground)); }
 .automation-node-order button:hover:not(:disabled) { color:hsl(var(--foreground)); background:hsl(var(--muted)); }
 .automation-node-order button:disabled { opacity:.4; }
@@ -1987,6 +1988,20 @@ summary {
     padding: 16px;
     gap: 12px;
   }
+}
+
+@media (max-width: 480px) {
+  .filters {
+    grid-template-columns: 1fr;
+  }
+  .notification-popover {
+    left: 12px;
+    right: 12px;
+    width: auto;
+  }
+}
+
+@media (max-width: 640px) {
   .metric {
     padding: 16px;
   }
@@ -2430,11 +2445,11 @@ summary {
 .agile-summary-grid article{display:grid;gap:.35rem;padding:1rem;border:1px solid hsl(var(--border));border-radius:12px;background:hsl(var(--card))}
 .agile-summary-grid small{color:hsl(var(--muted-foreground))}
 .agile-summary-grid strong{font-size:1.35rem;color:hsl(var(--foreground))}
-.agile-forecast{margin:1rem 0;padding:1rem;background:var(--surface-muted,#f7f8fb)}
+.agile-forecast{margin:1rem 0;padding:1rem;background:hsl(var(--muted)/0.35)}
 .agile-forecast .section-title{align-items:flex-start}
 .agile-forecast .agile-summary-grid{margin:.5rem 0}
 .agile-chart-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
-.agile-report-filter{display:grid;grid-template-columns:minmax(240px,1fr) auto auto;align-items:end;gap:.65rem;margin:.85rem 0 1rem;padding:1rem;border:1px solid var(--line);border-radius:12px;background:var(--surface-soft)}
+.agile-report-filter{display:grid;grid-template-columns:minmax(240px,1fr) auto auto;align-items:end;gap:.65rem;margin:.85rem 0 1rem;padding:1rem;border:1px solid hsl(var(--border));border-radius:12px;background:hsl(var(--muted)/0.35)}
 .agile-report-filter label{margin:0}
 .agile-report-filter small{grid-column:1/-1}
 .agile-chart-grid>.panel{min-width:0;margin:0}
@@ -2497,7 +2512,7 @@ summary {
 .kanban-column.over { box-shadow: inset 0 0 0 2px hsl(var(--primary) / 0.35); }
 .kanban-card { touch-action: manipulation; will-change: transform; }
 .kanban-card-source-dragging { transition: opacity 120ms ease; }
-.kanban-card-top button, .card-top button { touch-action: none; cursor: grab; }
+.kanban-card-top button, .card-top button:not(.kanban-card-delete) { touch-action: none; cursor: grab; }
 
 
 /* === Meus Planos & Visualizações estilo Planner === */

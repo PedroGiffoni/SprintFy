@@ -1,8 +1,9 @@
 import { sprintColorStyle } from "./sprintColor";
-import { useLayoutEffect, useRef, useState } from "react";
+import { formatDatePtBr } from "./taskQueries";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DragEvent } from "react";
 import { ArrowLeft, ArrowRight, CalendarRange, ChevronDown, Copy, Download, Eye, KeyRound, Pencil, Plus, Save, Trash2 } from "lucide-react";
-import { activityLabel, normalizePriority, priorityMeta, type Account, type Sprint, type Task } from "./types";
+import { activityLabel, approvals, normalizePriority, priorityMeta, type Account, type Sprint, type Task } from "./types";
 
 export type ViewLayout = "board" | "table" | "timeline" | "calendar" | "charts";
 export type SavedProjectView = {
@@ -391,9 +392,9 @@ export function ProjectTable({ tasks, columns, suppliers, sprints = [], fields, 
       return ids.length ? ids.map((id) => sprintNames.get(id) ?? `Sprint ${id}`).join(", ") : "Sem sprint";
     }
     if (key === "labels") return task.labels?.map((label) => label.text).join(", ") || "—";
-    if (key === "due") return task.due ?? "Sem prazo";
+    if (key === "due") return formatDatePtBr(task.due) || "Sem prazo";
     if (key === "priority") return priorityMeta(task.priority).label;
-    if (key === "approval") return task.approval;
+    if (key === "approval") return approvals[task.approval] ?? task.approval;
     if (key === "parent") {
       if (!task.parent_id) return "Sem card pai";
       const parent = tasksById.get(task.parent_id);
@@ -404,9 +405,9 @@ export function ProjectTable({ tasks, columns, suppliers, sprints = [], fields, 
     }
     if (key === "cost_cents") return task.cost_cents == null ? "—" : new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(task.cost_cents / 100);
     if (key === "description") return task.description || "—";
-    if (key === "created_at") return task.created_at?.slice(0, 10) ?? "—";
-    if (key === "estimated_minutes") return `${(task.estimated_minutes / 60).toFixed(1)} h`;
-    if (key === "used_minutes") return `${(task.used_minutes / 60).toFixed(1)} h`;
+    if (key === "created_at") return formatDatePtBr(task.created_at?.slice(0, 10)) || "—";
+    if (key === "estimated_minutes") return `${new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(task.estimated_minutes / 60)} h`;
+    if (key === "used_minutes") return `${new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(task.used_minutes / 60)} h`;
     return String(task.values?.[key] ?? "—");
   };
   const selectedFields = visibleFields.map((key) => fields.find((field) => field.key === key)).filter((field): field is { key: string; label: string } => !!field);
@@ -418,7 +419,7 @@ export function ProjectTable({ tasks, columns, suppliers, sprints = [], fields, 
     else groups.set(value, [task]);
   }
   return <div className="project-table-wrap" role="region" aria-label="Tabela de atividades" tabIndex={0}><table className="project-table"><thead><tr>{selectedFields.map((field) => <th key={field.key}>{field.label}</th>)}</tr></thead>
-    {Array.from(groups.entries()).map(([group, rows]) => <tbody key={group}>{groupBy && <tr className="project-table-group"><th colSpan={selectedFields.length}>{group} <span>{sumBy === "estimated_minutes" ? `${(rows.reduce((sum, task) => sum + task.estimated_minutes, 0) / 60).toFixed(1)} h previstas` : sumBy === "used_minutes" ? `${(rows.reduce((sum, task) => sum + task.used_minutes, 0) / 60).toFixed(1)} h utilizadas` : sumBy === "cost_cents" ? new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(rows.reduce((sum, task) => sum + (task.cost_cents ?? 0), 0) / 100) : `${rows.length} cards`}</span></th></tr>}
+    {Array.from(groups.entries()).map(([group, rows]) => <tbody key={group}>{groupBy && <tr className="project-table-group"><th colSpan={selectedFields.length}>{group} <span>{sumBy === "estimated_minutes" ? `${new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(rows.reduce((sum, task) => sum + task.estimated_minutes, 0) / 60)} h previstas` : sumBy === "used_minutes" ? `${new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(rows.reduce((sum, task) => sum + task.used_minutes, 0) / 60)} h utilizadas` : sumBy === "cost_cents" ? new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(rows.reduce((sum, task) => sum + (task.cost_cents ?? 0), 0) / 100) : `${rows.length} cards`}</span></th></tr>}
       {rows.map((task) => <tr key={task.id}>{selectedFields.map((field) => <td key={field.key}>{field.key === "title" ? <button className="link" onClick={() => open(task)}>{get(task, field.key)}</button> : get(task, field.key)}</td>)}</tr>)}
     </tbody>)}</table>{tasks.length === 0 && <p className="empty">Nenhum card corresponde aos filtros.</p>}</div>;
 }
@@ -505,11 +506,24 @@ export function TimelineView({ tasks, columns, suppliers, sprints, zoom, account
       const shiftDate = (value: string, offset: number) => { const date = parseLocalDate(value); date.setDate(date.getDate() + offset); return localDate(date); };
       return <div className="timeline-row" key={task.id}>
         <div className="timeline-label"><button className="link" onClick={() => open(task)}>{activityLabel(task.activity_number)} · {task.title}</button><small>{suppliers.find((row) => row.id === task.supplier_id)?.name ?? "Não atribuído"} · {columns.find((column) => column.key === task.status)?.title ?? task.status_title ?? task.status}</small>
-          <div className="timeline-dates"><label>Início<input type="date" disabled={!canSchedule} value={task.planned_start ?? ""} onChange={(event) => saveSchedule(task, event.target.value, task.due ?? "")} /></label><label>Prazo<input type="date" disabled={!canSchedule} value={task.due ?? ""} onChange={(event) => saveSchedule(task, task.planned_start ?? "", event.target.value)} /></label></div>
+          <div className="timeline-dates">
+            <TimelineDateInput
+              label="Início"
+              disabled={!canSchedule || task.status === "done"}
+              value={task.planned_start ?? ""}
+              onCommit={(nextStart) => saveSchedule(task, nextStart, task.due ?? "")}
+            />
+            <TimelineDateInput
+              label="Prazo"
+              disabled={!canSchedule || task.status === "done"}
+              value={task.due ?? ""}
+              onCommit={(nextDue) => saveSchedule(task, task.planned_start ?? "", nextDue)}
+            />
+          </div>
         </div>
         <div className="timeline-track" aria-label={`Período planejado de ${task.title}`}>
-          {sprints.flatMap((sprint) => [[sprint.starts, `${sprint.name} · início`], [sprint.ends, `${sprint.name} · término`]] as [string, string][]).filter(([date]) => date >= startIso && date <= endIso).map(([date, label]) => <span key={`${task.id}-${label}`} className="timeline-marker" style={{ left: `${((parseLocalDate(date).getTime() - start.getTime()) / 86400000 / days) * 100}%` }} title={`${label}: ${date}`} />)}
-          <div data-timeline-bar-id={task.id} data-activity-number={task.activity_number} className={task.status === "done" ? "timeline-bar done" : "timeline-bar"} style={{ left: `${left + shifted}%`, width: `${width}%` }} title={`${planned} até ${due}`} onPointerDown={(event) => {
+          {sprints.flatMap((sprint) => [[sprint.starts, `${sprint.name} · início`], [sprint.ends, `${sprint.name} · término`]] as [string, string][]).filter(([date]) => date >= startIso && date <= endIso).map(([date, label]) => <span key={`${task.id}-${label}`} className="timeline-marker" style={{ left: `${((parseLocalDate(date).getTime() - start.getTime()) / 86400000 / days) * 100}%` }} title={`${label}: ${formatDatePtBr(date)}`} />)}
+          <div data-timeline-bar-id={task.id} data-activity-number={task.activity_number} className={task.status === "done" ? "timeline-bar done" : "timeline-bar"} style={{ left: `${left + shifted}%`, width: `${width}%` }} title={`${formatDatePtBr(planned)} até ${formatDatePtBr(due)}`} onPointerDown={(event) => {
             if (!canSchedule || task.status === "done") return;
             const track = event.currentTarget.parentElement;
             if (!track) return;
@@ -633,7 +647,7 @@ export function CalendarView({ tasks, sprints = [], open, canSchedule = false, s
                 key={sprint.id}
                 className={classes}
                 style={sprintColorStyle(sprint.color)}
-                title={`${sprint.name} (${sprint.starts} a ${sprint.ends})`}
+                title={`${sprint.name} (${formatDatePtBr(sprint.starts)} a ${formatDatePtBr(sprint.ends)})`}
               >
                 {showStartLabel ? (
                   <span className="calendar-sprint-label start">{sprint.name}</span>
@@ -685,10 +699,10 @@ export function PlanChartsView({
   const total = Math.max(tasks.length, 1);
 
   const statusSegments = [
-    { key: "not_started", label: "Não iniciado", count: counts.not_started, color: "#a5b4fc" },
-    { key: "in_progress", label: "Em andamento", count: counts.in_progress, color: "#3b82f6" },
-    { key: "overdue", label: "Atrasado", count: counts.overdue, color: "#ef4444" },
-    { key: "done", label: "Concluída", count: counts.done, color: "#10b981" },
+    { key: "not_started", label: "Não iniciado", count: counts.not_started, color: "hsl(var(--muted-foreground) / 0.55)" },
+    { key: "in_progress", label: "Em andamento", count: counts.in_progress, color: "hsl(var(--primary))" },
+    { key: "overdue", label: "Atrasado", count: counts.overdue, color: "hsl(var(--error-text, 0 72% 51%))" },
+    { key: "done", label: "Concluída", count: counts.done, color: "hsl(var(--success, 142 71% 45%))" },
   ];
 
   const radius = 56;
@@ -817,7 +831,7 @@ export function PlanChartsView({
       </article>
 
       <article className="panel plan-chart-card">
-        <h3>Colunas (Bucket)</h3>
+        <h3>Colunas</h3>
         {renderBars(buckets, maxBucket)}
       </article>
 
@@ -826,5 +840,51 @@ export function PlanChartsView({
         {members.length ? renderBars(members, maxMember) : <p className="muted">Sem tarefas neste quadro.</p>}
       </article>
     </section>
+  );
+}
+
+function TimelineDateInput({
+  label,
+  disabled,
+  value,
+  onCommit,
+}: {
+  label: string;
+  disabled: boolean;
+  value: string;
+  onCommit: (next: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => {
+    setDraft(value);
+  }, [value]);
+  const commit = () => {
+    if (disabled) return;
+    const trimmed = draft.trim();
+    if (!trimmed) {
+      if (value) onCommit("");
+      return;
+    }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed) && Number(trimmed.slice(0, 4)) >= 1900 && trimmed !== value) {
+      onCommit(trimmed);
+    }
+  };
+  return (
+    <label>
+      {label}
+      <input
+        type="date"
+        disabled={disabled}
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            commit();
+          }
+        }}
+      />
+    </label>
   );
 }

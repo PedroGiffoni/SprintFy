@@ -710,9 +710,9 @@
   gap: 6px;
   padding: 4px 10px;
   border-radius: 999px;
-  background: #dcfce7;
-  color: #166534;
-  border: 1px solid #86efac;
+  background: hsl(var(--success, 142 71% 38%) / 0.14);
+  color: hsl(var(--success, 142 71% 32%));
+  border: 1px solid hsl(var(--success, 142 71% 38%) / 0.45);
   font-size: 0.8rem;
   font-weight: 700;
 }
@@ -725,13 +725,14 @@
   color: inherit;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   border-radius: 999px;
   transition: color 0.15s ease, background 0.15s ease;
 }
 
 .planner-sprint-chip-remove:hover {
-  color: #b91c1c;
-  background: rgba(185, 28, 28, 0.12);
+  color: hsl(var(--destructive));
+  background: hsl(var(--destructive) / 0.12);
 }
 
 .planner-sprint-add-select {
@@ -740,9 +741,9 @@
   border-radius: 999px;
   font-size: 0.8rem;
   font-weight: 600;
-  border: 1px dashed #16a34a;
+  border: 1px dashed hsl(var(--success, 142 71% 38%) / 0.65);
   background: hsl(var(--card));
-  color: #15803d;
+  color: hsl(var(--success, 142 71% 32%));
   cursor: pointer;
 }
 
@@ -1069,7 +1070,8 @@
 .plans-search input { min-width: 0; width: 100%; }
 .plans-search { max-width: 100%; }
 @media (pointer: coarse) {
-  .plans-pin-btn, .plans-pill, .icon-button { min-width: 44px; min-height: 44px; }
+  .plans-pin-btn, .plans-pill, .icon-button, .assignee-trigger, .planner-checklist-toggle, .planner-sprint-chip-remove, .board-access-chip-remove { min-width: 44px; min-height: 44px; }
+  .plan-view-pill, .prio-trigger, .os-chip, .board-access-toggle, .agile-collapse-btn { min-height: 44px; }
 }
 
 dialog.planner-modal { margin: auto; color: hsl(var(--foreground)); padding: 0; border: 1px solid hsl(var(--border)); }

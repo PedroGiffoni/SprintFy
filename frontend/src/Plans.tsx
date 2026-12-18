@@ -251,7 +251,17 @@ export function PlansView({
         <FormDialog
           title={editingBoard ? `Compartilhar e editar · ${editingBoard.name}` : "Criar um quadro"}
           description="Defina o quadro, a O.S. vinculada e as pessoas com quem deseja compartilhar."
-          onDismiss={() => setCreating(false)}
+          onDismiss={async () => {
+            const baseName = editingBoard?.name ?? "";
+            const baseDesc = editingBoard?.description ?? "";
+            const baseOrder = editingBoard?.order_code ?? "";
+            const dirty =
+              form.name !== baseName ||
+              form.description !== baseDesc ||
+              form.order_code !== baseOrder;
+            if (dirty && !await confirmAction("Descartar alterações deste quadro?")) return;
+            setCreating(false);
+          }}
           busy={saving}
           wide
         >
@@ -333,7 +343,23 @@ export function PlansView({
               <button type="submit" className="primary" disabled={saving || form.name.trim().length < 2 || !form.order_code}>
                 {saving ? "Salvando…" : editingBoard ? "Salvar alterações" : "Criar quadro"}
               </button>
-              <button type="button" disabled={saving} onClick={() => setCreating(false)}>Cancelar</button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={async () => {
+                  const baseName = editingBoard?.name ?? "";
+                  const baseDesc = editingBoard?.description ?? "";
+                  const baseOrder = editingBoard?.order_code ?? "";
+                  const dirty =
+                    form.name !== baseName ||
+                    form.description !== baseDesc ||
+                    form.order_code !== baseOrder;
+                  if (dirty && !await confirmAction("Descartar alterações deste quadro?")) return;
+                  setCreating(false);
+                }}
+              >
+                Cancelar
+              </button>
             </div>
           </form>
         </FormDialog>
@@ -385,7 +411,7 @@ export function PlansView({
                   const isShared = board.privacy === "shared" || (board.member_count ?? board.members?.length ?? 0) > 0;
                   const isPinned = pinnedIds.includes(board.id);
                   const color = PLAN_COLORS[(board.id || index) % PLAN_COLORS.length];
-                  const memberNames = (board.members ?? []).map((member) => member.username).slice(0, 3).join(", ");
+                  const memberNames = (board.members ?? []).map((member) => member.professional_name ?? member.username).slice(0, 3).join(", ");
                   const extraMembers = (board.members?.length ?? 0) > 3 ? ` +${board.members.length - 3}` : "";
                   return (
                     <tr key={board.id}>
@@ -395,6 +421,7 @@ export function PlansView({
                             type="button"
                             className={"plans-pin-btn" + (isPinned ? " pinned" : "")}
                             aria-label={isPinned ? `Desafixar ${board.name}` : `Fixar ${board.name}`}
+                            aria-pressed={isPinned}
                             title={isPinned ? "Desafixar" : "Fixar"}
                             onClick={() => togglePin(board.id)}
                           >

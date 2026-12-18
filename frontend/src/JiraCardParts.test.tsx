@@ -377,4 +377,24 @@ describe("Espaço da descrição, chat Mensagens e cancelamento de anexo", () =>
     expect(onPickerCancel).toHaveBeenCalledTimes(1);
     expect(onRequestClose).not.toHaveBeenCalled();
   });
+
+  it("não fecha ModalDialog ao iniciar seleção de texto dentro e soltar no backdrop", () => {
+    const onRequestClose = vi.fn();
+    const { container } = render(
+      <ModalDialog open ariaLabel="Diálogo com texto selecionável" onRequestClose={onRequestClose}>
+        <p>Conteúdo interno selecionável</p>
+      </ModalDialog>,
+    );
+    const dialog = container.querySelector("dialog");
+    expect(dialog).not.toBeNull();
+    const inner = screen.getByText("Conteúdo interno selecionável");
+
+    fireEvent.mouseDown(inner);
+    fireEvent.click(dialog!);
+    expect(onRequestClose).not.toHaveBeenCalled();
+
+    fireEvent.mouseDown(dialog!);
+    fireEvent.click(dialog!);
+    expect(onRequestClose).toHaveBeenCalledTimes(1);
+  });
 });

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "./api";
+import { formatDatePtBr } from "./taskQueries";
 import { formatTimestamp } from "./types";
 import { compareHistoryVersions } from "./historyDiff";
 
@@ -49,6 +50,7 @@ const labels: Record<string, string> = {
   text: "Texto",
   color: "Cor",
   priority: "Prioridade",
+  planned_start: "Data de início",
   due: "Prazo",
   supplier_id: "Profissional (ID)",
   previous_supplier_id: "Profissional anterior (ID)",
@@ -107,6 +109,9 @@ function value(field: string, item: unknown): string {
       .map(([key, item]) => `${labels[key] ?? key}: ${value(key, item)}`)
       .join(" · ");
   const text = String(item);
+  if ((field === "due" || field === "planned_start" || field === "starts" || field === "ends") && /^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    return formatDatePtBr(text);
+  }
   return labels[text === "approved" ? "approved_value" : text] ?? text;
 }
 export function HistoryTimeline({ identity }: { identity: number }) {

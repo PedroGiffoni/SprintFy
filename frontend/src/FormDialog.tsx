@@ -37,7 +37,7 @@ export function FormDialog({ title, description, onDismiss, busy = false, wide =
     onCancel={(event) => { if (event.target !== event.currentTarget) return; event.preventDefault(); if (!busy) onDismiss(); }}
     onKeyDown={(event) => {
       if (event.key !== "Tab") return;
-      const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href]'))
+      const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])'))
         .filter((element) => element.getClientRects().length > 0);
       const first = controls[0];
       const last = controls[controls.length - 1];

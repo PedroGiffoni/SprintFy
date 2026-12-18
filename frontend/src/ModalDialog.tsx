@@ -23,6 +23,7 @@ export function ModalDialog({
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const requestCloseRef = useRef(onRequestClose);
+  const mouseDownOutsideRef = useRef(false);
   requestCloseRef.current = onRequestClose;
 
   useEffect(() => {
@@ -75,10 +76,30 @@ export function ModalDialog({
         event.preventDefault();
         if (!busy) requestCloseRef.current();
       }}
-      onClick={(event) => {
-        if (event.target !== event.currentTarget || busy) return;
+      onMouseDown={(event) => {
+        if (event.target !== event.currentTarget) {
+          mouseDownOutsideRef.current = false;
+          return;
+        }
         const bounds = event.currentTarget.getBoundingClientRect();
+        const hasLayout = bounds.width > 0 || bounds.height > 0;
+        mouseDownOutsideRef.current = hasLayout
+          ? event.clientX < bounds.left ||
+            event.clientX > bounds.right ||
+            event.clientY < bounds.top ||
+            event.clientY > bounds.bottom
+          : true;
+      }}
+      onClick={(event) => {
+        if (!mouseDownOutsideRef.current || event.target !== event.currentTarget || busy) {
+          mouseDownOutsideRef.current = false;
+          return;
+        }
+        mouseDownOutsideRef.current = false;
+        const bounds = event.currentTarget.getBoundingClientRect();
+        const hasLayout = bounds.width > 0 || bounds.height > 0;
         if (
+          hasLayout &&
           event.clientX >= bounds.left &&
           event.clientX <= bounds.right &&
           event.clientY >= bounds.top &&
@@ -150,6 +171,7 @@ export function PromptDialog({
     <ModalDialog
       open={open}
       ariaLabelledBy={titleId}
+      focusKey={open ? titleId : undefined}
       className="resolution-dialog panel"
       onRequestClose={onCancel}
     >

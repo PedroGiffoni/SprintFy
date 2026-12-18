@@ -18,10 +18,9 @@ import {
   Layers3,
   CalendarRange,
   ClipboardCheck,
-  X,
 } from "lucide-react";
 import { HoursErrorDialog } from "./HoursErrorDialog";
-import { OperationSuccess } from "./OperationSuccess";
+import { OperationError, OperationSuccess } from "./OperationSuccess";
 import { api, setActiveBoardId, setCsrf } from "./api";
 import { sprintListQuery } from "./sprintQueries";
 import {
@@ -340,12 +339,16 @@ export default function App() {
     setSelectedSavedFilterId(String(result.id));
     setSavingFilter(false);
   });
-  const deleteSelectedFilter = () => run(async () => {
-    await api(`/saved-filters/${selectedSavedFilterId}`, "DELETE");
-    setSelectedSavedFilterId("");
-    setSavedFilterDraft({ name: "", shared: false, shared_roles: [], shared_group_ids: [] });
-    setSavingFilter(false);
-  });
+  const deleteSelectedFilter = async () => {
+    const selected = savedFilters.data?.find((item) => String(item.id) === selectedSavedFilterId);
+    if (!selected || !await confirmAction(`Excluir o filtro salvo “${selected.name}”?`)) return;
+    await run(async () => {
+      await api(`/saved-filters/${selectedSavedFilterId}`, "DELETE");
+      setSelectedSavedFilterId("");
+      setSavedFilterDraft({ name: "", shared: false, shared_roles: [], shared_group_ids: [] });
+      setSavingFilter(false);
+    });
+  };
   useQuery({
     queryKey: ["config"],
     queryFn: async () => {
@@ -423,12 +426,7 @@ export default function App() {
           )}
           {notice?.kind === "success" && <OperationSuccess key={notice.id} onDismiss={() => setNotice(null)} />}
           {notice?.kind === "error" && (
-            <div className="notice" role="status">
-              {notice.message}
-              <button aria-label="Fechar aviso" onClick={() => setNotice(null)}>
-                <X size={18} aria-hidden="true" />
-              </button>
-            </div>
+            <OperationError key={notice.id} message={notice.message} onDismiss={() => setNotice(null)} />
           )}
           {!isRegistryPage && !isPlanWorkspace && !isReportsPage && !isAdministrationPage && <>
           <div className="page-board-selection">
@@ -594,7 +592,7 @@ export default function App() {
                     else setSavedFilterDraft({ name: "", shared: false, shared_roles: [], shared_group_ids: [] });
                     setSavingFilter((value) => !value);
                   }}>{savingFilter ? "Fechar salvamento" : "Salvar filtro…"}</button>
-                  {selectedSavedFilterId && savedFilters.data?.some((item) => String(item.id) === selectedSavedFilterId && item.owner_id === account.id) && <button type="button" className="danger" onClick={deleteSelectedFilter}>Excluir filtro</button>}
+                  {selectedSavedFilterId && savedFilters.data?.some((item) => String(item.id) === selectedSavedFilterId && item.owner_id === account.id) && <button type="button" className="danger" onClick={() => void deleteSelectedFilter()}>Excluir filtro</button>}
                   {(jqlDraft || jqlApplied) && (
                     <button type="button" onClick={() => { setJqlDraft(""); setJqlApplied(""); setSelectedSavedFilterId(""); setSavingFilter(false); }}>
                       Limpar consulta
@@ -786,7 +784,7 @@ export default function App() {
                     <Reports
                       activeBoardId={account.active_board_id}
                       monthlyExport={account.role === "admin" || account.role === "manager"}
-                      key={`${filters.sprint_id}:${filters.order_id}:${filters.starts}:${filters.ends}`}
+                      key={`${filters.sprint_id}:${filters.order_id}`}
                       query={params.toString()}
                       orders={catalog.data?.orders ?? []}
                       selectedOrderId={filters.order_id}

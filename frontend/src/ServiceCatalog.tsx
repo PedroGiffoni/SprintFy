@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, Plus } from "lucide-react";
 import { api } from "./api";
+import { confirmAction } from "./confirmAction";
 import { FormDialog } from "./FormDialog";
 import "./service-catalog.css";
 
@@ -28,6 +29,7 @@ export function ServiceCatalog() {
   const client = useQueryClient();
   const catalog = useQuery({ queryKey: ["service-catalog"], queryFn: () => api<CatalogService[]>("/catalog/services") });
   const [creating, setCreating] = useState(false);
+  const [creatingDirty, setCreatingDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -61,6 +63,7 @@ export function ServiceCatalog() {
       setProfile("");
       setComplexity("");
       setCreating(false);
+      setCreatingDirty(false);
       setNotice("Serviço cadastrado e disponível para os cards.");
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Não foi possível cadastrar o serviço. Tente novamente.");
@@ -72,7 +75,7 @@ export function ServiceCatalog() {
   return <section className="service-catalog-page">
     <div className="page-intro">
       <p className="muted">Consulte os serviços e cadastre novas opções para as atividades.</p>
-      <button type="button" className="primary" disabled={catalog.isPending || catalog.isError} onClick={() => { setError(""); setNotice(""); setCreating(true); }}><Plus size={16} aria-hidden="true" /> Novo serviço</button>
+      <button type="button" className="primary" disabled={catalog.isPending || catalog.isError} onClick={() => { setError(""); setNotice(""); setCreatingDirty(false); setCreating(true); }}><Plus size={16} aria-hidden="true" /> Novo serviço</button>
     </div>
     {notice && <p role="status">{notice}</p>}
     <div className="panel service-catalog-filters" role="search" aria-label="Filtros do catálogo">
@@ -93,8 +96,16 @@ export function ServiceCatalog() {
       <p className="service-catalog-note"><strong>Regra para horas de alinhamento</strong> — cerimônias e reuniões permanecem como atividade transversal contabilizável para todos os perfis, desde que vinculadas a uma OS ou demanda, com duração, objetivo e evidência registrados. O mesmo período não pode ser apontado simultaneamente em outro serviço.</p>
       <p className="muted">Catálogo proposto para gestão e validação das entregas do contrato. A complexidade deve ser confirmada na abertura da OS conforme escopo, risco, dependências e esforço estimado.</p>
     </>}
-    {creating && <FormDialog title="Novo serviço" description="Cadastre o serviço que ficará disponível no catálogo e na seleção dos cards." onDismiss={() => setCreating(false)} busy={busy} wide>
-      <form onSubmit={(event) => void submit(event)}>
+    {creating && <FormDialog title="Novo serviço" description="Cadastre o serviço que ficará disponível no catálogo e na seleção dos cards." onDismiss={() => void (async () => {
+      if (busy) return;
+      if (creatingDirty) {
+        const ok = await confirmAction("Descartar as alterações feitas para o novo serviço?");
+        if (!ok) return;
+      }
+      setCreatingDirty(false);
+      setCreating(false);
+    })()} busy={busy} wide>
+      <form onChange={() => setCreatingDirty(true)} onSubmit={(event) => void submit(event)}>
         <div className="form-dialog-fields-scroll">
         <fieldset disabled={busy} className="service-catalog-fields">
           <label className="service-catalog-full"><span>Nome do serviço</span><input name="name" required maxLength={200} placeholder="Ex.: Revisão de qualidade dos dados" /></label>
@@ -105,7 +116,14 @@ export function ServiceCatalog() {
         </fieldset>
         </div>
         {error && <p className="form-dialog-error" role="alert">{error}</p>}
-        <div className="profile-dialog-actions"><button type="submit" className="primary" disabled={busy}>{busy ? "Salvando…" : "Criar serviço"}</button><button type="button" disabled={busy} onClick={() => setCreating(false)}>Cancelar</button></div>
+        <div className="profile-dialog-actions"><button type="submit" className="primary" disabled={busy}>{busy ? "Salvando…" : "Criar serviço"}</button><button type="button" disabled={busy} onClick={() => void (async () => {
+          if (creatingDirty) {
+            const ok = await confirmAction("Descartar as alterações feitas para o novo serviço?");
+            if (!ok) return;
+          }
+          setCreatingDirty(false);
+          setCreating(false);
+        })()}>Cancelar</button></div>
       </form>
     </FormDialog>}
   </section>;

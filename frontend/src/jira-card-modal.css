@@ -77,6 +77,35 @@ dialog.planner-modal.jira-modal,
   flex-shrink: 0;
 }
 
+.jira-unsaved-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  background: hsl(var(--primary) / 0.12);
+  color: hsl(var(--primary));
+  white-space: nowrap;
+}
+
+.jira-save-topbar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.jira-save-topbar-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .jira-icon-btn {
   display: inline-flex;
   align-items: center;
@@ -333,6 +362,7 @@ dialog.planner-modal.jira-modal,
   top: calc(100% + 4px);
   z-index: 80;
   width: min(320px, 85vw);
+  max-width: calc(100vw - 32px);
   padding: 10px 12px;
   border-radius: 10px;
   border: 1px solid hsl(var(--border));
@@ -760,6 +790,7 @@ dialog.planner-modal.jira-modal,
   top: calc(100% + 4px);
   z-index: 70;
   min-width: 225px;
+  max-width: calc(100vw - 32px);
   padding: 6px;
   border-radius: 10px;
   border: 1px solid hsl(var(--border));
@@ -1282,6 +1313,16 @@ dialog.planner-modal.jira-modal,
     min-width: 44px;
     min-height: 44px;
   }
+
+  .jira-topbar-tabs button,
+  .jira-activity-pills button,
+  .jira-mention-chip,
+  .jira-chat-collapse-btn,
+  .jira-lucide-item,
+  .jira-subtask-ticket-btn,
+  .jira-save-topbar-btn {
+    min-height: 44px;
+  }
 }
 
 .jira-sidebar-footer {
@@ -1308,5 +1349,19 @@ dialog.planner-modal.jira-modal,
     border-left: 0;
     border-top: 1px solid hsl(var(--border));
     padding: 16px;
+  }
+}
+
+@media (max-width: 640px) {
+  .jira-modal-topbar {
+    flex-wrap: wrap;
+    padding: 10px 14px;
+    gap: 8px;
+  }
+
+  .jira-topbar-actions {
+    width: 100%;
+    justify-content: flex-end;
+    flex-wrap: wrap;
   }
 }
